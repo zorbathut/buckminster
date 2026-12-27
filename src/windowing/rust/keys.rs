@@ -34,6 +34,11 @@ impl<K> Default for KeyTracker<K> {
 }
 
 impl<K: PartialEq> KeyTracker<K> {
+    /// The windows a key is held in.
+    pub fn windows_held(&self) -> Vec<Rid<Window>> {
+        self.held.windows()
+    }
+
     /// The platform reported `key` going down (`pressed`), repeating or coming up in `window`, with `modifiers` held once it applied; `modifier` says whether the key is itself a modifier key. A repeat or release of a key not held (it went down before focus came, or a focus loss already released it) is dropped. Two releases are made here when the platform's may have been lost, each cancelled, since when the user let go is unknown:
     /// - A fresh press of a key already held: its release went missing.
     /// - The window's first key event without Meta after one with it releases every non-modifier key still held there, before the event's own record: macOS browsers send no release for a key let go while Command is down, and nothing later says it happened. A key still physically held across a Command tap is released too, and its real release, and its repeats, then pair with nothing; every host does this, so games see one behavior (ARCHITECTURE "Hosts behave alike"). The trigger is the modifier set, not a tracked Meta key, so a Command already down when focus came still counts; but it is this tracker's next event, so a Meta release the host drops before it (a key the IME took, a press the window never saw) defers the releases to the window's next key event.

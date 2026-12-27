@@ -21,8 +21,9 @@ public static partial class HostWeb
     // Calls frame once per animation frame, on this thread, until it returns false or throws. Internal for the frame-loop tests.
     internal static void StartFrames(Func<bool> frame)
     {
-        HostFrames.Register(frame);
+        // In this order, so a start that is refused leaves nothing registered.
         Native.WebFramesStart();
+        HostFrames.Register(frame);
     }
 
     // One engine iteration per animation frame, rendering included, so a frame's canvas is presented when the frame returns (RenderSurface.Present). False stops the frames.

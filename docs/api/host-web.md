@@ -18,7 +18,7 @@ pub mod handle;
 
 ### `crate::frames`
 
-> The web host's frame loop: the browser's animation frames on the thread that starts them, each running the host's registered frame (buckminster_core::frames). It runs in Rust so that on a threaded build the frames fire in the worker that owns the canvases and the render device, which then presents what a frame drew when the frame returns; a page-side loop would have to call C# synchronously across threads, which the threaded runtime refuses.
+> The web host's frame loop: the browser's animation frames on the thread that starts them, each running the host's registered frame (buckminster_core::frames), and one more when the page is hidden, which is how the game hears it is suspended. It runs in Rust so that on a threaded build the frames fire in the worker that owns the canvases and the render device, which then presents what a frame drew when the frame returns; a page-side loop would have to call C# synchronously across threads, which the threaded runtime refuses.
 
 _(no public items)_
 

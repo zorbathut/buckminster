@@ -307,6 +307,7 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 /// - `action`: node (its id, decimal), action (`semantics::action_name`'s), number, text (percent-encoded): assistive tech's request of a mirrored node
 /// - `pad`, with `-` for the window (a pad addresses none): index, id, mapping (both percent-encoded), buttons and axes (each a comma-separated list of values, empty for none): one pad's snapshot, the page's samples taken on its animation frames while the pads are started
 /// - `padgone`, with `-` for the window: index, where a pad was and isn't
+/// - `lifecycle`, with `-` for the window (it is the app's): suspended, the page having been hidden or shown again
 ///
 /// Booleans are `0` or `1`, numbers are JS's own decimal form, `code`, `key` and text are percent-encoded (`encodeURIComponent`), since a key can be any character, a session is the text-input session the page last heard of when the record was queued, and the modifiers are four booleans: shift, control, alt, meta. Each record is translated as the matching `web_event_*` function below describes. The page wrote every record, so a malformed one is an engine bug and fails the push, queueing nothing after it.
 #[buckminster_export]
@@ -331,6 +332,12 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
     let kind = fields.text_raw("kind")?;
     if kind == "pad" || kind == "padgone" {
         return push_pad_record(queue, kind, fields);
+    }
+    if kind == "lifecycle" {
+        fields.no_window()?;
+        let suspended = fields.bool("suspended")?;
+        fields.finish()?;
+        return web_event_lifecycle(queue, suspended);
     }
     let window = Rid::<Window>::from_raw(fields.parse::<u64>("window")?);
     match kind {
@@ -478,14 +485,7 @@ fn push_pad_record(
     kind: &str,
     mut fields: Fields<'_>,
 ) -> Result<(), FfiError> {
-    match fields.text_raw("window")? {
-        "-" => {}
-        other => {
-            return Err(fields.error(format!(
-                "field window is {other:?}, not '-': a pad addresses no window"
-            )));
-        }
-    }
+    fields.no_window()?;
     let index: u32 = fields.parse("index")?;
     if kind == "padgone" {
         fields.finish()?;
@@ -563,6 +563,16 @@ impl<'a> Fields<'a> {
         match self.parts.next() {
             Some(field) => Ok(field),
             None => Err(self.error(format!("missing field {name}"))),
+        }
+    }
+
+    // The window field of a record that addresses none.
+    fn no_window(&mut self) -> Result<(), FfiError> {
+        match self.text_raw("window")? {
+            "-" => Ok(()),
+            other => Err(self.error(format!(
+                "field window is {other:?}, not '-': this kind addresses no window"
+            ))),
         }
     }
 
@@ -700,6 +710,22 @@ fn web_event_focus_changed(
         queue
             .input
             .focus_changed(&mut queue.events, window, focused);
+    })
+}
+
+/// Queues the app's suspension, ending everything held first, or its resumption.
+fn web_event_lifecycle(queue: Rid<handle::WebEvents>, suspended: bool) -> Result<(), FfiError> {
+    with_event_queue(queue, "web event lifecycle", |queue| {
+        if suspended {
+            queue.input.suspend(&mut queue.events, |events| {
+                #[cfg(feature = "gamepad")]
+                queue.pads.pump(events, false);
+                #[cfg(not(feature = "gamepad"))]
+                let _ = events;
+            });
+        } else {
+            queue.input.resume(&mut queue.events);
+        }
     })
 }
 
@@ -958,6 +984,7 @@ fn modifier_bit(code: &str, key: &str) -> Option<KeyModifiers> {
 mod tests {
     use super::*;
     use buckminster_core::event::EventPayload;
+    use buckminster_core::lifecycle::{EventLifecycle, LifecycleEvent};
     use buckminster_windowing::{
         EventKey, EventTextDelete, EventTextInsert, EventTextPreedit, EventWindowFocusChanged,
         EventWindowResized, EventWindowScaleChanged,
@@ -1329,7 +1356,7 @@ mod tests {
     fn a_malformed_pad_record_fails_the_push_whatever_the_build_links() {
         let queue = web_events_create().expect("create");
         for (records, says) in [
-            ("pad\t7\t0\tid\tstandard\t\t", "a pad addresses no window"),
+            ("pad\t7\t0\tid\tstandard\t\t", "addresses no window"),
             ("pad\t-\tx\tid\tstandard\t\t", "field index"),
             (
                 "pad\t-\t0\tid\tstandard\t1,nope\t",
@@ -1407,6 +1434,9 @@ mod tests {
                     ));
                 } else if type_id == EventGamepadDisconnected::TYPE_ID.raw() {
                     lines.push("disconnected".to_owned());
+                } else if type_id == EventLifecycle::TYPE_ID.raw() {
+                    let e: EventLifecycle = payload(record);
+                    lines.push(format!("{:?}", e.event));
                 }
                 at += 12 + size;
             }
@@ -1427,6 +1457,35 @@ mod tests {
         assert_eq!(pads(queue), vec!["FaceSouth up cancelled"]);
         web_events_push(queue, &format!("{release}\npadgone\t-\t0")).expect("push");
         assert_eq!(pads(queue), vec!["disconnected"]);
+        // Hiding the page releases the pads' input ahead of the suspension, not at the pump's end.
+        web_events_push(queue, &format!("focus\t7\t1\n{press}")).expect("push");
+        pads(queue);
+        web_events_push(queue, "focus\t7\t0\nlifecycle\t-\t1").expect("push");
+        assert_eq!(pads(queue), vec!["FaceSouth up cancelled", "Suspended"]);
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    #[buckminster_test_support::test]
+    fn the_page_hiding_and_showing_suspend_and_resume() {
+        let queue = web_events_create().expect("create");
+        web_events_push(queue, "lifecycle\t-\t1\nlifecycle\t-\t0").expect("push");
+        let mut buf = [0u8; 256];
+        let (written, remaining) = web_events_poll(queue, &mut buf).expect("poll");
+        assert_eq!((written, remaining), (32, 0));
+        assert_eq!(
+            payload::<EventLifecycle>(&buf[..16]).event,
+            LifecycleEvent::Suspended
+        );
+        assert_eq!(
+            payload::<EventLifecycle>(&buf[16..32]).event,
+            LifecycleEvent::Resumed
+        );
+        let error = web_events_push(queue, "lifecycle\t7\t1").expect_err("it is the app's");
+        assert!(
+            error.message.contains("addresses no window"),
+            "{}",
+            error.message
+        );
         web_events_destroy(queue).expect("destroy");
     }
 

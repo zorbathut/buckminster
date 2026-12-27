@@ -41,6 +41,7 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
     {
         Native.WebEventsDestroy(events);
         events = default;
+        DestroyPlatform(page!);
         page!.Dispose();
         page = null;
     }
@@ -154,6 +155,9 @@ internal sealed partial class ModulePlatformWeb : IModule, IPlatformEventSource,
 
     [JSImport("createPlatform", JsModule)]
     private static partial JSObject CreatePlatform();
+
+    [JSImport("destroyPlatform", JsModule)]
+    private static partial void DestroyPlatform(JSObject platform);
 
     [JSImport("takeEvents", JsModule)]
     private static partial string TakeEvents(JSObject platform);

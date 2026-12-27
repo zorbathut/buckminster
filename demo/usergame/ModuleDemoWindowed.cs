@@ -84,6 +84,8 @@ public sealed class ModuleDemoWindowed : IModule
         window.MouseInsideChanged += (w, inside) => Log.Info($"ModuleDemoWindowed: mouse {(inside ? "inside" : "outside")}");
         window.MouseButton += (w, button) => Log.Info($"ModuleDemoWindowed: mouse {button.Button} {(button.Pressed ? "down" : "up")}{(button.Cancelled ? " (cancelled)" : "")} at {Format(button.Position)} modifiers={button.Modifiers}");
         window.MouseWheel += (w, wheel) => Log.Info($"ModuleDemoWindowed: mouse wheel {Format(wheel.Delta)} at {Format(wheel.Position)} modifiers={wheel.Modifiers}");
+        // A phone or a hidden page; no desktop run logs it.
+        Engine.Lifecycle += e => Log.Info($"ModuleDemoWindowed: app {(e == LifecycleEvent.Suspended ? "suspended" : "resumed")}");
         // The pads, which address no window but log beside it so the smokes read one stream.
         gamepads.Connected += pad =>
         {

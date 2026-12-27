@@ -123,6 +123,10 @@ class LoadedPage(Protocol):
         """Reloads the page with the script `source` evaluated in it before any of the page's own, as on every later load; returns once the reload is asked for, not once it is done."""
         ...
 
+    def hidden(self) -> AbstractContextManager[None]:
+        """Hides the page for the block, by opening another tab in front of it, and closes that tab after. Raises where the driver can't."""
+        ...
+
     def diagnose(self, reason: str) -> None:
         """Prints what the page and the machine show of a page that stalled or failed (`reason`), saving what's too long to print, for a failure to name its cause; a driver with nothing to gather does nothing."""
         ...
@@ -399,6 +403,14 @@ class Page:
     def reload_with_preload(self, source: str) -> None:
         self._client.command("Page.addScriptToEvaluateOnNewDocument", {"source": source}, session=self._session)
         self._client.command("Page.reload", {}, session=self._session)
+
+    @contextlib.contextmanager
+    def hidden(self) -> Generator[None, None, None]:
+        tab = self._client.command("Target.createTarget", {"url": "about:blank"})["targetId"]
+        try:
+            yield
+        finally:
+            self._client.command("Target.closeTarget", {"targetId": tab})
 
     def diagnose(self, reason: str) -> None:
         # Nothing gathered yet: a Chrome hang gets its traced rerun instead (test-all's _trace_rerun).

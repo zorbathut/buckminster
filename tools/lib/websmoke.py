@@ -377,6 +377,8 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
             return
     if not _drive_gamepads(page, expected):
         return
+    if not _drive_hidden(page, press, expected):
+        return
     if not _drive_mouse(page, browser, env, wid, dump_dir, expected):
         return
     if not _drive_text(page, browser, press, expected, pastes=True):
@@ -390,6 +392,22 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
     zoomed = _zoomed_ratio(page)
     _scaled_and_drawn(page, env, wid, dump_dir, zoomed, resized, "zoomed-frame", 0)
     _drive_css_box_fallback(page, env, wid, dump_dir, resized, zoomed)
+
+
+def _drive_hidden(page: wasmbrowser.LoadedPage, press: Callable[[smokeinput.Action], None], expected: list[str]) -> bool:
+    """Hides the page behind another tab, then shows it again: the app is told while the page is still hidden, though a hidden page gets no animation frames, and takes keys once it is back. True when the demo's lines met it."""
+    with page.hidden():
+        expected += ["focus lost", "app suspended"]
+        if not _await_events(page, expected):
+            return False
+        if page.evaluate("document.visibilityState") != "hidden":
+            raise windowsmoke.StepFailed("the page behind another tab isn't hidden, so its suspension came from something else")
+    expected += ["app resumed", "focus gained"]
+    if not _await_events(page, expected):
+        return False
+    press(_tap("KeyB"))
+    expected += ["key KeyB down char=b modifiers=None", "text Typed 'b'", "key KeyB up char=b modifiers=None"]
+    return _await_events(page, expected)
 
 
 def _zoom(page: wasmbrowser.LoadedPage, env: dict[str, str], keys: str) -> None:

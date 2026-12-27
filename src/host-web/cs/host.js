@@ -43,11 +43,34 @@ export function pageDevicePixelRatio() {
 
 // One platform module's page state: its event queue, in the order events happened across all its canvases, and its canvases' observers.
 // unattached: the canvases made (createCanvas) but not yet attached (attachWindow), by element id, kept out of the page until their listeners are on them, so nothing the browser sends one on arriving (the mouse's enter, when it arrives under a still pointer) goes unheard: on a threaded build creating and attaching are separate tasks of the page's, with the worker's work between them.
+// hidden: whether the page was hidden when last looked at (trackVisibility).
 export function createPlatform() {
-    return { queue: [], canvases: new Map(), unattached: new Map(), pads: null };
+    const platform = { queue: [], canvases: new Map(), unattached: new Map(), pads: null, hidden: false };
+    platform.onVisibility = () => trackVisibility(platform);
+    document.addEventListener('visibilitychange', platform.onVisibility);
+    return platform;
 }
 
-// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, pointer: the pointer event it came from, 'down', 'up' or 'move', button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text), and, with '-' for the window since a pad addresses none, 'pad' (index, id, mapping, buttons and axes: arrays of values) and 'padgone' (index). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
+export function destroyPlatform(platform) {
+    document.removeEventListener('visibilitychange', platform.onVisibility);
+}
+
+// The app is suspended while the page is hidden. Called both as the page hears it change, so a hide and a show between two takes are both told, and at each take, so the frame run as the page hides (frames.rs) finds it whichever listener ran first. A resume goes ahead of what was queued while hidden, for a running app to hear; the Rust half does the rest, taking focus from the windows and giving it back.
+function trackVisibility(platform) {
+    const hidden = document.visibilityState === 'hidden';
+    if (hidden === platform.hidden) {
+        return;
+    }
+    platform.hidden = hidden;
+    if (hidden) {
+        platform.queue.push({ kind: 'lifecycle', window: '-', suspended: true });
+    } else {
+        const suspended = platform.queue.findLastIndex((event) => event.kind === 'lifecycle');
+        platform.queue.splice(suspended + 1, 0, { kind: 'lifecycle', window: '-', suspended: false });
+    }
+}
+
+// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, pointer: the pointer event it came from, 'down', 'up' or 'move', button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text), and, with '-' for the window since a pad addresses none, 'pad' (index, id, mapping, buttons and axes: arrays of values) and 'padgone' (index), and, as '-' too, 'lifecycle' (suspended). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
 const recordFields = {
     resized: ['width', 'height'],
     scale: ['scale'],
@@ -64,6 +87,7 @@ const recordFields = {
     action: ['node', 'action', 'number', 'text'],
     pad: ['index', 'id', 'mapping', 'buttons', 'axes'],
     padgone: ['index'],
+    lifecycle: ['suspended'],
 };
 
 function encodeField(value) {
@@ -80,6 +104,7 @@ function encodeField(value) {
 }
 
 export function takeEvents(platform) {
+    trackVisibility(platform);
     const events = platform.queue;
     platform.queue = [];
     return events.map((event) => [event.kind, event.window, ...recordFields[event.kind].map((name) => encodeField(event[name]))].join('\t')).join('\n');

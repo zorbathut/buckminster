@@ -264,6 +264,9 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
     /// Whether anything is held in `window`.
     pub fn any_in(&self, window: Rid<Window>) -> bool;
 
+    /// The windows anything is held in, each once, in press order.
+    pub fn windows(&self) -> Vec<Rid<Window>>;
+
     /// Releases everything held in `window`, returning it in press order. Everything held elsewhere stays.
     pub fn release_window(&mut self, window: Rid<Window>) -> Vec<(K, V)>;
 
@@ -300,7 +303,7 @@ impl<K: PartialEq> DroppedKeys<K> {
 
 ### `crate::input`
 
-> What is held in a host's windows and which of them has focus, together, because losing focus ends what is held: the one place that sequence is written, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike"). A host feeds its raw reports to the trackers in here, and its focus changes to the whole.
+> What is held in a host's windows and which of them has focus, together, because losing focus ends what is held, and so does the app's suspension: the one place those sequences are written, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike"). A host feeds its raw reports to the trackers in here, and its focus changes to the whole. While the app is suspended it feeds focus changes only: input reported then would be held into the resume.
 
 ```rust
 /// One host's input state across its windows. `K` is the platform's own key identity and `B` its mouse buttons'.
@@ -318,13 +321,23 @@ pub struct WindowInput<K, B> {
 impl<K, B> Default for WindowInput<K, B>;
 
 impl<K: PartialEq, B: PartialEq> WindowInput<K, B> {
-    /// `window` gained or lost focus. A loss first releases every mouse button and key still down in it, cancelled and with no modifiers, as X11 reports focus-out releases: the platform's own go wherever focus went, or, under the web's pointer capture, arrive late and pair with nothing.
+    /// `window` gained or lost focus. A loss first releases every mouse button and key still down in it, cancelled and with no modifiers, as X11 reports focus-out releases: the platform's own go wherever focus went, or, under the web's pointer capture, arrive late and pair with nothing. While the app is suspended its windows have no focus whatever the platform says, which is kept for the resume.
     pub fn focus_changed(
         &mut self,
         events: &mut EventQueue,
         window: Rid<Window>,
         focused: bool,
     );
+
+    /// The app is being suspended (`EventLifecycle`): takes focus from the windows that have it, releases what any other still holds, has `release_others` end what this doesn't track (the pads), and reports the suspension, last of all. The host then runs one frame to deliver it. Nothing when it is suspended already.
+    pub fn suspend(
+        &mut self,
+        events: &mut EventQueue,
+        release_others: impl FnOnce(&mut EventQueue),
+    );
+
+    /// The app runs again: reports that, then the focus of the windows the platform says have it, ahead of any input. Nothing when it wasn't suspended.
+    pub fn resume(&mut self, events: &mut EventQueue);
 
     /// Whether any window has focus.
     pub fn any_focused(&self) -> bool;
@@ -350,6 +363,9 @@ pub struct KeyTracker<K> {
 impl<K> Default for KeyTracker<K>;
 
 impl<K: PartialEq> KeyTracker<K> {
+    /// The windows a key is held in.
+    pub fn windows_held(&self) -> Vec<Rid<Window>>;
+
     /// The platform reported `key` going down (`pressed`), repeating or coming up in `window`, with `modifiers` held once it applied; `modifier` says whether the key is itself a modifier key. A repeat or release of a key not held (it went down before focus came, or a focus loss already released it) is dropped. Two releases are made here when the platform's may have been lost, each cancelled, since when the user let go is unknown:
     pub fn key(
         &mut self,
@@ -425,6 +441,9 @@ pub struct MouseTracker<B> {
 impl<B> Default for MouseTracker<B>;
 
 impl<B: PartialEq> MouseTracker<B> {
+    /// The windows a button is held in.
+    pub fn windows_held(&self) -> Vec<Rid<Window>>;
+
     /// The mouse moved to (`x`, `y`) device pixels in `window`'s client area. Reported while the mouse is inside or a button is held; a report of the position already known reports nothing.
     pub fn moved(
         &mut self,

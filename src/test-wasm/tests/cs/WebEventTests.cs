@@ -23,6 +23,30 @@ internal static partial class WebPage
         export function blur(id) { document.getElementById(id).blur(); }
         export function addStyle(css) { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return style; }
         export function removeStyle(style) { style.remove(); }
+        // Holds this page's animation frames, as the browser does a hidden page's, until they are let go.
+        const realFrame = window.requestAnimationFrame;
+        let heldFrames = null;
+        export function holdFrames(hold) {
+            if (hold) {
+                heldFrames = [];
+                window.requestAnimationFrame = (callback) => heldFrames.push(callback);
+            } else if (heldFrames !== null) {
+                window.requestAnimationFrame = realFrame;
+                heldFrames.forEach((callback) => window.requestAnimationFrame(callback));
+                heldFrames = null;
+            }
+        }
+        // The page as the browser leaves it in a background tab; shown again, the document's own properties are back.
+        export function setHidden(hidden) {
+            if (hidden) {
+                Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+                Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+            } else {
+                delete document.hidden;
+                delete document.visibilityState;
+            }
+            document.dispatchEvent(new Event('visibilitychange'));
+        }
         export function pixelRatio() { return window.devicePixelRatio || 1; }
         // A resize observation is delivered in the rendering step after the frame's animation callbacks, so two frames see it through.
         export function frames() { return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); }
@@ -53,6 +77,12 @@ internal static partial class WebPage
 
     [JSImport("removeStyle", Module)]
     public static partial void RemoveStyle(JSObject style);
+
+    [JSImport("holdFrames", Module)]
+    public static partial void HoldFrames(bool hold);
+
+    [JSImport("setHidden", Module)]
+    public static partial void SetHidden(bool hidden);
 
     [JSImport("pixelRatio", Module)]
     public static partial double PixelRatio();
@@ -116,6 +146,41 @@ public class WebEventTests
             "key ShiftLeft up modifiers=None",
             "key Unidentified down modifiers=None",
         }));
+        recorded.Window.Destroy();
+    }
+
+    [Test]
+    public async Task HidingThePage_ReleasesInputLosesFocusAndSuspends_AndShowingItUndoesThat()
+    {
+        await WebPage.Import();
+        using EngineScope scope = Boot(out ModuleWindow moduleWindow);
+        Recorded recorded = new Recorded(moduleWindow, 64, 32);
+        Engine.Lifecycle += e => recorded.Events.Add($"{e}");
+        WebPage.Key(recorded.Canvas, "keydown", "KeyA", "a", false, false);
+        try
+        {
+            WebPage.SetHidden(true);
+            Engine.PumpEvents();
+            Assert.That(recorded.Events, Is.EqualTo(new[] { "key KeyA down modifiers=None", "key KeyA up cancelled modifiers=None", "focus False", "Suspended" }));
+            recorded.Events.Clear();
+            Engine.PumpEvents();
+            Assert.That(recorded.Events, Is.Empty, "a hidden page suspends once");
+        }
+        finally
+        {
+            WebPage.SetHidden(false);
+        }
+        Engine.PumpEvents();
+        Assert.That(recorded.Events, Is.EqualTo(new[] { "Resumed", "focus True" }));
+
+        // Hidden and shown again before the engine looks, as during a long frame: it hears of both, with what came after behind them.
+        recorded.Events.Clear();
+        WebPage.Key(recorded.Canvas, "keydown", "KeyB", "b", false, false);
+        WebPage.SetHidden(true);
+        WebPage.SetHidden(false);
+        WebPage.Key(recorded.Canvas, "keydown", "KeyC", "c", false, false);
+        Engine.PumpEvents();
+        Assert.That(recorded.Events, Is.EqualTo(new[] { "key KeyB down modifiers=None", "key KeyB up cancelled modifiers=None", "focus False", "Suspended", "Resumed", "focus True", "key KeyC down modifiers=None" }));
         recorded.Window.Destroy();
     }
 

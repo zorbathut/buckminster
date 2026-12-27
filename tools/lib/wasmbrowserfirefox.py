@@ -248,6 +248,14 @@ class FirefoxPage:
         # BiDi can't pause on caught exceptions (browsers.Browser.trace_opener).
         return []
 
+    @contextlib.contextmanager
+    def hidden(self) -> Generator[None, None, None]:
+        tab = self._session.command("browsingContext.create", {"type": "tab", "background": False}).get("context")
+        try:
+            yield
+        finally:
+            self._session.command("browsingContext.close", {"context": tab})
+
     def diagnose(self, reason: str) -> None:
         # Nothing gathered yet for Firefox.
         pass

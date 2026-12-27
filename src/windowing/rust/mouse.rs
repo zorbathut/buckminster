@@ -39,6 +39,11 @@ impl<B> Default for MouseTracker<B> {
 }
 
 impl<B: PartialEq> MouseTracker<B> {
+    /// The windows a button is held in.
+    pub fn windows_held(&self) -> Vec<Rid<Window>> {
+        self.held.windows()
+    }
+
     /// The mouse moved to (`x`, `y`) device pixels in `window`'s client area. Reported while the mouse is inside or a button is held; a report of the position already known reports nothing.
     pub fn moved(
         &mut self,

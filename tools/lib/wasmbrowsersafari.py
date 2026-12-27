@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Generator
+from contextlib import AbstractContextManager
 from typing import cast
 
 from lib import gpuvalidation
@@ -278,6 +279,9 @@ class SafariPage:
 
     def ime_commit(self, text: str) -> None:
         raise RuntimeError("Safari's automation protocol (WebDriver classic) can't drive an IME composition; check browsers.Browser.ime first")
+
+    def hidden(self) -> AbstractContextManager[None]:
+        raise RuntimeError("the Safari driver doesn't hide its page: its smoke runs without the hiding step")
 
     def reload_with_preload(self, source: str) -> None:
         raise RuntimeError("WebDriver classic has no preload script, and Safari has no devicePixelContentBoxSize to take away")

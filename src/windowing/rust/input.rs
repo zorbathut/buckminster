@@ -1,6 +1,7 @@
-//! What is held in a host's windows and which of them has focus, together, because losing focus ends what is held: the one place that sequence is written, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike"). A host feeds its raw reports to the trackers in here, and its focus changes to the whole.
+//! What is held in a host's windows and which of them has focus, together, because losing focus ends what is held, and so does the app's suspension: the one place those sequences are written, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike"). A host feeds its raw reports to the trackers in here, and its focus changes to the whole. While the app is suspended it feeds focus changes only: input reported then would be held into the resume.
 
 use buckminster_core::event::EventQueue;
+use buckminster_core::lifecycle::{EventLifecycle, LifecycleEvent};
 use buckminster_core::rid::Rid;
 use buckminster_input::modifiers::ModifierKeysHeld;
 
@@ -20,6 +21,7 @@ pub struct WindowInput<K, B> {
     pub ime_keys: DroppedKeys<K>,
     // The windows the platform last said have focus: more than one only between one's loss and another's gain.
     focused: Vec<Rid<Window>>,
+    suspended: bool,
 }
 
 impl<K, B> Default for WindowInput<K, B> {
@@ -30,28 +32,81 @@ impl<K, B> Default for WindowInput<K, B> {
             mouse: MouseTracker::default(),
             ime_keys: DroppedKeys::default(),
             focused: Vec::new(),
+            suspended: false,
         }
     }
 }
 
 impl<K: PartialEq, B: PartialEq> WindowInput<K, B> {
-    /// `window` gained or lost focus. A loss first releases every mouse button and key still down in it, cancelled and with no modifiers, as X11 reports focus-out releases: the platform's own go wherever focus went, or, under the web's pointer capture, arrive late and pair with nothing.
+    /// `window` gained or lost focus. A loss first releases every mouse button and key still down in it, cancelled and with no modifiers, as X11 reports focus-out releases: the platform's own go wherever focus went, or, under the web's pointer capture, arrive late and pair with nothing. While the app is suspended its windows have no focus whatever the platform says, which is kept for the resume.
     pub fn focus_changed(&mut self, events: &mut EventQueue, window: Rid<Window>, focused: bool) {
         self.unfocus(window);
         if focused {
             self.focused.push(window);
-        } else {
-            self.mouse.release_all(events, window);
-            self.keys.release_all(events, window);
-            self.ime_keys.forget_window(window);
+        }
+        if !self.suspended {
+            self.report_focus(events, window, focused);
+        }
+    }
+
+    fn report_focus(&mut self, events: &mut EventQueue, window: Rid<Window>, focused: bool) {
+        if !focused {
+            self.release_all(events, window);
         }
         self.modifier_keys_held.clear();
         events.push(&EventWindowFocusChanged { window, focused });
     }
 
+    fn release_all(&mut self, events: &mut EventQueue, window: Rid<Window>) {
+        self.mouse.release_all(events, window);
+        self.keys.release_all(events, window);
+        self.ime_keys.forget_window(window);
+    }
+
+    /// The app is being suspended (`EventLifecycle`): takes focus from the windows that have it, releases what any other still holds, has `release_others` end what this doesn't track (the pads), and reports the suspension, last of all. The host then runs one frame to deliver it. Nothing when it is suspended already.
+    pub fn suspend(
+        &mut self,
+        events: &mut EventQueue,
+        release_others: impl FnOnce(&mut EventQueue),
+    ) {
+        if self.suspended {
+            return;
+        }
+        self.suspended = true;
+        for window in self.focused.clone() {
+            self.report_focus(events, window, false);
+        }
+        for window in self
+            .mouse
+            .windows_held()
+            .into_iter()
+            .chain(self.keys.windows_held())
+        {
+            self.release_all(events, window);
+        }
+        release_others(events);
+        events.push(&EventLifecycle {
+            event: LifecycleEvent::Suspended,
+        });
+    }
+
+    /// The app runs again: reports that, then the focus of the windows the platform says have it, ahead of any input. Nothing when it wasn't suspended.
+    pub fn resume(&mut self, events: &mut EventQueue) {
+        if !self.suspended {
+            return;
+        }
+        self.suspended = false;
+        events.push(&EventLifecycle {
+            event: LifecycleEvent::Resumed,
+        });
+        for window in self.focused.clone() {
+            self.report_focus(events, window, true);
+        }
+    }
+
     /// Whether any window has focus.
     pub fn any_focused(&self) -> bool {
-        !self.focused.is_empty()
+        !self.suspended && !self.focused.is_empty()
     }
 
     /// `window` has focus no longer, with nothing to report: its native window died, so no focus loss will come.
@@ -133,6 +188,9 @@ mod tests {
         } else if type_id == EventWindowFocusChanged::TYPE_ID.raw() {
             let e: EventWindowFocusChanged = read(payload);
             format!("{} focus {}", e.window.raw(), e.focused)
+        } else if type_id == EventLifecycle::TYPE_ID.raw() {
+            let e: EventLifecycle = read(payload);
+            format!("{:?}", e.event)
         } else {
             panic!("unexpected record type {type_id:#x}")
         }
@@ -177,6 +235,55 @@ mod tests {
                 "1 focus false"
             ]
         );
+    }
+
+    // Window 2 holds input without having focus, as a page's canvas can.
+    #[buckminster_test_support::test]
+    fn suspending_ends_everything_held_and_resuming_gives_focus_back_first() {
+        let mut events = EventQueue::new();
+        let mut input = Input::default();
+        input.focus_changed(&mut events, window(1), true);
+        hold(&mut input, &mut events, window(1));
+        hold(&mut input, &mut events, window(2));
+        lines(&mut events);
+        input.suspend(&mut events, |events| {
+            events.push(&EventMouseInsideChanged {
+                window: window(9),
+                inside: false,
+            });
+        });
+        input.suspend(&mut events, |_| panic!("suspended already"));
+        assert!(!input.any_focused());
+        assert_eq!(
+            lines(&mut events),
+            [
+                "1 Left up cancelled",
+                "1 KeyA up cancelled",
+                "1 focus false",
+                "2 Left up cancelled",
+                "2 KeyA up cancelled",
+                "9 inside false",
+                "Suspended"
+            ]
+        );
+        input.resume(&mut events);
+        input.resume(&mut events);
+        assert!(input.any_focused());
+        assert_eq!(lines(&mut events), ["Resumed", "1 focus true"]);
+    }
+
+    #[buckminster_test_support::test]
+    fn focus_moving_while_suspended_is_reported_at_the_resume() {
+        let mut events = EventQueue::new();
+        let mut input = Input::default();
+        input.focus_changed(&mut events, window(1), true);
+        input.suspend(&mut events, |_| {});
+        lines(&mut events);
+        input.focus_changed(&mut events, window(1), false);
+        input.focus_changed(&mut events, window(2), true);
+        assert_eq!(lines(&mut events), Vec::<String>::new());
+        input.resume(&mut events);
+        assert_eq!(lines(&mut events), ["Resumed", "2 focus true"]);
     }
 
     #[buckminster_test_support::test]

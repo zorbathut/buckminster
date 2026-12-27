@@ -54,6 +54,17 @@ impl<K: PartialEq, V> HeldInWindows<K, V> {
         self.0.iter().any(|held| held.window == window)
     }
 
+    /// The windows anything is held in, each once, in press order.
+    pub fn windows(&self) -> Vec<Rid<Window>> {
+        let mut windows = Vec::new();
+        for held in &self.0 {
+            if !windows.contains(&held.window) {
+                windows.push(held.window);
+            }
+        }
+        windows
+    }
+
     /// Releases everything held in `window`, returning it in press order. Everything held elsewhere stays.
     pub fn release_window(&mut self, window: Rid<Window>) -> Vec<(K, V)> {
         self.release_where(window, |_| true)

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Buckminster;
+using Buckminster.Ffi;
 using Buckminster.Host.Web;
 using NUnit.Framework;
 
@@ -68,6 +69,47 @@ public class FrameLoopWebTests
         await Until(() => frames >= 2);
         await Settle();
         Assert.That(frames, Is.EqualTo(2));
+    }
+
+    // A hidden page gets no animation frames, so hiding it runs one by itself. With the page's own held, as a hidden page's are, nothing else can have run it. A threaded build's frames are its worker's, which the page can't hold, so there this shows only that the last frame ends the loop; the page smoke hides a real page on that build.
+    [Test]
+    public async Task HidingThePage_RunsAFrame_WhichCanBeTheLast()
+    {
+        await WebPage.Import();
+        using EngineScope scope = new EngineScope();
+        bool pageFrames = !Native.TestThreadsAvailable();
+        int frames = 0;
+        bool hidden = false;
+        HostWeb.StartFrames(() =>
+        {
+            frames += 1;
+            return !hidden;
+        });
+        await Until(() => frames >= 1);
+        try
+        {
+            WebPage.HoldFrames(true);
+            await Settle();
+            int before = frames;
+            if (pageFrames)
+            {
+                await Settle();
+                Assert.That(frames, Is.EqualTo(before), "the page's frames are held");
+            }
+            before = frames;
+            hidden = true;
+            WebPage.SetHidden(true);
+            await Until(() => frames > before);
+            WebPage.HoldFrames(false);
+            // Its loop has an animation frame still to come, which finds it ended.
+            await Settle();
+            Assert.That(frames, Is.EqualTo(before + 1));
+        }
+        finally
+        {
+            WebPage.HoldFrames(false);
+            WebPage.SetHidden(false);
+        }
     }
 
     [Test]
