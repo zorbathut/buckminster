@@ -74,6 +74,8 @@ def run(arguments: cli.Arguments) -> None:
         src = os.path.join(util.repo_root(), "src")
         util.run([cargo, "fmt", "--check"], cwd=src)
         util.run([cargo, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], cwd=src)
+        # The code only iOS compiles, which no host's own lint sees: the app's two crates, and with them every engine crate they link.
+        util.run([cargo, "clippy", "-p", notices.IOS_ROOT, "-p", notices.IOS_LAUNCHER, "--all-targets", "--target", notices.IOS_SIMULATOR_TRIPLE, "--", "-D", "warnings"], cwd=src)
 
 
 if __name__ == "__main__":

@@ -52,6 +52,7 @@ _CRATES = {
     "buckminster-gamepad": _CrateInfo(out_dir=("src", "gamepad", "cs", "Ffi", "Generated"), namespace="Buckminster.Input", tests_dir=("src", "gamepad", "tests", "cs", "Generated"), ffi_namespace_override="Buckminster.Input.Gamepads.Ffi"),
     "buckminster-general": _CrateInfo(out_dir=("src", "general", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "general", "tests", "cs", "Generated"), ffi_namespace_override="Buckminster.General.Ffi"),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Desktop", tests_dir=None),
+    "buckminster-host-ios": _CrateInfo(out_dir=("src", "host-ios", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Ios", tests_dir=None),
     # No test project: host-web's C# runs only in the browser, so its layout tests compile into the wasm test host alone, which takes every src/*/tests/cs (src/WasmHost.props).
     "buckminster-host-web": _CrateInfo(out_dir=("src", "host-web", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Web", tests_dir=("src", "host-web", "tests", "cs", "Generated")),
     "buckminster-input": _CrateInfo(out_dir=("src", "input", "cs", "Ffi", "Generated"), namespace="Buckminster.Input", tests_dir=("src", "input", "tests", "cs", "Generated")),
@@ -67,6 +68,7 @@ _ASSEMBLY_REFS: dict[str, set[str]] = {
     "buckminster-gamepad": {_CORE_CRATE, "buckminster-input"},
     "buckminster-general": {_CORE_CRATE},
     "buckminster-host-desktop": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
+    "buckminster-host-ios": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-host-web": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-input": {_CORE_CRATE},
     "buckminster-rll": {_CORE_CRATE, "buckminster-general"},

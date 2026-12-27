@@ -42,7 +42,7 @@ class Need(enum.Enum):
     REPORTGENERATOR = "reportgenerator"
     # What GPU validation needs beyond the engine's own switch (lib/gpuvalidation.py): the Vulkan validation layer on Linux and Windows, and D3D12's debug layer on Windows. Nothing on macOS, whose Metal validation is the OS's.
     GPU_VALIDATION = "gpu-validation"
-    # What building the engine's native half for the iOS Simulator takes beyond RUST: the target's std, which only its rows download, and wgpu-native's build for it.
+    # What building the engine's native half for the iOS Simulator takes beyond RUST: the target's std and, on a Mac, where alone it links, wgpu-native's build for it.
     IOS_SIMULATOR_NATIVE = "ios-simulator-native"
     # Xcode's iOS Simulator with a runtime: never ours, being under Apple's license, and nothing to provision off macOS.
     SIMULATOR = "simulator"
@@ -52,8 +52,8 @@ class Need(enum.Enum):
 BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC, Need.EMDAWNWEBGPU})
 # A desktop run builds the native half and the project, never the wasm link.
 RUN_DESKTOP = BUILD - {Need.EMDAWNWEBGPU}
-# pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native.
-CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE})
+# pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native, and lints for the iOS Simulator too.
+CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE, Need.IOS_SIMULATOR_NATIVE})
 # test's tail runs check and api; its suites render, validated unless --gpu-validation off says otherwise (lib/gpuvalidation.py needs), and on the software driver where the machine has no GPU.
 TEST = BUILD | CHECK | {Need.GPU_VALIDATION, Need.SOFTWARE_VULKAN}
 # Coverage builds the native half and the codegen, never the wasm link, and runs the native tests (GPU ones on a software driver).
@@ -218,8 +218,9 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
         if dxc_after_prerequisites:
             resolved[Need.DXC] = dxc.ensure(session)
         # After the prerequisites too: installing it runs the developer tools.
-        if Need.IOS_SIMULATOR_NATIVE in needs and sys.platform.startswith("darwin"):
+        if Need.IOS_SIMULATOR_NATIVE in needs:
             _ensure_rust_target(session, resolved[Need.RUST], notices.IOS_SIMULATOR_TRIPLE)
+        if Need.IOS_SIMULATOR_NATIVE in needs and sys.platform.startswith("darwin"):
             resolved[Need.IOS_SIMULATOR_NATIVE] = _checked_wgpu_native(session, wgpu_native_ios_simulator_artifact())
             if WGPU_NATIVE_OVERRIDE in os.environ:
                 print(f"{WGPU_NATIVE_OVERRIDE} names a wgpu-native for this machine; the iOS Simulator's stays the pinned release.")

@@ -1,4 +1,4 @@
-//! The window surface path: create a WGPUSurface from a host's window, configure it, and hand out each frame's texture to render into and present. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits (on macOS with the CAMetalLayer it made for it, since AppKit's handles name only a view), in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the surface offers no capabilities, and configuring it fails External.
+//! The window surface path: create a WGPUSurface from a host's window, configure it, and hand out each frame's texture to render into and present. Surface creation is the RLL's one platform-specific seam: the host hands over its window as anything implementing raw-window-handle's traits (on macOS with the CAMetalLayer it made for it, since AppKit's handles name only a view, and on iOS that layer alone), in a `SurfaceSource` through a plain Rust API, and the RLL maps its handles onto webgpu.h privately, so platform pointers never cross the FFI. Init picks the adapter surface-blind (no compatibleSurface hint); on a hybrid-GPU mismatch the surface offers no capabilities, and configuring it fails External.
 //!
 //! Same storage, wrapper and Drop discipline as resource.rs. The frame protocol is webgpu.h's: GetCurrentTexture, render, Present, then release (Destroy) the frame texture.
 
@@ -48,8 +48,8 @@ enum SurfaceSourceKind {
     },
     Offscreen,
     Windowless,
-    // The CAMetalLayer the host made for its window, held until the surface is created from it: AppKit's handles name a view, which webgpu.h can't take.
-    #[cfg(target_os = "macos")]
+    // The CAMetalLayer the host made for its window, held until the surface is created from it: AppKit's and UIKit's handles name a view, which webgpu.h can't take.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     MetalLayer {
         layer: raw_window_metal::Layer,
     },
@@ -85,6 +85,15 @@ impl SurfaceSource {
         SurfaceSource {
             kind: SurfaceSourceKind::MetalLayer { layer },
             window: Some(Box::new(window)),
+        }
+    }
+
+    /// The CAMetalLayer of an iOS app's view, made by the host on the main thread. No window is pinned for it: the system owns the app's, and the surface keeps the layer.
+    #[cfg(target_os = "ios")]
+    pub fn layer(layer: raw_window_metal::Layer) -> SurfaceSource {
+        SurfaceSource {
+            kind: SurfaceSourceKind::MetalLayer { layer },
+            window: None,
         }
     }
 
@@ -483,7 +492,7 @@ fn backing_from_source(ctx: DeviceCtx, kind: SurfaceSourceKind, call: &str) -> O
                 };
                 wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             SurfaceSourceKind::MetalLayer { layer } => {
                 let mut chained = wg::WGPUSurfaceSourceMetalLayer {
                     chain: wg::WGPUChainedStruct {

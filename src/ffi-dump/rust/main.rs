@@ -10,6 +10,7 @@ use buckminster_format_png_read as _;
 use buckminster_gamepad as _;
 use buckminster_general as _;
 use buckminster_host_desktop as _;
+use buckminster_host_ios as _;
 use buckminster_host_web as _;
 use buckminster_input as _;
 use buckminster_rll as _;

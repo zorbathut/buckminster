@@ -1,0 +1,52 @@
+[package]
+name = "buckminster-host-ios"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+
+# Module layout convention: language subdirs inside src/<module>/, so the crate root lives in rust/ rather than cargo's default src/.
+[lib]
+path = "rust/lib.rs"
+# The dylib C# loads comes from `cargo rustc --crate-type cdylib`, renamed to the one agreed library name as it is staged (tools/lib/buildtargets.py), since host-desktop has that name in the shared target dir.
+crate-type = ["rlib"]
+
+[features]
+# The #[cfg(feature = "ffi-dump")] the buckminster_* macros emit evaluates in the exporting crate, so this crate needs its own switch, forwarded to core's.
+ffi-dump = ["buckminster-core/ffi-dump"]
+# One feature per engine package with a Rust half, named as the package: what an export links is the Rust halves of its project's packages (tools/lib/linkset.py), which it asks for with --no-default-features and these. A package this crate's own code uses (the floor) is a plain dependency, linked whatever the project, so its feature is empty. Every other build takes the default, all of them. `./tool.bat check` holds the list to the packages.
+default = ["core", "format-png-read", "gamepad", "general", "input", "rll", "text", "windowing"]
+core = []
+format-png-read = ["dep:buckminster-format-png-read"]
+gamepad = ["dep:buckminster-gamepad"]
+general = []
+input = []
+rll = []
+text = ["dep:buckminster-text"]
+windowing = []
+
+[dependencies]
+buckminster-core = { path = "../core" }
+buckminster-format-png-read = { path = "../format-png-read", optional = true }
+buckminster-gamepad = { path = "../gamepad", optional = true }
+buckminster-general = { path = "../general" }
+buckminster-input = { path = "../input" }
+buckminster-rll = { path = "../rll" }
+buckminster-text = { path = "../text", optional = true }
+buckminster-windowing = { path = "../windowing" }
+# Direct despite arriving through rll: cargo hands DEP_ metadata to direct dependents only, and build.rs needs DEP_WGPU_NATIVE_LIBDIR.
+buckminster-webgpu-sys = { path = "../webgpu-sys" }
+log = "0.4"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# UIKit, called from Rust. The features are the classes app.rs names.
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSArray", "NSDate", "NSEnumerator", "NSRunLoop", "NSSet", "NSString"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CADisplayLink"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "UIApplication", "UIEvent", "UIGeometry", "UIResponder", "UIScene", "UISceneDefinitions", "UISceneOptions", "UISceneSession", "UIScreen", "UITouch", "UIView", "UIViewController", "UIWindow", "UIWindowScene"] }
+# The Metal layer a render surface presents to; the RLL's version, whose SurfaceSource takes it.
+raw-window-metal = "1.1"
+
+[dev-dependencies]
+# Every test runs under the strict test logger (#[buckminster_test_support::test]).
+buckminster-test-support = { path = "../test-support" }

@@ -63,6 +63,12 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "host-ios",
+        Disposition::Dump {
+            package: "buckminster-host-ios",
+        },
+    ),
+    (
         "host-web",
         Disposition::Dump {
             package: "buckminster-host-web",

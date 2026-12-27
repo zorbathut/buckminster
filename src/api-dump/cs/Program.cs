@@ -93,6 +93,7 @@ internal static class Program
         ("Buckminster.Ui.Windowing", typeof(Buckminster.Ui.UiWindowInput)),
         ("Buckminster.Windowing", typeof(Buckminster.Os.Window)),
         ("Buckminster.Host.Desktop", typeof(Buckminster.Host.Desktop.HostDesktop)),
+        ("Buckminster.Host.Ios", typeof(Buckminster.Host.Ios.HostIos)),
         ("Buckminster.Host.Web", typeof(Buckminster.Host.Web.HostWeb)),
         ("Buckminster.Tests.Support", typeof(Buckminster.Tests.EngineScope)),
         ("Buckminster.Tests.Support.Windowing", typeof(Buckminster.Tests.WindowingHarness)),

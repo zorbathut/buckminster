@@ -11,6 +11,12 @@ fn main() {
         return;
     }
 
+    // Only a Mac links for iOS. Elsewhere a build for it is a lint (tools/check.py), which needs no library, and the directory its dependents' build scripts ask for is never read.
+    if target_os == "ios" && !cfg!(target_os = "macos") {
+        println!("cargo:libdir=");
+        return;
+    }
+
     println!("cargo:rerun-if-env-changed=BUCKMINSTER_WGPU_NATIVE");
     println!("cargo:rerun-if-changed=wgpu-native-version");
     // Read when the script runs; env! would keep the dir it was compiled in, which a moved checkout leaves behind.
