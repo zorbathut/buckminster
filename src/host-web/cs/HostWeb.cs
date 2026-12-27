@@ -10,12 +10,31 @@ namespace Buckminster.Host.Web;
 /// <summary>The web host's bootstrap: what a project's generated web executable calls. Each window is a canvas the host appends to the page, and the engine iterates once per animation frame.</summary>
 public static partial class HostWeb
 {
-    /// <summary>Starts a project in the page and returns once the engine is running; the browser's animation frames drive it from then on, and it shuts down when a module queues exit. A null usergame is a project with no code, which runs on its package modules alone (the stage package's canvas). The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start).</summary>
+    /// <summary>Runs a project in the page, driven by the browser's animation frames: the task completes once the engine has shut down, which a module queues, and fails with what stopped it, a module's or the project's own setup included, since those run in the first frame. A null usergame is a project with no code, which runs on its package modules alone (the stage package's canvas). The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start).</summary>
     public static async Task Start(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules)
     {
         await ImportHostScript();
         HostBoot.Start(projectName, usergame, packageModules, new HostWebPlatform());
-        StartFrames(Frame);
+        // Completed from inside a frame, whose caller is the browser: what awaits it runs after the frame, not within it.
+        TaskCompletionSource ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        StartFrames(() =>
+        {
+            try
+            {
+                if (Frame())
+                {
+                    return true;
+                }
+            }
+            catch (Exception exception)
+            {
+                ended.SetException(exception);
+                throw;
+            }
+            ended.SetResult();
+            return false;
+        });
+        await ended.Task;
     }
 
     // Calls frame once per animation frame, on this thread, until it returns false or throws. Internal for the frame-loop tests.

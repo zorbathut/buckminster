@@ -36,6 +36,7 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+- `HostWeb.Start`'s task lasts until the engine shuts down, and fails with an exception a frame throws, in place of completing once the engine runs.
 - A UI root's content beyond its size (`UiRoot.SurfaceSize`), such as an unclamped popup, is cut off: it no longer draws or takes input. A root smaller than its target draws without a warning.
 - A project whose tree holds a license file that can't ship (empty, not text, or crediting nothing in `content/`) or a text file named almost like one (`MyLicense.txt`) no longer builds.
 - Remote test runs (`build/test_remote.py`) refuse commits without a `build/Dockerfile`.
