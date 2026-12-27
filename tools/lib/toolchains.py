@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 
 from lib import binaryid
 from lib import dxc
@@ -470,8 +471,18 @@ def _install_rustup(homes: dict[str, str]) -> None:
     os.rmdir(tmp)
 
 
+def _rustup_add(session: provision.Session, cargo: str, sysroot: str, arguments: list[str], present: Callable[[], bool]) -> None:
+    """`rustup <arguments>` on the pinned toolchain, unless what it adds is `present`. rustup installs into the toolchain every checkout's cargo uses; the lock of the install root that holds the toolchain (a local rustup's, or the user-wide one for the user's rustup, which every worktree shares) keeps two tool runs from adding to it at once."""
+    # The rustup beside the cargo proxy _ensure_cargo returned; cwd src/, so it lands in the rust-toolchain.toml pin.
+    rustup = os.path.join(os.path.dirname(cargo), _exe("rustup"))
+    local = provision.local_root(session.repo)
+    with session.lock(local if os.path.commonpath([os.path.realpath(sysroot), os.path.realpath(local)]) == os.path.realpath(local) else provision.user_cache_root()):
+        if not present():
+            util.run([rustup, *arguments], cwd=os.path.join(session.repo, "src"))
+
+
 def _ensure_llvm_tools(session: provision.Session, cargo: str) -> str:
-    """The pinned toolchain's llvm-tools bin dir, adding the component on first use. rustup installs a component into the toolchain every checkout's cargo uses; the lock of the install root that holds the toolchain (a local rustup's, or the user-wide one for the user's rustup, which every worktree shares) keeps two tool runs from adding it at once."""
+    """The pinned toolchain's llvm-tools bin dir, adding the component on first use."""
     try:
         sysroot = rustc.sysroot(cargo)
         bin_dir = os.path.join(sysroot, "lib", "rustlib", rustc.host_triple(cargo), "bin")
@@ -480,12 +491,7 @@ def _ensure_llvm_tools(session: provision.Session, cargo: str) -> str:
     tools = [os.path.join(bin_dir, _exe(name)) for name in ("llvm-profdata", "llvm-cov")]
     if all(os.path.exists(tool) for tool in tools):
         return bin_dir
-    # The rustup beside the cargo proxy _ensure_cargo returned; cwd src/, so the component lands in the rust-toolchain.toml pin.
-    rustup = os.path.join(os.path.dirname(cargo), _exe("rustup"))
-    local = provision.local_root(session.repo)
-    with session.lock(local if os.path.commonpath([os.path.realpath(sysroot), os.path.realpath(local)]) == os.path.realpath(local) else provision.user_cache_root()):
-        if not all(os.path.exists(tool) for tool in tools):
-            util.run([rustup, "component", "add", "llvm-tools"], cwd=os.path.join(session.repo, "src"))
+    _rustup_add(session, cargo, sysroot, ["component", "add", "llvm-tools"], lambda: all(os.path.exists(tool) for tool in tools))
     missing = [tool for tool in tools if not os.path.exists(tool)]
     if missing:
         raise provision.Abort(f"rustup added llvm-tools, but {', '.join(missing)} is missing; the component's layout differs from what tools/lib/toolchains.py expects")
