@@ -6,6 +6,7 @@ import uuid
 import zlib
 
 from lib import binaryid
+from lib.arch import Arch
 
 _BUILD_ID = bytes(range(20))
 
@@ -152,6 +153,24 @@ class ElfBuildId(unittest.TestCase):
     def test_a_non_elf_file_is_refused(self) -> None:
         with self.assertRaises(binaryid.BinaryError):
             binaryid.elf_build_id(pe_fixture(None, _CODEVIEW, None))
+
+
+class Architecture(unittest.TestCase):
+    def test_an_elf_and_a_pe_file_each_name_theirs(self) -> None:
+        elf = bytearray(_elf([]))
+        struct.pack_into("<H", elf, 0x12, 0xB7)
+        self.assertEqual(binaryid.architecture(bytes(elf)), Arch.ARM64)
+        pe = bytearray(pe_fixture(None, _CODEVIEW, None))
+        self.assertEqual(binaryid.architecture(bytes(pe)), Arch.X64)
+        struct.pack_into("<H", pe, 64 + 4, 0xAA64)
+        self.assertEqual(binaryid.architecture(bytes(pe)), Arch.ARM64)
+
+    def test_portable_il_another_architecture_and_another_kind_of_file_are_refused(self) -> None:
+        portable = bytearray(pe_fixture(None, _CODEVIEW, None))
+        struct.pack_into("<H", portable, 64 + 4, 0x14C)
+        for data in (bytes(portable), _elf([]), b"#!/bin/sh"):
+            with self.assertRaises(binaryid.BinaryError):
+                binaryid.architecture(data)
 
 
 class PeIdentity(unittest.TestCase):

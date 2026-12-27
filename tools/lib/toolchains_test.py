@@ -6,6 +6,7 @@ import io
 import os
 import re
 import stat
+import struct
 import sys
 import tempfile
 import unittest
@@ -186,6 +187,102 @@ class Probes(unittest.TestCase):
 
         with mock.patch.object(toolchains, "_install_rustup", side_effect=install):
             self.assertEqual(toolchains._ensure_cargo(self.session), os.path.join(cargo_home, "bin", "cargo"))
+
+    def _on_an_arm64_windows_machine(self) -> None:
+        """Everything but the fakes' own OS: this machine runs x64 programs too, and is ARM64."""
+        for patcher in (mock.patch.object(toolchains, "_emulates_x64", return_value=True), mock.patch.object(Arch, "current", return_value=Arch.ARM64)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_rustup_for_another_architecture_is_passed_over_for_a_local_one(self) -> None:
+        self._on_an_arm64_windows_machine()
+        rustup_home, cargo_home = toolchains._local_rust_homes(self.repo)
+        # Every rustup answers from the settings in its RUSTUP_HOME, and the user's say x64.
+        answer = f'[ "$RUSTUP_HOME" = "{rustup_home}" ] && echo Default host: aarch64-pc-windows-msvc || echo Default host: x86_64-pc-windows-msvc\n'
+        _fake_executable(os.path.join(self.bin, "rustup"), answer)
+        _fake_executable(os.path.join(self.bin, "cargo"), "")
+
+        def install(homes: dict[str, str]) -> None:
+            _fake_executable(os.path.join(homes["CARGO_HOME"], "bin", "rustup"), answer)
+            _fake_executable(os.path.join(homes["CARGO_HOME"], "bin", "cargo"), "")
+
+        with mock.patch.object(toolchains, "_install_rustup", side_effect=install):
+            self.assertEqual(toolchains._ensure_cargo(self.session), os.path.join(cargo_home, "bin", "cargo"))
+        self.assertEqual(os.environ["RUSTUP_HOME"], rustup_home)
+        # Ahead of the other one's proxies, which cargo would otherwise launch rustc through.
+        self.assertEqual(os.environ["PATH"].split(os.pathsep)[0], os.path.join(cargo_home, "bin"))
+        # A child of this run, with the environment it left, finds the same one.
+        with mock.patch.object(toolchains, "_install_rustup", side_effect=AssertionError("installed")):
+            self.assertEqual(toolchains._ensure_cargo(self.session), os.path.join(cargo_home, "bin", "cargo"))
+
+    def test_an_existing_rustup_that_builds_for_this_machine_is_used(self) -> None:
+        self._on_an_arm64_windows_machine()
+        _fake_executable(os.path.join(self.bin, "rustup"), "echo Default host: aarch64-pc-windows-msvc\n")
+        _fake_executable(os.path.join(self.bin, "cargo"), "")
+        with mock.patch.object(toolchains, "_install_rustup", side_effect=AssertionError("installed")):
+            self.assertEqual(toolchains._ensure_cargo(self.session), os.path.join(self.bin, "cargo"))
+
+    def test_a_dotnet_for_another_architecture_is_passed_over_for_a_local_one(self) -> None:
+        self._on_an_arm64_windows_machine()
+        self._fake_dotnet(self.bin, workload=True)
+        local = os.path.join(provision.local_root(self.repo), "dotnet")
+
+        def install(target: str) -> None:
+            self._fake_dotnet(target, workload=True)
+
+        def built(program: str) -> bool:
+            return not program.startswith(self.bin)
+
+        with mock.patch.object(toolchains, "_built_for_this_machine", side_effect=built), mock.patch.object(toolchains, "_install_dotnet", side_effect=install):
+            self.assertEqual(toolchains._ensure_dotnet(self.session), os.path.join(local, "dotnet"))
+
+    def test_a_users_own_dotnet_for_another_architecture_is_left_alone_under_a_user_wide_preference(self) -> None:
+        self._on_an_arm64_windows_machine()
+        user = self._fake_dotnet(os.path.join(self.home, ".dotnet"), workload=True)
+        local = os.path.join(provision.local_root(self.repo), "dotnet")
+
+        def built(program: str) -> bool:
+            return program != user
+
+        def install(target: str) -> None:
+            self._fake_dotnet(target, workload=True)
+
+        with mock.patch.dict(os.environ, {provision.SCOPE_ENV: provision.Scope.USER.value}), mock.patch.object(toolchains, "_built_for_this_machine", side_effect=built), mock.patch.object(toolchains, "_install_dotnet", side_effect=install):
+            session = provision.Session.from_environment(self.repo)
+            self.assertTrue(session.installs_user_wide())
+            self.assertEqual(toolchains._ensure_dotnet(session), os.path.join(local, "dotnet"))
+
+    def test_a_program_that_isnt_a_native_one_isnt_this_machines(self) -> None:
+        # An x86 .NET (Program Files (x86)), and a script named as one: passed over, not a crash.
+        x86 = bytearray(256)
+        x86[0:2] = b"MZ"
+        struct.pack_into("<I", x86, 0x3C, 128)
+        x86[128:134] = b"PE\0\0\x4c\x01"
+        arm64 = bytes(x86[:132]) + b"\x64\xaa" + bytes(x86[134:])
+        path = os.path.join(self.root, "program")
+        for data, ours in ((bytes(x86), False), (b"@echo off", False), (b"", False), (arm64, True)):
+            with open(path, "wb") as handle:
+                handle.write(data)
+            with self.subTest(data=data[:4]), mock.patch.object(toolchains, "_emulates_x64", return_value=True), mock.patch.object(Arch, "current", return_value=Arch.ARM64):
+                self.assertEqual(toolchains._built_for_this_machine(path), ours)
+
+    def test_where_nothing_is_emulated_whatever_is_found_is_this_machines(self) -> None:
+        with mock.patch.object(toolchains, "_emulates_x64", return_value=False):
+            self.assertTrue(toolchains._built_for_this_machine(os.path.join(self.root, "absent")))
+
+    def test_a_local_rustup_for_another_architecture_is_refused(self) -> None:
+        self._on_an_arm64_windows_machine()
+        _, cargo_home = toolchains._local_rust_homes(self.repo)
+        _fake_executable(os.path.join(cargo_home, "bin", "rustup"), "echo Default host: x86_64-pc-windows-msvc\n")
+        _fake_executable(os.path.join(cargo_home, "bin", "cargo"), "")
+        with self.assertRaises(provision.Abort):
+            toolchains._ensure_cargo(self.session)
+
+    def test_a_dotnet_for_another_architecture_where_ours_would_go_is_refused(self) -> None:
+        self._on_an_arm64_windows_machine()
+        self._fake_dotnet(os.path.join(provision.local_root(self.repo), "dotnet"), workload=True)
+        with mock.patch.object(toolchains, "_built_for_this_machine", return_value=False), self.assertRaises(provision.Abort):
+            toolchains._ensure_dotnet(self.session)
 
     def _fake_dotnet(self, directory: str, workload: bool) -> str:
         """A dotnet that satisfies global.json; `workload install` records the workload beside it, so a later `workload list` reports it."""

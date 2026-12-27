@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 
+from lib import binaryid
 from lib import notices
 from lib import patchedcrates
 from lib import provision
@@ -235,6 +236,24 @@ def _prepend_path(directory: str) -> None:
     os.environ["PATH"] = os.pathsep.join([directory, os.environ.get("PATH", "")])
 
 
+def _emulates_x64() -> bool:
+    """Whether this machine runs x64 programs too, emulated, as ARM64 Windows does: a toolchain found on one may be the wrong one, whose .NET would publish for, and whose Rust build for, a machine this isn't."""
+    return util.platformswitch(linux=False, windows=True, mac=False) and Arch.current() is Arch.ARM64
+
+
+def _built_for_this_machine(program: str) -> bool:
+    """Whether `program`, or a library, is this machine's own rather than one it could only emulate; always true where nothing is emulated. A file that isn't a native binary at all, such as a script standing in for one, isn't."""
+    if not _emulates_x64():
+        return True
+    with open(program, "rb") as handle:
+        # A PE file's headers come first, within a page or so.
+        header = handle.read(4096)
+    try:
+        return binaryid.architecture(header) == Arch.current()
+    except binaryid.BinaryError:
+        return False
+
+
 def _read_text(path: str) -> str:
     with open(path, "r", encoding="utf-8") as handle:
         return handle.read()
@@ -353,18 +372,40 @@ def _local_rust_homes(repo: str) -> tuple[str, str]:
     return (os.path.join(root, "rustup"), os.path.join(root, "cargo"))
 
 
+def _foreign_install(directory: str, what: str) -> str:
+    """The refusal of an install of ours made for another architecture, as an emulated Python's run made before the tool asked the machine for its own: an install's path doesn't say what it was for."""
+    return f"{directory} holds {what} for another architecture than this machine's ({Arch.current().value}); delete that folder (only the link, if it is one) and re-run"
+
+
+def _rustup_builds_for_this_machine(rustup: str) -> bool:
+    """Whether `rustup` installs toolchains for this machine by default: by the host it says it defaults to, since an x64 rustup can be set to install ARM64 toolchains."""
+    if not _emulates_x64():
+        return True
+    result = subprocess.run([rustup, "show"], cwd=os.path.expanduser("~"), capture_output=True, text=True)
+    hosts = [line.removeprefix("Default host: ").strip() for line in result.stdout.splitlines() if line.startswith("Default host: ")]
+    if result.returncode != 0 or len(hosts) != 1:
+        raise provision.Abort(f"`{rustup} show` named no default host (exit {result.returncode}): {result.stderr.strip()}; the rustup installation looks broken -- reinstall it from https://rustup.rs and re-run")
+    return hosts[0].startswith({Arch.X64: "x86_64-", Arch.ARM64: "aarch64-"}[Arch.current()])
+
+
 def _ensure_cargo(session: provision.Session) -> str:
     """Resolve cargo strictly through rustup -- a distro cargo silently ignores rust-toolchain.toml, which would make the toolchain pin decorative. A rustup the user already has wins (it's the one their IDE sees), and it installs the pinned toolchain into its own root on first cargo use; a local rustup is the fallback, run with RUSTUP_HOME but never CARGO_HOME, so the crate registry and the user's ~/.cargo/config.toml stay in effect."""
     rustup = shutil.which("rustup")
+    passed_over = False
     if rustup is None:
         user = os.path.join(_user_cargo_bin(), _exe("rustup"))
         if os.path.exists(user):
             rustup = user
+    if rustup is not None and not _rustup_builds_for_this_machine(rustup):
+        print(f"The rustup at {rustup} installs toolchains for another architecture than this machine's ({Arch.current().value}); using a separately installed one instead.")
+        passed_over = True
+        rustup = None
     if rustup is None:
         rustup_home, cargo_home = _local_rust_homes(session.repo)
         local = os.path.join(cargo_home, "bin", _exe("rustup"))
         if not os.path.exists(local):
-            if session.installs_user_wide():
+            # Never over the one passed over, which may sit at the user-wide place.
+            if session.installs_user_wide() and not passed_over:
                 with session.lock(provision.user_cache_root()):
                     user = os.path.join(_user_cargo_bin(), _exe("rustup"))
                     if not os.path.exists(user):
@@ -376,9 +417,12 @@ def _ensure_cargo(session: provision.Session) -> str:
                         _install_rustup({"RUSTUP_HOME": rustup_home, "CARGO_HOME": cargo_home})
         if rustup is None:
             os.environ["RUSTUP_HOME"] = rustup_home
+            # After RUSTUP_HOME is its own: a rustup's default host is in the settings there, and the user's may say another.
+            if not _rustup_builds_for_this_machine(local):
+                raise provision.Abort(_foreign_install(os.path.dirname(rustup_home), "Rust"))
             rustup = local
-    # cargo launches rustc (and rustfmt, clippy-driver) by name, so the proxies' dir must be on PATH; a provisioned rustup, local or user-wide, isn't there until the user adds it.
-    if shutil.which("rustup") is None:
+    # cargo launches rustc (and rustfmt, clippy-driver) by name, so the proxies' dir must be on PATH, ahead of a rustup passed over; a provisioned rustup, local or user-wide, isn't there until the user adds it.
+    if shutil.which("rustup") is None or passed_over:
         _prepend_path(os.path.dirname(rustup))
     # Prefer the cargo proxy next to rustup (distro rustup packages keep their proxies outside ~/.cargo); fall back to the standard user location.
     for candidate in [os.path.join(os.path.dirname(rustup), _exe("cargo")), os.path.join(_user_cargo_bin(), _exe("cargo"))]:
@@ -562,6 +606,9 @@ def _ensure_dotnet(session: provision.Session) -> str:
         if not os.path.exists(candidate) or os.path.realpath(candidate) in seen:
             continue
         seen.add(os.path.realpath(candidate))
+        if not _built_for_this_machine(candidate):
+            print(f"Passing over {candidate}: it is built for another architecture than this machine's ({Arch.current().value}).")
+            continue
         if not _dotnet_satisfies(candidate):
             continue
         if _has_wasm_workload(candidate):
@@ -573,8 +620,12 @@ def _ensure_dotnet(session: provision.Session) -> str:
             break
         print(f"The .NET SDK at {_sdk_root(candidate)} satisfies global.json but lacks the wasm-tools workload, and installing it there needs admin rights; using a separately installed SDK instead.")
     if chosen is None:
-        target = user_dir if session.installs_user_wide() else local_dir
+        user = os.path.join(user_dir, _exe("dotnet"))
+        # Never over a user's own SDK for another architecture, which was passed over above.
+        target = user_dir if session.installs_user_wide() and not (os.path.exists(user) and not _built_for_this_machine(user)) else local_dir
         chosen = os.path.join(target, _exe("dotnet"))
+        if os.path.exists(chosen) and not _built_for_this_machine(chosen):
+            raise provision.Abort(_foreign_install(target, "a .NET SDK"))
         with session.lock(_install_root_of(session, target)):
             if not (os.path.exists(chosen) and _dotnet_satisfies(chosen)):
                 _install_dotnet(target)

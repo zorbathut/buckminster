@@ -5,7 +5,11 @@ import struct
 import uuid
 import zlib
 
+from lib.arch import Arch
+from lib.arch import PE_MACHINES
+
 _ELF_MAGIC = b"\x7fELF"
+_ELF_MACHINES = {0x3E: Arch.X64, 0xB7: Arch.ARM64}
 _SHT_NOTE = 7
 _NT_GNU_BUILD_ID = 3
 _PE_DEBUG_DIRECTORY = 6
@@ -25,6 +29,19 @@ def _unpack(fmt: str, data: bytes, offset: int) -> tuple[int, ...]:
         return struct.unpack_from(fmt, data, offset)
     except struct.error as error:
         raise BinaryError(f"truncated binary: {error}") from error
+
+
+def architecture(data: bytes) -> Arch:
+    """What an ELF or PE file's header says its code runs on. Raises BinaryError for any other file, one for another architecture, and an assembly of portable IL, whose header names x86 since it runs on any."""
+    if data[:4] == _ELF_MAGIC:
+        machine = _unpack("<H", data, 0x12)[0]
+        arch = _ELF_MACHINES.get(machine)
+    else:
+        machine = _unpack("<H", data, _pe_offset(data) + 4)[0]
+        arch = PE_MACHINES.get(machine)
+    if arch is None:
+        raise BinaryError(f"built for machine {machine:#x}, which isn't {' or '.join(arch.value for arch in Arch)}")
+    return arch
 
 
 def elf_build_id(data: bytes) -> str | None:
@@ -73,12 +90,17 @@ class _Pe:
         return self.directories[index]
 
 
-def _read_pe(data: bytes) -> _Pe:
+def _pe_offset(data: bytes) -> int:
     if data[:2] != b"MZ":
         raise BinaryError("not a PE file")
     (pe_offset,) = _unpack("<I", data, 0x3C)
     if data[pe_offset:pe_offset + 4] != b"PE\0\0":
         raise BinaryError("not a PE file: no PE signature")
+    return pe_offset
+
+
+def _read_pe(data: bytes) -> _Pe:
+    pe_offset = _pe_offset(data)
     section_count, optional_size = _unpack("<H12xH", data, pe_offset + 6)
     optional = pe_offset + 24
     (magic,) = _unpack("<H", data, optional)
