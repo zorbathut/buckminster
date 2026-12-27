@@ -42,12 +42,16 @@ const LOADER_NO_DRIVER: [&str; 3] = [
     "Registry lookup failed to get layer manifest files",
 ];
 
+// What wgpu-core reports of every adapter short of full WebGPU, as two records. The iOS Simulator's always is, whatever Mac it runs on (no comparison samplers, cube array textures, base vertices or indirect draws), so there it arrives at Info. A real device's stays a warning. Using what's missing is still refused, loudly.
+const DOWNLEVEL_ADAPTER: [&str; 2] = ["Missing downlevel flags: ", "DownlevelCapabilities {"];
+const IOS_SIMULATOR: bool = cfg!(all(target_os = "ios", target_abi = "sim"));
+
 thread_local! {
     // Whether the last message wgpu-hal logged on this thread was a downgraded one. On purpose, a value carried from one callback into the next: wgpu-hal logs one messenger message as several records in a row on the calling thread, the message and then its tab-led objects, queues and command buffers, and those follow it down.
     static FOLLOWING_DOWNGRADED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The level a wgpu-native record of `level` is forwarded at: its own, except the Vulkan loader's no-driver reports and the records that belong to them, at Info at most.
+/// The level a wgpu-native record of `level` is forwarded at: its own, except the Vulkan loader's no-driver reports with the records that belong to them, and in the iOS Simulator its adapter's shortfall, at Info at most.
 fn forwarded_level(level: log::Level, message: &str) -> log::Level {
     let downgraded = if message.starts_with('\t') {
         FOLLOWING_DOWNGRADED.get()
@@ -56,8 +60,12 @@ fn forwarded_level(level: log::Level, message: &str) -> log::Level {
             && LOADER_NO_DRIVER
                 .iter()
                 .any(|report| message.contains(report));
-        FOLLOWING_DOWNGRADED.set(loader_no_driver);
-        loader_no_driver
+        let simulator_adapter = IOS_SIMULATOR
+            && DOWNLEVEL_ADAPTER
+                .iter()
+                .any(|report| message.starts_with(report));
+        FOLLOWING_DOWNGRADED.set(loader_no_driver || simulator_adapter);
+        loader_no_driver || simulator_adapter
     };
     if downgraded {
         level.max(log::Level::Info)
@@ -118,6 +126,18 @@ mod tests {
             "chatter, below what fails a test",
         );
         forward_text(77, "a level wgpu-native doesn't have");
+    }
+
+    #[buckminster_test_support::test]
+    fn an_adapter_short_of_webgpu_is_a_warning_except_the_ios_simulators() {
+        for report in DOWNLEVEL_ADAPTER {
+            if !IOS_SIMULATOR {
+                log.expect(log::Level::Warn, move |record| {
+                    record.message.starts_with(report)
+                });
+            }
+            forward_text(wgn::WGPULogLevel_WGPULogLevel_Warn, report);
+        }
     }
 
     #[buckminster_test_support::test]
