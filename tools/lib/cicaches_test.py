@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from lib import androidsdk
 from lib import cicaches
 from lib import provision
 from lib import rustc
@@ -88,6 +89,11 @@ class CacheKeys(unittest.TestCase):
             for excluded in [path[1:] for path in paths if path.startswith("!")]:
                 self.assertIn(f"{os.path.dirname(excluded)}/*", paths)
                 self.assertFalse([path for path in paths if excluded.startswith(path + "/")], f"{name}: !{excluded} is inside a path the cache holds")
+
+    def test_the_tools_cache_leaves_out_every_android_download(self) -> None:
+        self.assertIn(f"!{provision.LOCAL_DIRNAME}/{androidsdk.INSTALL_PREFIX}*", cicaches.paths_of("tools", util.repo_root()))
+        for artifact in (package.artifact for package in androidsdk.DEVICE_PACKAGES):
+            self.assertTrue(artifact.name.startswith(androidsdk.INSTALL_PREFIX), artifact.name)
 
     def test_the_tools_cache_holds_the_pinned_rust_toolchain_only(self) -> None:
         paths = cicaches.paths_of("tools", util.repo_root())

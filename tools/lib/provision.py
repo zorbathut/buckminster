@@ -253,6 +253,10 @@ class Session:
                 return True
             print("Answer i, a or l.")
 
+    def ask(self, prompt: str) -> str:
+        """The terminal's answer to `prompt`; only for an interactive session."""
+        return self._ask(prompt)
+
     def run(self, command: list[str]) -> int:
         return self._run(command)
 

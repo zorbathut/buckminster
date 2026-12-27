@@ -3,6 +3,7 @@
 import hashlib
 import os
 
+from lib import androidsdk
 from lib import dxc
 from lib import provision
 from lib import rustc
@@ -41,8 +42,8 @@ def paths_of(name: str, repo: str) -> list[str]:
     if name == "tools":
         # The install root's entries, never the root itself: actions/cache hands tar each path that matched, and tar takes a directory whole, whatever a ! pattern says of what's inside.
         #
-        # Not the tools' own pip/poetry download caches under .tools/cache: the bootstrap fills those before any restore, so they'd only bloat the cache. Not the patched crates' trees, which provisioning makes from the kept .crate in a moment and which are keyed by their inputs anyway; the .crate stays, though nothing in the key follows it, since a kept one for another version is passed over harmlessly. Only the pinned Rust toolchain, not the runner image's own.
-        return [f"{provision.LOCAL_DIRNAME}/*", f"!{provision.LOCAL_DIRNAME}/cache", f"!{provision.LOCAL_DIRNAME}/patched-crates", *([f"!{provision.LOCAL_DIRNAME}/dxc"] if _builds_dxc() else []), f"~/.rustup/toolchains/{rustc.pinned_channel(repo)}-*"]
+        # Not the tools' own pip/poetry download caches under .tools/cache: the bootstrap fills those before any restore, so they'd only bloat the cache. Not the patched crates' trees, which provisioning makes from the kept .crate in a moment and which are keyed by their inputs anyway; the .crate stays, though nothing in the key follows it, since a kept one for another version is passed over harmlessly. Not the Android downloads: 5 GB unpacked, half of what GitHub keeps for the whole repository. Only the pinned Rust toolchain, not the runner image's own.
+        return [f"{provision.LOCAL_DIRNAME}/*", f"!{provision.LOCAL_DIRNAME}/cache", f"!{provision.LOCAL_DIRNAME}/patched-crates", f"!{provision.LOCAL_DIRNAME}/{androidsdk.INSTALL_PREFIX}*", *([f"!{provision.LOCAL_DIRNAME}/dxc"] if _builds_dxc() else []), f"~/.rustup/toolchains/{rustc.pinned_channel(repo)}-*"]
     if name == "dxc":
         return [f"{provision.LOCAL_DIRNAME}/dxc"]
     if name == "cargo":

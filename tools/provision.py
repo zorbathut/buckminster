@@ -4,6 +4,8 @@ Where the tool installs what this machine lacks: `local` (the default) into the 
 
 `--github-cache-outputs` writes CI's caches (lib/cicaches.py) into a workflow step's outputs: each one's key, derived from the files that decide its content, and what it holds.
 
+`--android-sdk` shows the license of Google's Android SDK and asks whether you accept it, which only you can, for your own account; then installs the packages of it the Android tests need, about 5 GB unpacked. Those tests don't run until you have. A build server names the hash of the license its owner accepted in BUCKMINSTER_ANDROID_SDK_LICENSE instead; BUCKMINSTER_PROVISION_YES accepts no license.
+
 `--relock-lavapipe` solves the pinned lavapipe's packages afresh for every platform and rewrites its locks (tools/lib/locks/), for a bump (tools/lib/softvulkan.py).
 
 `--resolve <command>` resolves and installs everything that command needs (its module's NEEDS), then stops: provisioning's failures told apart from the command's own, as the remote test worker needs (build/worker.py). That includes the pinned Rust toolchain, which rustup otherwise installs on first cargo use, inside the command."""
@@ -11,6 +13,7 @@ Where the tool installs what this machine lacks: `local` (the default) into the 
 import os
 import sys
 
+from lib import androidsdk
 from lib import buildguard
 from lib import cicaches
 from lib import cli
@@ -38,8 +41,9 @@ def _command_entries(host: matrix.Host) -> list[vocabulary.Entry[str]]:
 SCOPE = cli.OptionalPositional("where", "where future installs go; without it, prints the current choice", cli.Choices(_scope_entries))
 RESOLVE = cli.Option("--resolve", "command", "resolve and install everything this command needs, then stop", cli.Choices(_command_entries))
 GITHUB_CACHE_OUTPUTS = cli.Flag("--github-cache-outputs", "write CI's cache keys and paths into a GitHub Actions step's outputs")
+ANDROID_SDK = cli.Flag("--android-sdk", "show the license of Google's Android SDK, ask whether you accept it, and install what the Android tests need of it")
 RELOCK_LAVAPIPE = cli.Flag("--relock-lavapipe", "solve the pinned lavapipe's packages afresh and rewrite its locks, for a bump")
-CLI = cli.Command(doc=__doc__, arguments=(SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS, RELOCK_LAVAPIPE), exclusive=((SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS, RELOCK_LAVAPIPE),), installs=True)
+CLI = cli.Command(doc=__doc__, arguments=(SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS, ANDROID_SDK, RELOCK_LAVAPIPE), exclusive=((SCOPE, RESOLVE, GITHUB_CACHE_OUTPUTS, ANDROID_SDK, RELOCK_LAVAPIPE),), installs=True)
 
 
 _DESCRIPTION = {
@@ -59,6 +63,16 @@ def run(arguments: cli.Arguments) -> None:
             sys.exit(1)
         with open(output, "a", encoding="utf-8") as handle:
             handle.write(cicaches.github_outputs(util.repo_root()))
+        return
+    if arguments[ANDROID_SDK]:
+        try:
+            session = provision.Session.from_environment(util.repo_root())
+            androidsdk.accept(session)
+            androidsdk.ensure(session, androidsdk.DEVICE_PACKAGES)
+        except provision.Abort as error:
+            print(f"Error: {error}")
+            sys.exit(1)
+        print("The Android SDK's packages are in place.")
         return
     if arguments[RELOCK_LAVAPIPE]:
         repo = util.repo_root()
