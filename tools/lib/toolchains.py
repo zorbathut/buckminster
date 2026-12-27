@@ -17,6 +17,7 @@ from lib import notices
 from lib import patchedcrates
 from lib import provision
 from lib import rustc
+from lib import softvulkan
 from lib import util
 from lib.arch import Arch
 
@@ -191,8 +192,6 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             from lib import xsession
             prerequisites.extend(xsession.PREREQUISITES)
         if Need.SOFTWARE_VULKAN in needs and sys.platform.startswith("linux"):
-            # Imported here, as xsession: only the commands that render on it need its module.
-            from lib import softvulkan
             icd = provision.resolve(session, "lavapipe (software Vulkan)", softvulkan.routes(repo, provision.package_manager()))
             prerequisites.append(softvulkan.VULKAN_LOADER)
             resolved[Need.SOFTWARE_VULKAN] = icd
@@ -531,7 +530,7 @@ _GPU_VALIDATION_PREREQUISITES: list[provision.Prerequisite] = util.platformswitc
 _VULKAN_SDK_VERSION = "1.4.370.0"
 _VULKAN_SDK_LINUX = f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/linux/vulkansdk-linux-x86_64-{_VULKAN_SDK_VERSION}.tar.xz"
 _VULKAN_SDK_WINDOWS = f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/windows/vulkansdk-windows-X64-{_VULKAN_SDK_VERSION}.exe"
-# On ARM64, conda-forge's build of the same version, a plain archive. LunarG's SDK for ARM64 Windows is an installer whose unattended run accepts its license, as the x64 one's below does. The layer needs the Visual C++ runtime, which comes with Visual Studio or its Build Tools. Bumped with the SDK, to the package conda-forge lists for the version, with the sha256 it lists.
+# On ARM64, conda-forge's build of the same version, a plain archive on Windows, and on Linux a lock of that one package, linked by the micromamba that links lavapipe's; it runs on the system's C++ runtime, which must be GCC 13's or newer. LunarG has no ARM64 SDK for Linux, and its SDK for ARM64 Windows is an installer whose unattended run accepts its license, as the x64 one's below does. The Windows layer needs the Visual C++ runtime, which comes with Visual Studio or its Build Tools. Bumped with the SDK, to the package conda-forge lists for the version, with the sha256 it lists.
 _VULKAN_LAYER_CONDA_WINDOWS_ARM64 = f"https://conda.anaconda.org/conda-forge/win-arm64/vulkan-validation-layers-{_VULKAN_SDK_VERSION}-h83097b7_0.conda"
 _VULKAN_LAYER_SHA256 = {
     _VULKAN_SDK_LINUX: "bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4",
@@ -539,6 +538,23 @@ _VULKAN_LAYER_SHA256 = {
     _VULKAN_LAYER_CONDA_WINDOWS_ARM64: "f4495f8e0356eaa22c3779194dae514ca2fcdbec70a3ffe1a6d4e91c6a841307",
 }
 _VULKAN_LAYER_LINUX_MANIFEST_DIR = f"{_VULKAN_SDK_VERSION}/x86_64/share/vulkan/explicit_layer.d"
+
+
+def _finish_conda_layer(install: str) -> None:
+    """Points the layer's manifest at the library beside it: conda's names it bare, for an environment on the library search path."""
+    path = os.path.join(install, "share", "vulkan", "explicit_layer.d", _VULKAN_LAYER_MANIFEST)
+    library = os.path.join(install, "lib", "libVkLayer_khronos_validation.so")
+    if not os.path.isfile(library):
+        raise provision.Abort(f"conda-forge's Vulkan validation layer in {install} has no {os.path.relpath(library, install)}; its lock in {softvulkan.LOCK_DIR} is out of date")
+    with open(path, encoding="utf-8") as handle:
+        manifest = json.load(handle)
+    manifest["layer"]["library_path"] = os.path.relpath(library, os.path.dirname(path))
+    # Replaced, not written through: conda hard-links its files to its package cache.
+    os.remove(path)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, indent=4)
+
+
 _VULKAN_LAYER = provision.Artifact(
     name="vulkan-validation-layer",
     version=_VULKAN_SDK_VERSION,
@@ -547,6 +563,13 @@ _VULKAN_LAYER = provision.Artifact(
             url=_VULKAN_SDK_LINUX,
             probe=os.path.join(*_VULKAN_LAYER_LINUX_MANIFEST_DIR.split("/"), _VULKAN_LAYER_MANIFEST),
             keep=(f"{_VULKAN_LAYER_LINUX_MANIFEST_DIR}/{_VULKAN_LAYER_MANIFEST}", f"{_VULKAN_SDK_VERSION}/x86_64/lib/libVkLayer_khronos_validation.so"),
+        ),
+        ("linux", Arch.ARM64): provision.CondaLock(
+            lock=os.path.join(util.repo_root(), softvulkan.LOCK_DIR, "vulkan-layer-linux-aarch64.txt"),
+            installer=softvulkan.MICROMAMBA,
+            installer_executable=softvulkan.MICROMAMBA_EXECUTABLE,
+            finish=_finish_conda_layer,
+            probe=os.path.join("share", "vulkan", "explicit_layer.d", _VULKAN_LAYER_MANIFEST),
         ),
         ("windows", Arch.X64): provision.Installer(
             url=_VULKAN_SDK_WINDOWS,

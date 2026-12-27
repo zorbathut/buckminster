@@ -63,6 +63,22 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** look for a `.zip` under `https://archive.mozilla.org/pub/firefox/releases/<version>/win64/en-US/` and its `win64-aarch64` twin, or the candidates zips in that release's `SHA256SUMS`.
 - **Then:** point the Windows assets at the listed files and drop `_FIREFOX_WINDOWS_ZIPS_SHA256`, so `_firefox_sha256` checks every platform against Mozilla's listing.
 
+## DXC: no ARM64 Linux prebuilt
+
+- **Since:** 2026-12-27 (ARM64 Linux).
+- **Waiting on:** someone publishing DXC for ARM64 Linux that a machine as old as Ubuntu 24.04 can run. Microsoft's releases have x64 Linux only, conda-forge's `directx-shader-compiler` linux-64, osx-64 and win-64, and Ubuntu's own arm64 package needs a newer glibc than 24.04's.
+- **Check:** the assets of the latest [DXC release](https://github.com/microsoft/DirectXShaderCompiler/releases), and whether [conda-forge's package](https://anaconda.org/conda-forge/directx-shader-compiler/files) has linux-aarch64 files.
+- **What we do meanwhile:** the tool builds the pinned tag from source once per machine, about twelve minutes on GitHub's runner, and CI caches it.
+- **Then:** point `("linux", Arch.ARM64)` in `tools/lib/dxc.py` at the download, drop the ARM64 Linux entries of its CMake and Ninja, and the three DXC cache steps of ci.yml's linux-arm64 job.
+
+## LunarG: no ARM64 Vulkan SDK for Linux
+
+- **Since:** 2026-12-27 (ARM64 Linux).
+- **Waiting on:** LunarG publishing its Vulkan SDK for ARM64 Linux, where the validation layer comes from on x64.
+- **Check:** whether https://vulkan.lunarg.com/sdk/latest.json lists an ARM64 Linux platform, beside linux (x64), mac, windows and warm (ARM64 Windows).
+- **What we do meanwhile:** the layer comes from conda-forge, at the same version (`tools/lib/locks/vulkan-layer-linux-aarch64.txt`), whose build needs GCC 13's C++ runtime: Ubuntu 24.04 has it and 22.04 doesn't, so there `--gpu-validation off` is needed.
+- **Then:** take the layer from the SDK as x64 Linux does, unless x64 has moved to conda-forge by then, and drop the lock and `_finish_conda_layer`.
+
 ## Chrome for Testing: no ARM64 Windows build
 
 - **Since:** 2026-12-27 (ARM64 Windows).

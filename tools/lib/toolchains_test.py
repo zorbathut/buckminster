@@ -3,6 +3,7 @@
 # pyright: reportPrivateUsage=false
 
 import io
+import json
 import os
 import re
 import stat
@@ -86,15 +87,38 @@ class DownloadTables(unittest.TestCase):
     def test_the_vulkan_layer_is_pinned_for_linux_and_windows(self) -> None:
         # No sudo for the layer (owner, 2026-12-20): every platform with Vulkan provisions it, at the pinned SDK version.
         artifact = toolchains._VULKAN_LAYER
-        self.assertEqual(set(artifact.assets), {("linux", Arch.X64), ("windows", Arch.X64), ("windows", Arch.ARM64)})
+        self.assertEqual(set(artifact.assets), {key for key in _PLATFORMS if key[0] != "darwin"})
         assert artifact.sha256 is not None
         urls: list[str] = []
         for asset in artifact.assets.values():
+            if isinstance(asset, provision.CondaLock):
+                (package,) = provision.read_conda_lock(asset.lock)
+                self.assertIn(f"/vulkan-validation-layers-{artifact.version}-", package.url)
+                continue
             assert isinstance(asset, (provision.Asset, provision.Installer)), "the layer is downloaded, not built"
             self.assertIn(artifact.version, asset.url)
             self.assertRegex(artifact.sha256(asset.url), "^[0-9a-f]{64}$")
             urls.append(asset.url)
         self.assertEqual(len({artifact.sha256(url) for url in urls}), len(urls))
+
+    def test_condas_layer_manifest_is_pointed_at_its_library(self) -> None:
+        with tempfile.TemporaryDirectory() as install:
+            manifest = os.path.join(install, "share", "vulkan", "explicit_layer.d", "VkLayer_khronos_validation.json")
+            os.makedirs(os.path.dirname(manifest))
+            with open(manifest, "w", encoding="utf-8") as handle:
+                json.dump({"layer": {"name": "test-layer", "library_path": "libVkLayer_khronos_validation.so"}}, handle)
+            with self.assertRaises(provision.Abort):
+                toolchains._finish_conda_layer(install)
+            os.makedirs(os.path.join(install, "lib"))
+            library = os.path.join(install, "lib", "libVkLayer_khronos_validation.so")
+            open(library, "w").close()
+            toolchains._finish_conda_layer(install)
+            with open(manifest, encoding="utf-8") as handle:
+                layer = json.load(handle)["layer"]
+            self.assertEqual(layer["name"], "test-layer")
+            # A path with a directory in it: the loader takes that from the manifest's own, and searches the system for a bare name.
+            self.assertEqual(os.path.normpath(os.path.join(os.path.dirname(manifest), layer["library_path"])), library)
+            self.assertTrue(os.path.dirname(layer["library_path"]))
 
     def test_the_sdk_installs_from_global_jsons_feature_band(self) -> None:
         self.assertEqual(toolchains.dotnet_channel('{"sdk": {"version": "10.0.100", "rollForward": "latestPatch"}}'), "10.0.1xx")

@@ -1,0 +1,3 @@
+# conda-forge's vulkan-validation-layers at toolchains._VULKAN_SDK_VERSION, for linux-aarch64: the one package, whose dependencies a desktop Linux has. On a bump, take the URL and sha256 conda-forge lists for the new version; another build of the same version reaches machines that have the layer only once their install is deleted (vulkan-validation-layer/ in .tools/, or in the user cache).
+@EXPLICIT
+https://conda.anaconda.org/conda-forge/linux-aarch64/vulkan-validation-layers-1.4.370.0-h82234cf_0.conda#sha256:e6e06ef6789089e51dcc05ee140ccbff62c0d57ba8cc32e226e051ff482d324a

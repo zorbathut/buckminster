@@ -61,7 +61,7 @@ MICROMAMBA = provision.Artifact(
     name="micromamba",
     version=_MICROMAMBA_VERSION,
     assets={key: provision.Asset(url=f"https://conda.anaconda.org/conda-forge/{subdir}/micromamba-{_MICROMAMBA_VERSION}-0.tar.bz2", probe=MICROMAMBA_EXECUTABLE) for key, subdir in SUBDIRS.items()},
-    unsupported="the pinned lavapipe is installed only on x86_64 and aarch64 Linux.",
+    unsupported="conda packages (lavapipe's, the validation layer's) are linked only on x86_64 and aarch64 Linux.",
     sha256=_MICROMAMBA_SHA256.__getitem__,
 )
 

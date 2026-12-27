@@ -73,7 +73,8 @@ class Locks(_Repo):
     def test_the_committed_locks_are_one_per_platform_each_of_the_pinned_mesa_with_patchelf(self) -> None:
         # A bump that forgets to relock fails here, as does a stray file the tools cache key would hash.
         repo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-        self.assertEqual(sorted(os.listdir(os.path.join(repo, softvulkan.LOCK_DIR))), sorted(os.path.basename(softvulkan.lock_path(repo, subdir)) for subdir in softvulkan.SUBDIRS.values()))
+        lavapipe = {os.path.basename(softvulkan.lock_path(repo, subdir)) for subdir in softvulkan.SUBDIRS.values()}
+        self.assertEqual({name for name in os.listdir(os.path.join(repo, softvulkan.LOCK_DIR)) if name != "vulkan-layer-linux-aarch64.txt"}, lavapipe)
         for subdir in softvulkan.SUBDIRS.values():
             names = [package.url.rsplit("/", 1)[-1] for package in provision.read_conda_lock(softvulkan.lock_path(repo, subdir))]
             self.assertTrue(any(name.startswith(f"mesa-lavapipe-{softvulkan.MESA}-") for name in names), subdir)
