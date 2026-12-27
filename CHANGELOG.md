@@ -106,6 +106,7 @@ All notable changes to this project will be documented in this file.
 - Web builds failing to link when the engine's path has a space in it (`library_webgpu_enum_tables.js: No such file or directory`).
 - Builds failing after the engine's checkout moved (`wgpu-native-version must exist next to Cargo.toml`).
 - `./tool.bat test-all` wrongly failing over Claude Code's session files in the checkout.
+- UI boxes, borders and images between whole pixels drawn slightly out of place on GPUs that position vertices coarsely, such as Chrome's software renderer.
 
 ## [0.0.1-dev] - 2026-12-12
 

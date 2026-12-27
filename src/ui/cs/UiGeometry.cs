@@ -56,7 +56,7 @@ internal sealed class UiBatch
 // Gathers a painted root's draw lists into batches, in paint order: layers bottom first, each layer's root and then its popups in open order, each subtree parent before children. Commands are mapped from their node's logical rect onto its snapped physical rect, clipped by every clipping ancestor, and culled when wholly clipped. Pure: it needs no device.
 internal static class UiGeometry
 {
-    // Quads extend a pixel past their rect on every side, so the shader's anti-aliased edge isn't cut off.
+    // Quads extend at least a pixel past their rect on every side, so the shader's anti-aliased edge isn't cut off.
     private const float AntiAliasMargin = 1;
 
     // Glyphs are rasterized into atlas (a cache fill) as they are first drawn.
@@ -135,8 +135,9 @@ internal static class UiGeometry
         {
             return;
         }
-        Vector2F quadMin = min - Vector2F.One * AntiAliasMargin;
-        Vector2F quadMax = max + Vector2F.One * AntiAliasMargin;
+        // Corners on whole pixels, wherever the rect's edges fall: a rasterizer moves vertices onto a grid of its own, as coarse as a 16th of a pixel (Vulkan's minimum, and SwiftShader's), and interpolates from there, which would shift the shape and the texture in the quad.
+        Vector2F quadMin = new Vector2F(MathF.Floor(min.X - AntiAliasMargin), MathF.Floor(min.Y - AntiAliasMargin));
+        Vector2F quadMax = new Vector2F(MathF.Ceiling(max.X + AntiAliasMargin), MathF.Ceiling(max.Y + AntiAliasMargin));
         if (quadMax.X <= clip.Min.X || quadMin.X >= clip.Max.X || quadMax.Y <= clip.Min.Y || quadMin.Y >= clip.Max.Y)
         {
             return;

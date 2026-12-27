@@ -506,6 +506,26 @@ public class UiPaintTests
         Assert.That(vertex.Border, Is.EqualTo(Color.Linear(0.25f, 0.25f, 0.25f, 0.25f)));
     }
 
+    // Whole-pixel corners are what keeps a rasterizer's own vertex grid from moving what the quad shows (UiGeometry.Emit).
+    [Test]
+    public void Quads_HaveWholePixelCorners_APixelOrMorePastTheirRect()
+    {
+        Rect2F rect = new Rect2F(new Vector2F(5.03f, 7.5f), new Vector2F(11, 12.97f));
+        UiRoot root = UiTest.Root(100, 100);
+        Node node = UiTest.Add(UiTest.Layer(root, Axis.Vertical), null);
+        node.Width = SizeSpec.Fixed(50);
+        node.Height = SizeSpec.Fixed(50);
+        node.Painter = new UiRectPainter(rect);
+        List<VertexUi> vertices = Gather(root).Single().Vertices;
+        Assert.That(vertices.Select(vertex => vertex.Position), Is.EqualTo(new[] { new Vector2F(4, 6), new Vector2F(12, 6), new Vector2F(4, 14), new Vector2F(12, 14) }));
+        foreach (VertexUi vertex in vertices)
+        {
+            Rect2F edges = Edges(vertex);
+            Assert.That((edges.Min - rect.Min).Length, Is.LessThan(1e-5f), "each corner still says where the rect itself is");
+            Assert.That((edges.Max - rect.Max).Length, Is.LessThan(1e-5f));
+        }
+    }
+
     [Test]
     public void Values_AnInvertedPaintRectFailsThePaint_AndAnEmptyOneIsAccepted()
     {

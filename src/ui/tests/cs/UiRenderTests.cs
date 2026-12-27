@@ -334,8 +334,95 @@ public class UiRenderTests
             pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
         }
         await RenderTest.Settle(context, demesne);
-        // The SwiftShader reference is there for box edges lying exactly on a pixel boundary inside a node (the indicators', marks' and thumb's), which it gives about a tenth less coverage than the other rasterizers. Should the shader stop depending on that, delete it.
         Golden.Check("ui-default-widgets", pixels, (int)width, (int)height, tolerance: 3);
+    }
+
+    // Boxes at every 32nd of a pixel across and down, one per cell: plain, and with a border of half a pixel or a pixel and a quarter over no fill, some of them rounded.
+    private sealed record PainterOffsets : Painter
+    {
+        public const int Cell = 12;
+        public const int Columns = 32;
+        public const int Rows = 6;
+
+        public static (Rect2F Rect, float Radius, float Border) BoxIn(int column, int row)
+        {
+            Vector2F min = new Vector2F(column * Cell + 2 + column / 32f, row * Cell + 2 + (column * 5 + row) % 32 / 32f);
+            return (new Rect2F(min, min + new Vector2F(6.375f, 5.71875f)), row % 2 * 2, (row / 2) switch { 0 => 0, 1 => 0.5f, _ => 1.25f });
+        }
+
+        public override void Paint(PaintContext context, Vector2F size)
+        {
+            for (int row = 0; row < Rows; row++)
+            {
+                for (int column = 0; column < Columns; column++)
+                {
+                    (Rect2F rect, float radius, float border) = BoxIn(column, row);
+                    context.Box(rect, border > 0 ? Color.Transparent : Color.White, radius, border, Color.White);
+                }
+            }
+        }
+
+        // What the shader's arithmetic gives the pixel at (x, y) when done on its exact position.
+        public static double Expected(int x, int y)
+        {
+            (Rect2F rect, float radius, float border) = BoxIn(x / Cell, y / Cell);
+            double halfX = (rect.Max.X - rect.Min.X) / 2.0;
+            double halfY = (rect.Max.Y - rect.Min.Y) / 2.0;
+            double qx = Math.Abs(x + 0.5 - (rect.Min.X + halfX)) - halfX + radius;
+            double qy = Math.Abs(y + 0.5 - (rect.Min.Y + halfY)) - halfY + radius;
+            double distance = Math.Sqrt(Math.Pow(Math.Max(qx, 0), 2) + Math.Pow(Math.Max(qy, 0), 2)) + Math.Min(Math.Max(qx, qy), 0) - radius;
+            double inBorder = border > 0 ? Math.Clamp(distance + border + 0.5, 0, 1) : 1;
+            return Math.Clamp(0.5 - distance, 0, 1) * inBorder;
+        }
+    }
+
+    // The shader sees each pixel where it is, wherever between pixels a box's edges fall. SwiftShader is the rasterizer that puts this at risk, with a vertex grid of a 16th of a pixel; the 256ths of the others are too fine for this to notice.
+    [Test]
+    public async Task Box_EdgesBetweenPixels_ShadeAsTheirExactPositionsSay()
+    {
+        Vector2F surface = new Vector2F(PainterOffsets.Columns, PainterOffsets.Rows) * PainterOffsets.Cell;
+        uint width = (uint)surface.X;
+        uint height = (uint)surface.Y;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            using UiRenderer ui = new UiRenderer(renderer);
+            UiRoot root = new UiRoot(surface, 1, null, new Theme());
+            root.AddLayer("main").Root.Painter = new PainterOffsets();
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Black, null, ModeRequest.None))
+            {
+                game.End();
+            }
+            ui.Draw(root, encoder, target.View, TargetFormat, target.Texture.Width, target.Texture.Height);
+            context.Device.Queue.Submit([encoder.Finish()]);
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        double worst = 0;
+        string worstAt = "";
+        int partial = 0;
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                double expected = PainterOffsets.Expected(x, y);
+                double covered = Color.LinearFromSrgb(pixels[(y * (int)width + x) * 4] / 255f);
+                partial += expected > 0 && expected < 1 ? 1 : 0;
+                if (Math.Abs(covered - expected) > worst)
+                {
+                    worst = Math.Abs(covered - expected);
+                    worstAt = $"pixel ({x}, {y}): covered {covered:F4}, expected {expected:F4}";
+                }
+            }
+        }
+        Assert.That(partial, Is.GreaterThan(1000), "the boxes' edges fall between pixels");
+        // A level of the 8-bit target is up to 0.009 of coverage, so rounding to one takes half that.
+        Assert.That(worst, Is.LessThan(0.008), worstAt);
     }
 
     [Test]
@@ -389,6 +476,36 @@ public class UiRenderTests
             Assert.That(vertices[0].Uv.X, Is.EqualTo(1.1f).Within(1e-5f));
             Assert.That(vertices[1].Uv.X, Is.EqualTo(-0.1f).Within(1e-5f));
             Assert.That(vertices[0].Uv.Y, Is.EqualTo(-0.1f).Within(1e-5f));
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    private sealed record PainterImageAt(Texture Texture, Rect2F Rect) : Painter
+    {
+        public override void Paint(PaintContext context, Vector2F size)
+        {
+            context.Image(Rect, Texture, new Rect2F(Vector2F.Zero, Vector2F.One), Color.White);
+        }
+    }
+
+    [Test]
+    public async Task Image_BetweenPixels_KeepsItsTextureUnderItsRect()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Texture texture = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
+            Rect2F rect = new Rect2F(new Vector2F(5.03f, 7.5f), new Vector2F(11, 12.97f));
+            UiRoot root = UiTest.Root(100, 100);
+            Fixed(UiTest.Layer(root, Axis.Vertical), null, 50, 50).Painter = new PainterImageAt(texture, rect);
+            root.Paint();
+            foreach (VertexUi vertex in UiGeometry.Build(root, root.SurfaceSize, new GlyphAtlas()).Single().Vertices)
+            {
+                Vector2F expected = (vertex.Position - rect.Min) / rect.Size;
+                Assert.That((vertex.Uv - expected).Length, Is.LessThan(1e-5f), "the corners lie on whole pixels past the rect, and the texture is extrapolated to them");
+            }
         }
         await RenderTest.Settle(context, demesne);
     }
