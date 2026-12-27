@@ -66,6 +66,36 @@ class Notice(unittest.TestCase):
         self.assertEqual(len(reasons), 3)
 
 
+class StartNotice(unittest.TestCase):
+    _RUNTIME = websmoke.Breakage("test-runtime", "runtime")
+    _PROJECT = websmoke.Breakage("test-project", "project")
+    _RUNTIME_LINE = "error: the .NET runtime failed to start: TypeError: test"
+    _PROJECT_LINES = ["error: [buckminster:1] cs FrameLoopWeb.cs:39 the frame threw; stopping the frames: test", "error: the project failed: Error: test"]
+
+    def test_one_notice_of_its_diagnosis_and_the_failures_line_pass(self) -> None:
+        self.assertEqual(websmoke.start_notice_reasons(self._RUNTIME, ["error: MONO_WASM: test", self._RUNTIME_LINE], ["runtime"]), [])
+        self.assertEqual(websmoke.start_notice_reasons(self._PROJECT, self._PROJECT_LINES, ["project"]), [])
+
+    def test_any_other_notices_fail(self) -> None:
+        for shown in ([], ["project"], ["runtime", "runtime"]):
+            self.assertEqual(len(websmoke.start_notice_reasons(self._RUNTIME, [self._RUNTIME_LINE], shown)), 1)
+
+    def test_a_missing_line_and_a_projects_other_errors_fail(self) -> None:
+        self.assertEqual(len(websmoke.start_notice_reasons(self._RUNTIME, [], ["runtime"])), 1)
+        self.assertEqual(len(websmoke.start_notice_reasons(self._PROJECT, [*self._PROJECT_LINES, "exception: test"], ["project"])), 1)
+
+    def test_a_game_that_must_run_passes_only_running_with_no_notice(self) -> None:
+        stray = websmoke.Breakage("test-stray", None)
+        running = [self._RUNTIME_LINE, f"log: {websmoke.WINDOW_LINE}1"]
+        self.assertEqual(websmoke.start_notice_reasons(stray, running, []), [])
+        self.assertEqual(websmoke.start_notice_reasons(stray, running, ["unknown"]), [])
+        self.assertEqual(len(websmoke.start_notice_reasons(stray, running, ["runtime"])), 1)
+        self.assertEqual(len(websmoke.start_notice_reasons(stray, [self._RUNTIME_LINE], [])), 1)
+
+    def test_only_a_page_that_needs_isolation_is_broken_by_its_absence(self) -> None:
+        self.assertEqual([breakage.name for breakage in websmoke.breakages(True) if breakage not in websmoke.breakages(False)], ["unisolated"])
+
+
 class Resize(unittest.TestCase):
     def test_a_window_and_viewport_at_the_size_asked_for_meet_it(self) -> None:
         self.assertIsNone(websmoke.resize_shortfall((1100, 600), websmoke.Geometry(0, 0, 1100, 600), 550, 2))

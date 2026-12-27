@@ -40,8 +40,9 @@ def _engine(directory: str) -> str:
     _package(engine, "testgeneral", [])
     host = os.path.join(engine, "src", "host-web", "cs")
     os.makedirs(host)
-    with open(os.path.join(host, "page-start.js"), "w", encoding="utf-8") as handle:
-        handle.write("testStart();\n")
+    for script, text in (("notice.js", "testNotice();\n"), ("page-start.js", "testStart();\n")):
+        with open(os.path.join(host, script), "w", encoding="utf-8") as handle:
+            handle.write(text)
     return engine
 
 
@@ -410,7 +411,7 @@ class Plan(unittest.TestCase):
             self.assertNotIn("Host.Desktop", web)
             self.assertIn('HostWeb.Start("Test <Game>", new global::Test.Game.Entry(), global::System.Array.Empty<global::Buckminster.IModule>())', layout.files[os.path.join("web", "Program.g.cs")])
             self.assertIn("<title>Test &lt;Game&gt;</title>", layout.files[os.path.join("web", "wwwroot", "index.html")])
-            self.assertIn("testStart();", layout.files[os.path.join("web", "wwwroot", "main.js")])
+            self.assertIn("testNotice();\ntestStart();\n", layout.files[os.path.join("web", "wwwroot", "main.js")])
             self.assertNotIn("web/", layout.files["Project.slnx"])
             self.assertEqual(layout.web_project, os.path.join(project, projectgen.GENERATED_DIR, "web", "Web.csproj"))
 

@@ -7,11 +7,14 @@ Under a browser whose protocol can't drive an IME (browsers.Browser.ime: Firefox
 import dataclasses
 import json
 import os
+import re
+import shutil
 import struct
 import time
 import zlib
 from collections.abc import Callable
 from types import MappingProxyType
+from typing import cast
 
 from lib import browsers
 from lib import smokeinput
@@ -19,6 +22,7 @@ from lib import timing
 from lib import wasmbrowser
 from lib import wasmbrowserfirefox
 from lib import wasmbrowsersafari
+from lib import wasmnative
 from lib import windowsmoke
 from lib import xsession
 
@@ -328,6 +332,106 @@ def run_notice(firefox: str, page_dir: str, isolated: bool) -> Outcome:
         shown = diagnosis()
         console = list(page.console)
     return Outcome(console=console, reasons=notice_reasons(console, shown))
+
+
+# The start-notice row: the page broken so that something fails to start, each way a player can meet it, which must show the entry script's notice (src/host-web/cs/page-start.js) rather than a blank page.
+@dataclasses.dataclass(frozen=True)
+class Breakage:
+    name: str
+    # What the notice must diagnose, or None when the game must run, with the start notice gone.
+    diagnosis: str | None
+    # Run ahead of the page's own scripts, or None.
+    head_script: str | None = None
+    # Takes files out of a copy of the served page, given its folder, or None.
+    remove: Callable[[str], None] | None = None
+    # Whether the page is served without the isolation headers its variant needs.
+    unisolated: bool = False
+
+
+def _remove_loader(page_dir: str) -> None:
+    index = os.path.join(page_dir, "index.html")
+    with open(index, encoding="utf-8") as handle:
+        loader = re.search(r'"\./_framework/dotnet\.js": "\./(_framework/[^"]+)"', handle.read())
+    if loader is None:
+        raise RuntimeError(f"{index}'s import map names no _framework/dotnet.js")
+    os.remove(os.path.join(page_dir, loader.group(1)))
+
+
+def _remove_native(page_dir: str) -> None:
+    os.remove(wasmnative.served_module(page_dir))
+
+
+_BREAKAGES = (
+    Breakage("missing-loader", "runtime", remove=_remove_loader),
+    Breakage("missing-native", "runtime", remove=_remove_native),
+    # As a browser without a feature the runtime needs answers .NET's own checks and the notice's. The runtime's failure then never settles what starts it, only leaving a rejection unhandled.
+    Breakage("old-browser", "browser-too-old", head_script="WebAssembly.validate = () => false;"),
+    Breakage("no-wasm", "wasm-off", head_script="delete globalThis.WebAssembly;"),
+    # What a page served over plain http from another machine has: the smoke's own, on localhost, counts as secure.
+    Breakage("insecure", "insecure-context", head_script="Object.defineProperty(window, 'isSecureContext', { value: false }); Object.defineProperty(crypto, 'subtle', { value: undefined });"),
+    # A rejection that isn't the runtime's, left unhandled as soon as the entry script listens for one: its notice must go again once the runtime is up.
+    Breakage("stray-rejection", None, head_script="const add = window.addEventListener; window.addEventListener = (kind, ...rest) => { add.call(window, kind, ...rest); if (kind === 'unhandledrejection') { Promise.reject(new Error('stray, for the start-notice smoke')); } };"),
+    # The demo's window can't be made, so a module fails setting itself up, in the first frame.
+    Breakage("failing-project", "project", head_script="const make = document.createElement.bind(document); document.createElement = (name, options) => { if (name === 'canvas') { throw new Error('no canvas for the start-notice smoke'); } return make(name, options); };"),
+)
+_UNISOLATED = Breakage("unisolated", "not-isolated", unisolated=True)
+
+
+def breakages(isolated: bool) -> tuple[Breakage, ...]:
+    """What the start-notice row breaks in a page that needs isolation (a threaded web variant's) or doesn't."""
+    return (*_BREAKAGES, _UNISOLATED) if isolated else _BREAKAGES
+
+
+# The entry script's own line for each failure, which it must log whatever else does.
+_START_FAILED = "error: the .NET runtime failed to start:"
+_PROJECT_FAILED = "error: the project failed:"
+# The frame loop's record of the exception that stopped it (src/host-web/cs/FrameLoopWeb.cs).
+_FRAME_THREW = "the frame threw; stopping the frames"
+
+
+def start_notice_reasons(breakage: Breakage, console: list[str], shown: list[str]) -> list[str]:
+    """Why a broken page fails the start-notice row: not exactly one notice, diagnosing `breakage` (or a start notice at all, when the game must run); the entry script's line for the failure missing; the game not running when it must; or, for a project, any other error. A runtime that can't start logs errors and unhandled rejections of its own, .NET's, which aren't judged."""
+    wanted = [] if breakage.diagnosis is None else [breakage.diagnosis]
+    if breakage.diagnosis is None:
+        # Only the rejection's own notice is judged: the running game may tell of failed rendering, which a headless Firefox can give it.
+        shown = [diagnosis for diagnosis in shown if diagnosis == "runtime"]
+    reasons = [] if shown == wanted else [f"{breakage.name}: the page's notices diagnosed {shown}, not {wanted}"]
+    expected = _PROJECT_FAILED if breakage.diagnosis == "project" else _START_FAILED
+    if not any(line.startswith(expected) for line in console):
+        reasons.append(f"{breakage.name}: the page never logged {expected!r}")
+    if breakage.diagnosis is None and not any(WINDOW_LINE in line for line in console):
+        reasons.append(f"{breakage.name}: the page never logged its window ({WINDOW_LINE!r}): the game didn't run")
+    if breakage.diagnosis == "project":
+        reasons += [f"{breakage.name}: the page logged: {line}" for line in console if line.startswith(_FAILING_LEVELS) and not line.startswith(expected) and _FRAME_THREW not in line]
+    return reasons
+
+
+@timing.timed_judged("start-notice")
+def run_start_notice(firefox: str, page_dir: str, work_dir: str, isolated: bool) -> Outcome:
+    """Loads the page under each of breakages(), headless, and waits for its notice, or for the game. Each is a copy, of hard links, under `work_dir`, which must be on the publish's filesystem."""
+    consoles: list[str] = []
+    reasons: list[str] = []
+    for breakage in breakages(isolated):
+        copy = os.path.join(work_dir, breakage.name)
+        # What a killed run left.
+        if os.path.isdir(copy):
+            shutil.rmtree(copy)
+        shutil.copytree(page_dir, copy, copy_function=os.link)
+        try:
+            if breakage.remove is not None:
+                breakage.remove(copy)
+            with wasmbrowserfirefox.open_page(firefox, copy, "index.html", wasmbrowser.HEADLESS, None, isolated and not breakage.unisolated, head_script=breakage.head_script) as page:
+                def notices() -> list[str]:
+                    value = page.evaluate("[...document.querySelectorAll('.buckminster-notice')].map(notice => notice.dataset.diagnosis)")
+                    return [str(diagnosis) for diagnosis in cast(list[object], value)] if isinstance(value, list) else []
+
+                _await(page, lambda: any(WINDOW_LINE in line for line in page.console) if breakage.diagnosis is None else bool(notices()))
+                console = list(page.console)
+                reasons += start_notice_reasons(breakage, console, notices())
+                consoles += [f"--- {breakage.name}", *console]
+        finally:
+            shutil.rmtree(copy)
+    return Outcome(console=consoles, reasons=reasons)
 
 
 def _console_text(console: list[str]) -> str:

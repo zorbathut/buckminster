@@ -257,6 +257,15 @@ def _run_web_page_notice(firefox: str, variant: webvariant.WebVariant) -> bool:
     return _report_page(lambda: websmoke.run_notice(firefox, wasmnative.served_dir(projectgen.web_publish_dir(layout, variant)), variant.isolated))
 
 
+# The web page's start-failure notice: the same page broken so that the runtime, or the project, can't start (driver and verdict: websmoke.run_start_notice).
+def _run_web_page_start_notice(firefox: str, variant: webvariant.WebVariant) -> bool:
+    layout = _project_layout(_DEMO_DIR)
+    if layout is None:
+        return False
+    publish = projectgen.web_publish_dir(layout, variant)
+    return _report_page(lambda: websmoke.run_start_notice(firefox, wasmnative.served_dir(publish), os.path.join(publish, "start-notice"), variant.isolated))
+
+
 # An export row's folder, in the tree's own folder for them (buildguard.TEST_EXPORTS), which crash recovery spares, since an export refuses a folder recovery would delete. The web export lasts until its row's next run clears it, so the rows that read it find it; they need the row, so they never read one an earlier run left. The desktop export, which nothing else reads, its row removes on passing, being the larger. The readers' failure dumps go under _export_smoke_dir, which the row clears with the export.
 def _export_out(row_name: str) -> str:
     return os.path.join(util.repo_root(), buildguard.TEST_EXPORTS, row_name)
@@ -598,7 +607,7 @@ def _page_smoke_blockers(browser: browsers.Browser) -> Mapping[matrix.Platform, 
 
 
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
-    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page, published once in a row of its own, smoked in each browser and loaded in a Firefox without WebGPU for its notice. The AOT publishes hold the "aot" budget."""
+    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page, published once in a row of its own, smoked in each browser and loaded in Firefox for its notices, without WebGPU and broken so it can't start. The AOT publishes hold the "aot" budget."""
     publish_holds = ("aot",) if variant.aot else ()
     publish_name = _cell_name("cs-wasm-publish", variant)
     page_publish_name = _cell_name("cs-web-page-publish", variant)
@@ -640,6 +649,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
         rows.append(matrix.Row(_cell_name(_page_smoke_name(browser, "cs-web-page"), variant), web, page_cell(browser), needs=(page_publish_name,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless))
     firefox = browsers.FIREFOX
     rows.append(matrix.Row(_cell_name(firefox.row_name("cs-web-notice"), variant), web, lambda context: _run_web_page_notice(firefox.executable(context.tc), variant), needs=(page_publish_name,), toolchains=firefox.needs, unsupported=firefox.unsupported))
+    rows.append(matrix.Row(_cell_name(firefox.row_name("cs-web-start-notice"), variant), web, lambda context: _run_web_page_start_notice(firefox.executable(context.tc), variant), needs=(page_publish_name,), toolchains=firefox.needs, unsupported=firefox.unsupported))
     return rows
 
 

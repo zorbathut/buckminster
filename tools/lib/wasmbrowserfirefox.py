@@ -323,8 +323,8 @@ def deserialize(value: dict[str, object]) -> object:
 
 
 @contextlib.contextmanager
-def open_page(firefox: str, serve_dir: str, page: str, screen: wasmbrowser.Screen, device_scale: float | None, isolated: bool, prefs: Mapping[str, object] | None = None) -> Generator[FirefoxPage, None, None]:
-    """Firefox's PageOpener, with a throwaway profile under src/target; `prefs` override the driver's own (user_js). On a failure in the block, Firefox's own log tail is printed, since it is the only place a browser-side failure (a crashed GPU process, a refused pref) shows."""
+def open_page(firefox: str, serve_dir: str, page: str, screen: wasmbrowser.Screen, device_scale: float | None, isolated: bool, prefs: Mapping[str, object] | None = None, head_script: str | None = None) -> Generator[FirefoxPage, None, None]:
+    """Firefox's PageOpener, with a throwaway profile under src/target; `prefs` override the driver's own (user_js), and `head_script` runs ahead of the page's own scripts (wasmbrowser.serve). On a failure in the block, Firefox's own log tail is printed, since it is the only place a browser-side failure (a crashed GPU process, a refused pref) shows."""
     profile_dir = os.path.join(util.repo_root(), "src", "target", "browser-profiles", f"firefox-{os.getpid()}-{time.monotonic_ns()}")
     startup = wasmbrowser.Startup("Firefox")
     try:
@@ -334,7 +334,7 @@ def open_page(firefox: str, serve_dir: str, page: str, screen: wasmbrowser.Scree
         raise
     failed = True
     try:
-        with wasmbrowser.serve(serve_dir, isolated) as origin:
+        with wasmbrowser.serve(serve_dir, isolated, head_script) as origin:
             with startup.phase("browsingContext.getTree"):
                 startup_tabs = [str(_as_dict(entry).get("context")) for entry in _as_list(session.command("browsingContext.getTree", {}, startup.remaining()).get("contexts"))]
             # A tab of its own in the foreground, the startup one closed: the startup tab's focus stays in the address bar whatever it navigates to, so its page never has focus (document.hasFocus(), focus events, keys), while a new tab's does.
