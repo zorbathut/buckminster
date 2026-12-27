@@ -105,6 +105,12 @@ pub fn with_demesne<R>(
     DEMESNES.with(rid, body)
 }
 
+/// The demesnes the calling thread created and hasn't destroyed.
+#[track_caller]
+pub fn demesnes_owned_here() -> Vec<Rid<handle::Demesne>> {
+    DEMESNES.owned_here()
+}
+
 /// Creates a demesne owned by the calling thread, the only thread that may use it, and returns its handle.
 #[buckminster_export(ret_names(demesne))]
 pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError> {

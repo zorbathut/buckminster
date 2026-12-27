@@ -111,6 +111,111 @@ public class RenderSurfaceOffscreenTests
         await RenderTest.Settle(rig.Context, demesne);
     }
 
+    // A phone's app going to the background and back.
+    [Test]
+    public async Task ASurfaceWhoseWindowIsGone_SkipsFrames_ThenDrawsAsConfiguredInTheNextWindow()
+    {
+        (WindowingHarness harness, ModulePlatformFakeRendering platform) = Rendering();
+        using EngineScope scope = harness.Boot();
+        using Demesne demesne = new Demesne();
+        Rig rig = await Ready(harness, platform, demesne);
+        Configure(rig.Surface, Width, Height);
+        DrawAndPresent(rig.Context, rig.Surface, Color.Linear(1f, 0f, 0f, 1f));
+        rig.Platform.ReleaseNativeWindow(rig.Window);
+        Assert.That(RenderFrame.Acquire(rig.Surface), Is.Null);
+        Assert.That(rig.Surface.PreferredFormat, Is.EqualTo(RenderTextureFormat.Rgba8UnormSrgb), "the format is still known");
+
+        rig.Platform.ReturnNativeWindow(rig.Window);
+        Assert.That(rig.Platform.HasPresented(rig.Window), Is.False);
+        DrawAndPresent(rig.Context, rig.Surface, Color.Linear(0f, 1f, 0f, 1f));
+        Image<Rgba8> image = await rig.Platform.Capture(rig.Window);
+        Assert.That((image.Width, image.Height), Is.EqualTo((Width, Height)));
+        AssertEveryPixel(image, pixel => pixel is { R: 0, G: 255, B: 0, A: 255 }, "green");
+
+        // Configured while the window is gone, as by a rotation: the next window gets that.
+        rig.Platform.ReleaseNativeWindow(rig.Window);
+        Configure(rig.Surface, Height, Width);
+        rig.Platform.ReturnNativeWindow(rig.Window);
+        DrawAndPresent(rig.Context, rig.Surface, Color.Linear(0f, 0f, 1f, 1f));
+        Image<Rgba8> turned = await rig.Platform.Capture(rig.Window);
+        Assert.That((turned.Width, turned.Height), Is.EqualTo((Height, Width)));
+        rig.Surface.Destroy();
+        await RenderTest.Settle(rig.Context, demesne);
+    }
+
+    [Test]
+    public async Task ASurfaceParkedOrNeverConfiguredAsItsWindowGoes_IsStillSoInTheNext()
+    {
+        (WindowingHarness harness, ModulePlatformFakeRendering platform) = Rendering();
+        using EngineScope scope = harness.Boot();
+        using Demesne demesne = new Demesne();
+        Rig rig = await Ready(harness, platform, demesne);
+        rig.Platform.ReleaseNativeWindow(rig.Window);
+        rig.Platform.ReturnNativeWindow(rig.Window);
+        Assert.Throws<InvalidOperationException>(() => rig.Surface.GetCurrentTexture());
+        Configure(rig.Surface, Width, Height);
+        rig.Platform.ReleaseNativeWindow(rig.Window);
+        Configure(rig.Surface, 0, 0);
+        rig.Platform.ReturnNativeWindow(rig.Window);
+        Assert.That(RenderFrame.Acquire(rig.Surface), Is.Null);
+        rig.Surface.Destroy();
+        // As a host does, not knowing the game destroyed the surface.
+        rig.Platform.ReleaseNativeWindow(rig.Window);
+        await RenderTest.Settle(rig.Context, demesne);
+    }
+
+    // The app left the screen before the game got to making its surface.
+    [Test]
+    public async Task ASurfaceMadeWhileTheWindowIsGone_DrawsInTheNextWindow()
+    {
+        (WindowingHarness harness, ModulePlatformFakeRendering platform) = Rendering();
+        using EngineScope scope = harness.Boot();
+        using Demesne demesne = new Demesne();
+        Window window = harness.ModuleWindow.CreateWindow("offscreen", Width, Height, WindowSizeUnit.Physical);
+        platform.ReleaseNativeWindow(window);
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderSurface surface = context.CreateSurface(window) ?? throw new AssertionException("no surface without a native window");
+        // Every platform offers an sRGB-encoding format before it is asked, Metal's another than the rest's.
+        Assert.That(surface.PreferredFormat, Is.EqualTo(OperatingSystem.IsMacOS() ? RenderTextureFormat.Bgra8UnormSrgb : RenderTextureFormat.Rgba8UnormSrgb));
+        Assert.That(platform.HasPresented(window), Is.False);
+        if (!OperatingSystem.IsMacOS())
+        {
+            Configure(surface, Width, Height);
+            Assert.That(RenderFrame.Acquire(surface), Is.Null);
+        }
+        platform.ReturnNativeWindow(window);
+        Configure(surface, Width, Height);
+        DrawAndPresent(context, surface, Color.Linear(0f, 1f, 0f, 1f));
+        AssertEveryPixel(await platform.Capture(window), pixel => pixel is { R: 0, G: 255, B: 0, A: 255 }, "green");
+        surface.Destroy();
+        await RenderTest.Settle(context, demesne);
+    }
+
+    [Test]
+    public async Task AFrameStillOutAsTheWindowGoes_IsReported_AndCantBePresented()
+    {
+        (WindowingHarness harness, ModulePlatformFakeRendering platform) = Rendering();
+        using EngineScope scope = harness.Boot();
+        using Demesne demesne = new Demesne();
+        Rig rig = await Ready(harness, platform, demesne);
+        Configure(rig.Surface, Width, Height);
+        using (RenderTexture frame = rig.Surface.GetCurrentTexture()!)
+        {
+            scope.Expect(LogLevel.Error, record => record.Message.Contains("has a frame out", StringComparison.Ordinal));
+            rig.Platform.ReleaseNativeWindow(rig.Window);
+            Assert.Throws<InvalidOperationException>(rig.Surface.Present);
+        }
+        rig.Platform.ReturnNativeWindow(rig.Window);
+        // One the game destroyed unpresented is reported as the next acquire would have.
+        rig.Surface.GetCurrentTexture()!.Dispose();
+        scope.Expect(LogLevel.Error, record => record.Message.Contains("destroyed without Present", StringComparison.Ordinal));
+        rig.Platform.ReleaseNativeWindow(rig.Window);
+        rig.Platform.ReturnNativeWindow(rig.Window);
+        DrawAndPresent(rig.Context, rig.Surface, Color.Linear(0f, 1f, 0f, 1f));
+        rig.Surface.Destroy();
+        await RenderTest.Settle(rig.Context, demesne);
+    }
+
     [Test]
     public async Task Capture_RefusesWithoutAPresentedFrame()
     {

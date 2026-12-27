@@ -21,10 +21,13 @@ public sealed class ModulePlatformFakeRendering : ModulePlatformFake, IPlatformR
     // The surface made for each window, with the demesne it lives in, so a test can address the window it knows rather than the game's surface it can't see.
     private readonly Dictionary<RidWindow, (RidDemesne Demesne, RidSurface Surface)> surfaces = new Dictionary<RidWindow, (RidDemesne, RidSurface)>();
 
+    // The windows whose native window is taken away for now.
+    private readonly HashSet<RidWindow> windowless = new HashSet<RidWindow>();
+
     RidSurface IPlatformRenderSurfaces.CreateRenderSurface(RidWindow window, RidDemesne demesne)
     {
         ThrowIfNotLive(window, "make a render surface for");
-        RidSurface surface = RllNative.RenderSurfaceCreateOffscreen(demesne);
+        RidSurface surface = windowless.Contains(window) ? RllNative.RenderSurfaceCreateWindowless(demesne) : RllNative.RenderSurfaceCreateOffscreen(demesne);
         if (surface.Raw != 0)
         {
             surfaces[window] = (demesne, surface);
@@ -32,10 +35,10 @@ public sealed class ModulePlatformFakeRendering : ModulePlatformFake, IPlatformR
         return surface;
     }
 
-    /// <summary>Whether the window's surface holds a presented frame: one presented since the surface was last configured, with no frame acquired since. False while the game has made no surface for it, as it can't until its render device is ready, so a test can iterate until this holds. Throws once the game has destroyed the surface.</summary>
+    /// <summary>Whether the window's surface holds a presented frame: one presented since the surface was last configured, with no frame acquired since. False while its native window is gone, and while the game has made no surface for it, as it can't until its render device is ready, so a test can iterate until this holds. Throws once the game has destroyed the surface.</summary>
     public bool HasPresented(Window window)
     {
-        if (!surfaces.TryGetValue(window.NativeRid(), out (RidDemesne Demesne, RidSurface Surface) found))
+        if (windowless.Contains(window.NativeRid()) || !surfaces.TryGetValue(window.NativeRid(), out (RidDemesne Demesne, RidSurface Surface) found))
         {
             return false;
         }
@@ -62,6 +65,35 @@ public sealed class ModulePlatformFakeRendering : ModulePlatformFake, IPlatformR
         byte[] bytes = new byte[width * height * 4];
         RllNative.RenderSurfaceCaptureTake(demesne, surface, bytes);
         return new Image<Rgba8>(width, height, MemoryMarshal.Cast<byte, Rgba8>(bytes));
+    }
+
+    /// <summary>Takes the window's native window away, as a phone's system does when the app goes to the background: the game's Window stays, its surface skips frames until <see cref="ReturnNativeWindow"/>, and one it makes meanwhile starts out skipping them. It suspends nothing by itself.</summary>
+    public void ReleaseNativeWindow(Window window)
+    {
+        ThrowIfNotLive(window.NativeRid(), "take the native window of");
+        if (!windowless.Add(window.NativeRid()))
+        {
+            throw new InvalidOperationException($"window {window.Id}'s native window is already gone");
+        }
+        if (surfaces.TryGetValue(window.NativeRid(), out (RidDemesne Demesne, RidSurface Surface) found))
+        {
+            // False when the game destroyed the surface, which a host can't know either.
+            RllNative.RenderSurfaceOffscreenWindowRelease(found.Demesne, found.Surface);
+        }
+    }
+
+    /// <summary>Gives the window a native window again after <see cref="ReleaseNativeWindow"/>: a new one, with nothing presented yet, which its surface draws to as the game last configured it.</summary>
+    public void ReturnNativeWindow(Window window)
+    {
+        ThrowIfNotLive(window.NativeRid(), "give a native window to");
+        if (!windowless.Remove(window.NativeRid()))
+        {
+            throw new InvalidOperationException($"window {window.Id} still has its native window");
+        }
+        if (surfaces.TryGetValue(window.NativeRid(), out (RidDemesne Demesne, RidSurface Surface) found))
+        {
+            RllNative.RenderSurfaceOffscreenWindowReturn(found.Demesne, found.Surface);
+        }
     }
 
     private (RidDemesne Demesne, RidSurface Surface) SurfaceOf(Window window)

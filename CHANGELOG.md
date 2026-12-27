@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - The stage: a project's game shell, with or without code: its scene trees, which it ticks with a per-tick snapshot of the main window's input, refusing live window and gamepad input inside them, and its main window, which a game draws into through layers (`stage` package, `ModuleStage`, `IStageLayer`, `SceneTrees`, `InputFrame`, `SimLockout`).
 - Setup and teardown for a game's code entry, once the engine is up and before it shuts down (`IUsergame.Started`, `IUsergame.Stopping`), and the boot list for a host composing its own engine (`HostBoot.BootList`).
 - Suspending and resuming the app (`Engine.IsSuspended`), which a web page does as it is hidden and shown.
+- Render surfaces outliving their native window (`render_surface_window_release`, `render_surface_window_return`).
 - Frames for a host whose platform calls it for each one (`HostFrames`, `buckminster_core::frames`).
 - The desktop host on macOS (Apple silicon).
 - ARM64 Linux and Windows: building, testing and exporting games (`linux-arm64`, `windows-arm64`).
@@ -37,6 +38,7 @@ All notable changes to this project will be documented in this file.
 - Remote test runs (`build/test_remote.py`) refuse commits without a `build/Dockerfile`.
 - Project files, shader sets and shader modes are format 2, with every value a child element (`project.xml`, `.shaderset`, `shadermodes.xml`); format-1 files are refused.
 - `RootRegistry::new` takes the kind's lock classes.
+- `RidAllocator::leaks` is `RidAllocator::live`.
 - The FFI macros take an item's API audience by name (`audience = "game"`) in place of the `public` flag.
 - `IUsergame.Modules` is `IUsergame.Compose`.
 - `./tool.bat provision user-wide` is `./tool.bat provision user`.

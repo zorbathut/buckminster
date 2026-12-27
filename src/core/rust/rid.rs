@@ -346,20 +346,20 @@ impl<M, P> RidAllocator<M, P> {
         self.live == 0
     }
 
-    // Every still-live RID, in index order, for the leak report.
-    pub fn leaks(&self) -> Vec<Rid<M>> {
-        let mut leaked = Vec::new();
+    /// Every still-live RID, in index order.
+    pub fn live(&self) -> Vec<Rid<M>> {
+        let mut live = Vec::new();
         for (index, slot) in self.slots.iter().enumerate() {
             if let Slot::Occupied { generation, .. } = slot {
-                leaked.push(Rid::encode(index as u32, self.id, *generation));
+                live.push(Rid::encode(index as u32, self.id, *generation));
             }
         }
-        leaked
+        live
     }
 
     // Split out of Drop so the report is testable.
     fn leak_report(&self) -> Option<String> {
-        let leaked = self.leaks();
+        let leaked = self.live();
         if leaked.is_empty() {
             return None;
         }
@@ -716,10 +716,10 @@ mod tests {
         let b = allocator.insert("b");
         let c = allocator.insert("c");
         allocator.remove(b).unwrap();
-        assert_eq!(allocator.leaks(), vec![a, c]);
+        assert_eq!(allocator.live(), vec![a, c]);
         allocator.remove(a).unwrap();
         allocator.remove(c).unwrap();
-        assert_eq!(allocator.leaks(), Vec::new());
+        assert_eq!(allocator.live(), Vec::new());
     }
 
     #[buckminster_test_support::test]

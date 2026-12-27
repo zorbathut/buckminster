@@ -265,6 +265,16 @@ impl RenderState {
         }
     }
 
+    // The instance and queue from the moment there may be work on it: init's clear probe submits some before the device is ready.
+    pub(crate) fn submitting(&self) -> Option<(wg::WGPUInstance, wg::WGPUQueue)> {
+        match self.core.stage {
+            Stage::Probing { queue, .. } | Stage::Ready { queue, .. } => {
+                Some((self.core.instance, queue))
+            }
+            Stage::RequestingAdapter | Stage::RequestingDevice { .. } | Stage::Failed => None,
+        }
+    }
+
     fn device_ctx(&self, demesne: Rid<handle::Demesne>) -> DeviceCtx {
         DeviceCtx {
             demesne,
@@ -1539,6 +1549,36 @@ mod tests {
             }
         }
         panic!("render init never reached its clear probe");
+    }
+
+    // The probe's readback completes only inside ProcessEvents, so without the wait's own it would still be pending.
+    #[buckminster_test_support::test]
+    fn waiting_for_the_gpu_finishes_work_submitted_before_the_device_is_ready() {
+        let demesne = probing_demesne();
+        // Neither of these has anything to wait for.
+        let bare = ok(demesne_create(), "demesne create failed");
+        let requesting = ok(demesne_create(), "demesne create failed");
+        ok(render_init_start(requesting), "init start failed");
+        crate::surface::render_wait_idle();
+        let finished = ok(
+            with_demesne(demesne, |d| {
+                let state = state_mut(d).expect("init_start attached the render state");
+                let probe = state
+                    .core
+                    .probe
+                    .as_ref()
+                    .expect("a probing demesne has its probe");
+                Ok(!matches!(
+                    probe.outcome(),
+                    crate::workaround::ClearProbeOutcome::Pending
+                ))
+            }),
+            "probe read failed",
+        );
+        assert!(finished);
+        for each in [demesne, bare, requesting] {
+            ok(demesne_destroy(each), "demesne destroy failed");
+        }
     }
 
     // Settles a probing demesne's probe with `outcome`, then reports what the next pump says and whether the clear draw was armed.

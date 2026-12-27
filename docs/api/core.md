@@ -114,6 +114,10 @@ pub fn with_demesne<R>(
     body: impl FnOnce(&mut Demesne) -> Result<R, FfiError>,
 ) -> Result<R, FfiError>;
 
+/// The demesnes the calling thread created and hasn't destroyed.
+#[track_caller]
+pub fn demesnes_owned_here() -> Vec<Rid<handle::Demesne>>;
+
 /// Creates a demesne owned by the calling thread, the only thread that may use it, and returns its handle.
 #[buckminster_export(ret_names(demesne))]
 pub fn demesne_create() -> Result<Rid<handle::Demesne>, FfiError>;
@@ -1036,6 +1040,10 @@ impl<M, T> RootRegistry<M, T> {
     #[track_caller]
     pub fn insert(&self, value: T) -> Rid<M>;
 
+    /// The live values the calling thread created, for work that goes over all of them; each is then called as any is.
+    #[track_caller]
+    pub fn owned_here(&self) -> Vec<Rid<M>>;
+
     /// Runs body on the value, which is what makes the kind's thread rule, re-entry refusal and poisoning hold for every export without each remembering them. A shared value's calls from several threads take turns on its lock.
     #[track_caller]
     pub fn with<R>(
@@ -1122,7 +1130,9 @@ impl<M, P> RidAllocator<M, P> {
     pub fn remove_all(&mut self, rids: &[Rid<M>]) -> Result<Vec<P>, (usize, RidError)>;
     pub fn len(&self) -> usize;
     pub fn is_empty(&self) -> bool;
-    pub fn leaks(&self) -> Vec<Rid<M>>;
+
+    /// Every still-live RID, in index order.
+    pub fn live(&self) -> Vec<Rid<M>>;
 }
 
 impl<M, P> Drop for RidAllocator<M, P>;

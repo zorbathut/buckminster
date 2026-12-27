@@ -4,15 +4,18 @@
 
 use std::ffi::c_void;
 use std::ptr;
+#[cfg(not(target_os = "emscripten"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
-use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export, buckminster_object};
-use buckminster_core::rid::Rid;
+use buckminster_core::demesne::{demesnes_owned_here, with_demesne};
+use buckminster_core::ffi::{CallScope, FfiCode, FfiError, buckminster_export, buckminster_object};
+use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_webgpu_sys::webgpu as wg;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 
 use crate::handle;
-use crate::render::DeviceCtx;
+use crate::render::{DeviceCtx, DeviceScope, state_mut, surface_children};
 use crate::resource::{ReadbackNames, ReadbackSlot, RenderReadbackStatus, TextureEntry};
 use crate::vocab::{
     RenderSurfaceConfiguration, RenderTextureFormat, no_label, texture_usage_to_wgpu,
@@ -44,6 +47,7 @@ enum SurfaceSourceKind {
         hwnd: *mut c_void,
     },
     Offscreen,
+    Windowless,
     // The CAMetalLayer the host made for its window, held until the surface is created from it: AppKit's handles name a view, which webgpu.h can't take.
     #[cfg(target_os = "macos")]
     MetalLayer {
@@ -88,6 +92,14 @@ impl SurfaceSource {
     pub fn offscreen() -> SurfaceSource {
         SurfaceSource {
             kind: SurfaceSourceKind::Offscreen,
+            window: None,
+        }
+    }
+
+    /// A window whose native window is gone for the moment (`render_surface_window_release`), so a game can make its surface at any time, its app in the background included: it starts out skipping frames, and presents once `render_surface_window_return` hands it a window. Until then it offers what every surface of the platform does.
+    pub fn windowless() -> SurfaceSource {
+        SurfaceSource {
+            kind: SurfaceSourceKind::Windowless,
             window: None,
         }
     }
@@ -235,6 +247,8 @@ enum Backing {
     // A canvas surface's selector while its canvas hasn't reached this thread (SurfaceSource::canvas): the surface is created when it arrives, at the first acquire after, and configured with the configuration the entry stored meanwhile; until then acquires skip their frames. Capabilities don't wait for it (`capabilities`).
     #[cfg(target_os = "emscripten")]
     PendingCanvas(std::ffi::CString),
+    // The native window is gone (render_surface_window_release), or wasn't there yet (SurfaceSource::windowless): acquires skip their frames, and a Configure is stored for the next window (render_surface_window_return).
+    Windowless,
     // No window (SurfaceSource::offscreen): frames render into a texture the entry owns.
     Offscreen(OffscreenImage),
 }
@@ -285,8 +299,23 @@ const OFFSCREEN_USAGES: wg::WGPUTextureUsage = wg::WGPUTextureUsage_RenderAttach
     | wg::WGPUTextureUsage_CopySrc
     | wg::WGPUTextureUsage_CopyDst;
 
+// What a surface that never had a window offers until it has: the formats every Metal layer, or every Android surface, can take, sRGB-encoding form first, and the one usage every surface has.
+#[cfg(target_vendor = "apple")]
+const WINDOWLESS_FORMATS: [wg::WGPUTextureFormat; 2] = [
+    wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8UnormSrgb,
+    wg::WGPUTextureFormat_WGPUTextureFormat_BGRA8Unorm,
+];
+#[cfg(not(target_vendor = "apple"))]
+const WINDOWLESS_FORMATS: [wg::WGPUTextureFormat; 2] = [
+    wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8UnormSrgb,
+    wg::WGPUTextureFormat_WGPUTextureFormat_RGBA8Unorm,
+];
+const WINDOWLESS_USAGES: wg::WGPUTextureUsage = wg::WGPUTextureUsage_RenderAttachment;
+
 pub(crate) struct SurfaceEntry {
     backing: Backing,
+    // What the surface last said it offers (`capabilities`), which a windowless one has no window to ask.
+    offered: Option<(Vec<wg::WGPUTextureFormat>, wg::WGPUTextureUsage)>,
     config: SurfaceConfig,
     frame: Frame,
     // A presented frame's texture still alive at the next acquire is reported once per surface: it leaks every frame, so once is the signal and more is noise.
@@ -295,7 +324,7 @@ pub(crate) struct SurfaceEntry {
     lost_streak: u32,
     // Whether FIRST_PRESENT was logged.
     first_present_logged: bool,
-    // Owned so the handles stay valid for the surface's lifetime; never read again after construction. None for a canvas.
+    // Owned so the handles stay valid for as long as the backing presents to them; never read again after that is made. None for a canvas, and while the window is gone.
     _window: Option<Box<dyn SurfaceWindow>>,
 }
 // Raw wgpu handle; same justification as RenderCore.
@@ -304,11 +333,7 @@ unsafe impl Send for SurfaceEntry {}
 // The surface must be released before the fields drop: dropping the window first could destroy the native window under a live WGPUSurface. Null-guarded for test dummies; the release fn is not documented null-tolerant.
 impl Drop for SurfaceEntry {
     fn drop(&mut self) {
-        if let Backing::Surface(surface) = self.backing
-            && !surface.is_null()
-        {
-            unsafe { wg::wgpuSurfaceRelease(surface) };
-        }
+        self.release_raw();
     }
 }
 
@@ -474,6 +499,7 @@ fn backing_from_source(ctx: DeviceCtx, kind: SurfaceSourceKind, call: &str) -> O
                 };
                 wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
             }
+            SurfaceSourceKind::Windowless => return Some(Backing::Windowless),
             SurfaceSourceKind::Offscreen => {
                 return Some(Backing::Offscreen(OffscreenImage::empty()));
             }
@@ -500,6 +526,7 @@ impl SurfaceEntry {
     fn new(backing: Backing, window: Option<Box<dyn SurfaceWindow>>) -> SurfaceEntry {
         SurfaceEntry {
             backing,
+            offered: None,
             config: SurfaceConfig::NeverConfigured,
             frame: Frame::None,
             frame_leak_reported: false,
@@ -507,6 +534,94 @@ impl SurfaceEntry {
             first_present_logged: false,
             _window: window,
         }
+    }
+
+    fn release_raw(&self) {
+        if let Backing::Surface(surface) = self.backing
+            && !surface.is_null()
+        {
+            unsafe { wg::wgpuSurfaceRelease(surface) };
+        }
+    }
+
+    // Lets go of the native window, keeping the configuration for the next. Nothing for a surface without one.
+    fn window_release(&mut self, surface: Rid<handle::Surface>, ctx: DeviceCtx) {
+        // The window goes whatever the frame's state, so a frame still out is reported here and its Present fails.
+        if let Err(error) = self.frame_settle(surface, "render_surface_window_release") {
+            log::error!("{}", error.message);
+        }
+        self.frame = Frame::None;
+        if let Backing::Windowless = self.backing {
+            return;
+        }
+        // Nothing submitted may still be drawing to the window once it is gone.
+        wait_idle(
+            ctx.instance,
+            ctx.live().queue,
+            "render_surface_window_release",
+        );
+        self.release_raw();
+        self.backing = Backing::Windowless;
+        self._window = None;
+    }
+
+    // Presents to `source`'s window from here on, configured as before; on failure the surface stays without one.
+    fn window_return(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+        source: SurfaceSource,
+    ) -> Result<(), FfiError> {
+        const CALL: &str = "render_surface_window_return";
+        let gpu = ctx.live();
+        if !matches!(self.backing, Backing::Windowless) {
+            return Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{CALL}: surface {:#x} still has its window; release that one first",
+                    surface.raw()
+                ),
+            ));
+        }
+        let SurfaceSource { kind, window } = source;
+        let Some(backing) = backing_from_source(ctx, kind, CALL) else {
+            return Err(FfiError::new(
+                FfiCode::External,
+                format!(
+                    "{CALL}: no surface could be made for surface {:#x}'s new window",
+                    surface.raw()
+                ),
+            ));
+        };
+        let mut next = SurfaceEntry::new(backing, window);
+        let (native, usages) = next.capabilities(gpu.adapter, CALL)?;
+        if let SurfaceConfig::Configured {
+            format,
+            base,
+            usage,
+            ..
+        } = &mut self.config
+        {
+            // Asked again, since this window may offer the format another way than the last did.
+            let configured = format_configured(&native, *format);
+            let Some((next_base, _)) = configured.filter(|_| *usage & !usages == 0) else {
+                return Err(FfiError::new(
+                    FfiCode::External,
+                    format!(
+                        "{CALL}: surface {:#x}'s new window can't take its configuration (format {format:?} and usage {usage:#x}; it offers {native:?} and {usages:#x})",
+                        surface.raw()
+                    ),
+                ));
+            };
+            *base = next_base;
+        }
+        // Swapped, so next drops with this entry's windowless backing.
+        std::mem::swap(&mut self.backing, &mut next.backing);
+        std::mem::swap(&mut self._window, &mut next._window);
+        self.offered = next.offered.take();
+        self.lost_streak = 0;
+        self.configure_backing(gpu.device);
+        Ok(())
     }
 
     // Makes a pending canvas's surface if its canvas has arrived, configured as the entry is; false while it hasn't.
@@ -539,7 +654,7 @@ impl SurfaceEntry {
         Ok(true)
     }
 
-    // Gives the backing the configuration the entry stores. Nothing to do for one that isn't configured, or for a canvas that hasn't arrived, which is configured when it does.
+    // Gives the backing the configuration the entry stores. Nothing to do for one that isn't configured, or for one with no window or canvas yet, which is configured when that arrives.
     fn configure_backing(&mut self, device: wg::WGPUDevice) {
         let SurfaceConfig::Configured {
             format,
@@ -558,6 +673,7 @@ impl SurfaceEntry {
             },
             #[cfg(target_os = "emscripten")]
             Backing::PendingCanvas(_) => {}
+            Backing::Windowless => {}
             Backing::Offscreen(image) => {
                 let view_formats = view_format.as_slice();
                 let descriptor = wg::WGPUTextureDescriptor {
@@ -595,6 +711,13 @@ impl SurfaceEntry {
     ) -> Result<&mut OffscreenImage, FfiError> {
         match &mut self.backing {
             Backing::Offscreen(image) => Ok(image),
+            Backing::Windowless => Err(FfiError::new(
+                FfiCode::InvalidArgument,
+                format!(
+                    "{call}: surface {:#x} has no window at the moment, so it has no frame to capture",
+                    surface.raw()
+                ),
+            )),
             _ => Err(FfiError::new(
                 FfiCode::InvalidArgument,
                 format!(
@@ -613,6 +736,11 @@ impl SurfaceEntry {
             Backing::PendingCanvas(_) => {
                 unreachable!("a pending canvas's surface is made by `arrive` before any use")
             }
+            Backing::Windowless => {
+                unreachable!(
+                    "a surface with no window has no WGPUSurface; its callers branch first"
+                )
+            }
             Backing::Offscreen(_) => {
                 unreachable!("an offscreen surface has no WGPUSurface; its callers branch first")
             }
@@ -621,7 +749,7 @@ impl SurfaceEntry {
 
     // The surface's native formats in its preference order and the usages it supports, or why it has none: capabilities.formats is provider-allocated, and freeMembers runs on every path. A pending canvas asks with its null surface, which emdawnwebgpu never reads: it answers every canvas alike, from the browser's preferred canvas format (docs/wasm-toolchain.md checklist, emdawnwebgpu bumps).
     fn capabilities(
-        &self,
+        &mut self,
         adapter: wg::WGPUAdapter,
         call: &str,
     ) -> Result<(Vec<wg::WGPUTextureFormat>, wg::WGPUTextureUsage), FfiError> {
@@ -629,7 +757,17 @@ impl SurfaceEntry {
             Backing::Surface(surface) => *surface,
             #[cfg(target_os = "emscripten")]
             Backing::PendingCanvas(_) => ptr::null_mut(),
-            Backing::Offscreen(_) => return Ok((OFFSCREEN_FORMATS.to_vec(), OFFSCREEN_USAGES)),
+            Backing::Windowless => {
+                return Ok(self
+                    .offered
+                    .clone()
+                    .unwrap_or_else(|| (WINDOWLESS_FORMATS.to_vec(), WINDOWLESS_USAGES)));
+            }
+            Backing::Offscreen(_) => {
+                let offered = (OFFSCREEN_FORMATS.to_vec(), OFFSCREEN_USAGES);
+                self.offered = Some(offered.clone());
+                return Ok(offered);
+            }
         };
         unsafe {
             let mut capabilities = std::mem::zeroed::<wg::WGPUSurfaceCapabilities>();
@@ -655,6 +793,7 @@ impl SurfaceEntry {
                     ),
                 ));
             }
+            self.offered = Some((formats.clone(), usages));
             Ok((formats, usages))
         }
     }
@@ -724,6 +863,10 @@ impl SurfaceEntry {
         };
         let vocabulary_format = RenderTextureFormat::from_wgpu(format)
             .expect("Configure accepts only vocabulary formats");
+        // The app is on its way to the background or back.
+        if let Backing::Windowless = self.backing {
+            return Ok(None);
+        }
         if let Backing::Offscreen(image) = &mut self.backing {
             let texture = image
                 .texture
@@ -834,6 +977,120 @@ fn lost_acquire_level(streak: &mut u32) -> log::Level {
     }
 }
 
+// How long to wait for the GPU: well inside what a phone allows its app's callback, and far past any frame's work.
+#[cfg(not(target_os = "emscripten"))]
+const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+// Returns once the GPU has finished everything submitted to `queue`, or has had long enough to (logged). Through ProcessEvents, as every completion comes, and never wgpuDevicePoll: wgpu-native ends the process when that fails, as it can for a lost device, while ProcessEvents passes over a device that fails.
+#[cfg(not(target_os = "emscripten"))]
+fn wait_idle(instance: wg::WGPUInstance, queue: wg::WGPUQueue, call: &str) {
+    let done = Arc::new(AtomicBool::new(false));
+    let callback_info = wg::WGPUQueueWorkDoneCallbackInfo {
+        nextInChain: ptr::null_mut(),
+        mode: wg::WGPUCallbackMode_WGPUCallbackMode_AllowProcessEvents,
+        callback: Some(work_done),
+        userdata1: Arc::into_raw(Arc::clone(&done)).cast_mut().cast::<c_void>(),
+        userdata2: ptr::null_mut(),
+    };
+    let _future = unsafe { wg::wgpuQueueOnSubmittedWorkDone(queue, callback_info) };
+    let started = std::time::Instant::now();
+    loop {
+        unsafe { wg::wgpuInstanceProcessEvents(instance) };
+        if done.load(Ordering::Acquire) {
+            return;
+        }
+        if started.elapsed() > IDLE_TIMEOUT {
+            log::error!(
+                "{call}: the GPU still had work after {IDLE_TIMEOUT:?}; going on without waiting for it"
+            );
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
+}
+
+// Same exactly-once Arc accounting as the init completion callbacks (render.rs): a wait that gave up leaves the provider its count. Any status ends the wait, since work that failed is over too.
+#[cfg(not(target_os = "emscripten"))]
+unsafe extern "C" fn work_done(
+    _status: wg::WGPUQueueWorkDoneStatus,
+    _message: wg::WGPUStringView,
+    userdata1: *mut c_void,
+    _userdata2: *mut c_void,
+) {
+    let done = unsafe { Arc::from_raw(userdata1.cast::<AtomicBool>()) };
+    done.store(true, Ordering::Release);
+}
+
+// A page can't wait for the GPU, nor does it need to: the browser owns what a canvas presents.
+#[cfg(target_os = "emscripten")]
+fn wait_idle(_instance: wg::WGPUInstance, _queue: wg::WGPUQueue, _call: &str) {}
+
+/// Returns once the GPU has finished everything the calling thread's demesnes submitted, for a host whose platform forbids GPU work from the moment its app is in the background: called after the suspending frame, before the platform's callback returns. A demesne of another thread is that thread's to finish. Gives up on a demesne after two seconds, logged. Called Rust-to-Rust; does nothing on web.
+pub fn render_wait_idle() {
+    const CALL: &str = "render_wait_idle";
+    for demesne in demesnes_owned_here() {
+        // One that fails (poisoned by an earlier panic) mustn't cost the others their wait.
+        let waited = with_demesne(demesne, |d| {
+            if let Some((instance, queue)) = state_mut(d).and_then(|state| state.submitting()) {
+                wait_idle(instance, queue, CALL);
+            }
+            Ok(())
+        });
+        if let Err(error) = waited {
+            log::error!("{CALL}: demesne {:#x}: {}", demesne.raw(), error.message);
+        }
+    }
+}
+
+/// The surface's native window is about to go while its Window stays, as a phone app's does in the background: the surface waits for the GPU to finish with it, lets go of it and drops the source's window, all before this returns, so a host calls it inside the platform's own callback, which is the last moment the window is valid. Until `render_surface_window_return` gives it another, GetCurrentTexture skips its frames and a Configure is kept for later, so the game keeps its window, surface, device and resources. Returns false when the surface is gone, destroyed by the game, which a host can't have known.
+///
+/// Called Rust-to-Rust, on the demesne's thread and never from inside a frame. It takes the demesne's lock, so the host must hold none of its own that the RLL's calls into it could want.
+pub fn render_surface_window_release(
+    demesne: Rid<buckminster_core::handle::Demesne>,
+    surface: Rid<handle::Surface>,
+) -> Result<bool, FfiError> {
+    with_surfaces(demesne, "render_surface_window_release", |surfaces, ctx| {
+        let Ok(entry) = surfaces.try_get_mut(surface) else {
+            return Ok(false);
+        };
+        entry.window_release(surface, ctx);
+        Ok(true)
+    })
+    .map(|found| found.unwrap_or(false))
+}
+
+/// Gives a surface whose window was released its next one, configured as it was last asked to be; the window may be another size, which the resize the host then reports brings the game to configure for. Returns false when the surface is gone, destroyed by the game meanwhile. Fails, leaving the surface without a window, when nothing can be presented to the new one as configured. Called as `render_surface_window_release` is.
+pub fn render_surface_window_return(
+    demesne: Rid<buckminster_core::handle::Demesne>,
+    surface: Rid<handle::Surface>,
+    source: SurfaceSource,
+) -> Result<bool, FfiError> {
+    with_surfaces(demesne, "render_surface_window_return", |surfaces, ctx| {
+        let Ok(entry) = surfaces.try_get_mut(surface) else {
+            return Ok(false);
+        };
+        entry.window_return(surface, ctx, source).map(|()| true)
+    })
+    .map(|found| found.unwrap_or(false))
+}
+
+// The demesne's surfaces, in the call scope the generated wrappers use; None when render init was never started, so there are none.
+fn with_surfaces<R>(
+    demesne: Rid<buckminster_core::handle::Demesne>,
+    call: &'static str,
+    body: impl FnOnce(
+        &mut RidAllocator<handle::Surface, SurfaceEntry>,
+        DeviceCtx,
+    ) -> Result<R, FfiError>,
+) -> Result<Option<R>, FfiError> {
+    with_demesne(demesne, |d| {
+        DeviceScope::run(demesne, d, call, |d| match surface_children(demesne, d) {
+            Some((surfaces, ctx)) => body(surfaces, ctx).map(Some),
+            None => Ok(None),
+        })
+    })
+}
+
 /// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture (RenderFrame does the frame's part). Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 #[buckminster_object(prefix = render_surface, marker = crate::handle::Surface, access = crate::render::surface_children, scope = crate::render::DeviceScope, cs_class)]
 impl SurfaceEntry {
@@ -888,6 +1145,7 @@ impl SurfaceEntry {
                 Backing::Surface(raw) => unsafe { wg::wgpuSurfaceUnconfigure(*raw) },
                 #[cfg(target_os = "emscripten")]
                 Backing::PendingCanvas(_) => {}
+                Backing::Windowless => {}
                 Backing::Offscreen(image) => *image = OffscreenImage::empty(),
             }
             self.config = SurfaceConfig::ZeroSized;
@@ -1105,6 +1363,32 @@ pub(crate) fn render_surface_create_offscreen(
     render_surface_create(demesne, SurfaceSource::offscreen())
 }
 
+/// Creates a surface whose window is gone for the moment (`SurfaceSource::windowless`), for test support; returns the null handle, with the reason logged, when the demesne has no ready render device.
+#[buckminster_export(ret_names(surface))]
+pub(crate) fn render_surface_create_windowless(
+    demesne: Rid<buckminster_core::handle::Demesne>,
+) -> Result<Rid<handle::Surface>, FfiError> {
+    render_surface_create(demesne, SurfaceSource::windowless())
+}
+
+/// Takes an offscreen surface's window away as a phone's system does (`render_surface_window_release`), for test support: false when the game has destroyed the surface.
+#[buckminster_export(ret_names(found))]
+pub(crate) fn render_surface_offscreen_window_release(
+    demesne: Rid<buckminster_core::handle::Demesne>,
+    surface: Rid<handle::Surface>,
+) -> Result<bool, FfiError> {
+    render_surface_window_release(demesne, surface)
+}
+
+/// Gives an offscreen surface a window again (`render_surface_window_return`), for test support: false when the game has destroyed the surface.
+#[buckminster_export(ret_names(found))]
+pub(crate) fn render_surface_offscreen_window_return(
+    demesne: Rid<buckminster_core::handle::Demesne>,
+    surface: Rid<handle::Surface>,
+) -> Result<bool, FfiError> {
+    render_surface_window_return(demesne, surface, SurfaceSource::offscreen())
+}
+
 // The ready-demesne tests need a WebGPU adapter (test, test-all and coverage offer them the software Vulkan driver provisioning resolves, for machines with no GPU, tools/lib/softvulkan.py). Real surfaces need a live window, so this covers only the headless-reachable paths.
 #[cfg(test)]
 #[cfg(not(target_os = "emscripten"))]
@@ -1113,7 +1397,7 @@ mod tests {
     use std::ptr::NonNull;
     use std::sync::mpsc;
 
-    use buckminster_core::demesne::{demesne_create, demesne_destroy, with_demesne};
+    use buckminster_core::demesne::{demesne_create, demesne_destroy};
     use buckminster_core::ffi::{FfiCode, FfiError};
     use buckminster_core::handle as core_handle;
     use raw_window_handle::{
@@ -1473,15 +1757,9 @@ mod tests {
     }
 
     fn bare_entry(frame: Frame) -> SurfaceEntry {
-        SurfaceEntry {
-            backing: Backing::Surface(ptr::null_mut()),
-            config: SurfaceConfig::NeverConfigured,
-            frame,
-            frame_leak_reported: false,
-            lost_streak: 0,
-            first_present_logged: false,
-            _window: None,
-        }
+        let mut entry = SurfaceEntry::new(Backing::Surface(ptr::null_mut()), None);
+        entry.frame = frame;
+        entry
     }
 
     #[buckminster_test_support::test]
@@ -1614,15 +1892,10 @@ mod tests {
             with_demesne(demesne, |d| {
                 let (registry, _ctx) = crate::render::surface_children(demesne, d)
                     .expect("a ready demesne has render state");
-                Ok(registry.insert(SurfaceEntry {
-                    backing: Backing::Surface(ptr::null_mut()),
-                    config: SurfaceConfig::NeverConfigured,
-                    frame: Frame::None,
-                    frame_leak_reported: false,
-                    lost_streak: 0,
-                    first_present_logged: false,
-                    _window: Some(Box::new(window)),
-                }))
+                Ok(registry.insert(SurfaceEntry::new(
+                    Backing::Surface(ptr::null_mut()),
+                    Some(Box::new(window)),
+                )))
             }),
             "dummy entry insert failed",
         )

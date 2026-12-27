@@ -121,6 +121,18 @@ impl<M, T> RootRegistry<M, T> {
         })
     }
 
+    /// The live values the calling thread created, for work that goes over all of them; each is then called as any is.
+    #[track_caller]
+    pub fn owned_here(&self) -> Vec<Rid<M>> {
+        let caller = crate::thread::current_thread_id();
+        let entries = self.entries();
+        entries
+            .live()
+            .into_iter()
+            .filter(|rid| entries.get(*rid).is_some_and(|entry| entry.owner == caller))
+            .collect()
+    }
+
     /// Runs body on the value, which is what makes the kind's thread rule, re-entry refusal and poisoning hold for every export without each remembering them. A shared value's calls from several threads take turns on its lock.
     ///
     /// Locking is two-phase: the registry lock is held only to resolve the RID, check the thread and clone the Arc, and the body runs under the value's own mutex. Invariant: the registry guard is never held while acquiring a value's mutex (here and in remove), which is what makes insert safe to call from a body. A body must never lock a second value of the same registry: two threads doing so crosswise is an ABBA deadlock, which the lock order refuses (crate::lock: a kind's values share one class).

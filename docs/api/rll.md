@@ -76,10 +76,29 @@ impl SurfaceSource {
     /// No window: the surface renders into a texture of its own, made at each Configure, which test support reads back (`render_surface_capture_start`). For a test platform that has no display; a product host presents to a window.
     pub fn offscreen() -> SurfaceSource;
 
+    /// A window whose native window is gone for the moment (`render_surface_window_release`), so a game can make its surface at any time, its app in the background included: it starts out skipping frames, and presents once `render_surface_window_return` hands it a window. Until then it offers what every surface of the platform does.
+    pub fn windowless() -> SurfaceSource;
+
     /// The page canvas a CSS selector names (e.g. "#buckminster-window-1"), for the web host. Not raw-window-handle's WebCanvas, which identifies canvases the wasm-bindgen way and carries no selector, the one thing the web provider takes. A canvas the page hands to a worker reaches it an event-loop turn after the window is made, so the surface may be made before its canvas has arrived, and is then created when it does. Fails on a selector holding a NUL byte, which the provider would cut short.
     #[cfg(target_os = "emscripten")]
     pub fn canvas(selector: &str) -> Result<SurfaceSource, FfiError>;
 }
+
+/// Returns once the GPU has finished everything the calling thread's demesnes submitted, for a host whose platform forbids GPU work from the moment its app is in the background: called after the suspending frame, before the platform's callback returns. A demesne of another thread is that thread's to finish. Gives up on a demesne after two seconds, logged. Called Rust-to-Rust; does nothing on web.
+pub fn render_wait_idle();
+
+/// The surface's native window is about to go while its Window stays, as a phone app's does in the background: the surface waits for the GPU to finish with it, lets go of it and drops the source's window, all before this returns, so a host calls it inside the platform's own callback, which is the last moment the window is valid. Until `render_surface_window_return` gives it another, GetCurrentTexture skips its frames and a Configure is kept for later, so the game keeps its window, surface, device and resources. Returns false when the surface is gone, destroyed by the game, which a host can't have known.
+pub fn render_surface_window_release(
+    demesne: Rid<buckminster_core::handle::Demesne>,
+    surface: Rid<handle::Surface>,
+) -> Result<bool, FfiError>;
+
+/// Gives a surface whose window was released its next one, configured as it was last asked to be; the window may be another size, which the resize the host then reports brings the game to configure for. Returns false when the surface is gone, destroyed by the game meanwhile. Fails, leaving the surface without a window, when nothing can be presented to the new one as configured. Called as `render_surface_window_release` is.
+pub fn render_surface_window_return(
+    demesne: Rid<buckminster_core::handle::Demesne>,
+    surface: Rid<handle::Surface>,
+    source: SurfaceSource,
+) -> Result<bool, FfiError>;
 
 /// A window-backed render target. Created through a per-host seam (RenderContext.CreateSurface); everything after creation is host-agnostic. Configure it, then each frame take GetCurrentTexture, render into it, Present, and Destroy the frame texture (RenderFrame does the frame's part). Configure again on the window's resize events: the RLL owns the surface, the window module just reports. A surface left undestroyed is released at demesne teardown with a leak report, so destroy explicitly.
 #[buckminster_object(
