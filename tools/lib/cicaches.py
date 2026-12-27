@@ -14,7 +14,7 @@ NAMES = ("tools", "cargo", "nuget")
 def sources_of(name: str, repo: str) -> list[str]:
     """The repo-relative files cache `name`'s key hashes."""
     if name == "tools":
-        return ["global.json", "src/rust-toolchain.toml", "src/webgpu-sys/wgpu-native-version", "tools/lib/emdawnwebgpu.py", "tools/lib/poetry.lock", "tools/lib/provision.py", "tools/lib/softvulkan.py", "tools/lib/toolchains.py", *_lock_sources(repo)]
+        return ["global.json", "src/rust-toolchain.toml", "src/webgpu-sys/wgpu-native-version", "tools/lib/dxc.py", "tools/lib/emdawnwebgpu.py", "tools/lib/poetry.lock", "tools/lib/provision.py", "tools/lib/softvulkan.py", "tools/lib/toolchains.py", *_lock_sources(repo)]
     if name == "cargo":
         return ["src/Cargo.lock", "src/rust-toolchain.toml"]
     if name == "nuget":
