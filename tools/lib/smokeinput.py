@@ -86,6 +86,8 @@ class Driver(enum.Enum):
     """How a smoke puts input into a browser's page, which decides what it can drive: xdotool's real X input reaches the window and the screen (zoom, a mouse leaving the window, the window's size); WebDriver Actions reach only the viewport."""
     XDOTOOL = "xdotool"
     WEBDRIVER = "webdriver"
+    # Nothing: the page is only watched (websmoke._run_android).
+    NONE = "none"
 
 
 @dataclass(frozen=True)

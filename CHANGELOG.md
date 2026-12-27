@@ -3,6 +3,10 @@ All notable changes to this project will be documented in this file.
 
 ## [unreleased]
 
+### Added
+
+- Tooling: the web build tested on a virtual Android device (`-android` rows, `./tool.bat provision --android-sdk`).
+
 ## [0.0.2-dev] - 2026-12-29
 
 ### Added

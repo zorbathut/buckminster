@@ -161,6 +161,20 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** the Safari page smoke (`cs-web-page-logs-safari`) logs `key KeyK up char=k modifiers=Meta` for its Command step instead of the cancelled release (`windowsmoke.Step.expect_losing`), and the same holds in Chrome and Firefox on a Mac.
 - **Then:** with the owner, since the rule is in the public key contract (`EventKey`, `KeyEventData`): drop it from `KeyTracker::key` and the contract docs, and `expect_losing` and `Browser.loses_releases_under_command` with it.
 
+## Android: WebGPU only in Chromium's desktop build
+
+- **Since:** 2026-12-27 (Android in test-all).
+- **Waiting on:** Chromium building Dawn, its WebGPU, for x86 phones, or releasing its desktop build for Android. Its phone browser for x86 leaves Dawn out (`use_dawn` in `ui/gl/features.gni`, on main and in Chrome 133), and its ARM build crashes in the emulator's ARM translation. So the Android row runs a continuous, unreleased build of the desktop one (`toolchains.CHROMIUM_ANDROID`), with WebGPU and Vulkan forced on and the GPU watchdog off (`wasmbrowserandroid._FLAGS`): with the watchdog on, the GPU process was killed as hung in 3 of 64 loads on GitHub's runner, taking the page's graphics device with it; off, in none of 40.
+- **Check:** `use_dawn` in Chromium's `ui/gl/features.gni` no longer leaves out x86 Android, or a phone Chrome on the emulator returns an adapter from `navigator.gpu.requestAdapter()`.
+- **Then:** move the row to the phone browser, from a released build if there is one, and drop each of those flags that 20 loads in a row do without.
+
+## Android emulator: Vulkan from two threads
+
+- **Since:** 2026-12-28 (Android in test-all).
+- **Waiting on:** Google fixing a deadlock in the emulator's Vulkan driver (`vulkan.ranchu.so`, in the system image) when two threads of a process use it: one, in `vkQueueSubmit`, waits for the emulator to answer its `vkQueueWaitIdle`, while the other, destroying a framebuffer, buffer or image view, waits for a lock in the driver, and neither ever goes on. Chromium draws from two threads (DrDc), so `wasmbrowserandroid._FLAGS` turns the second off (`--disable-features=EnableDrDc`): with it on, the page stopped drawing for good in 7 of 180 loads on GitHub's runner, each stuck in just that way; off, in none of 180.
+- **Check:** when `androidsdk.SYSTEM_IMAGE` or the emulator is updated, 180 loads on GitHub's runner without the flag, each watched for 12 seconds, all go on drawing. 20 loads would miss it about half the time.
+- **Then:** drop the flag.
+
 ## safaridriver: Actions quirks
 
 - **Since:** 2026-12-13 (the Safari page smoke).

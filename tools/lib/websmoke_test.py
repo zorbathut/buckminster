@@ -1,10 +1,11 @@
-"""Unit tests for the web page smoke's verdict pieces: the screenshot decoder, the console check, and the window-geometry checks."""
+"""Unit tests for the web page smoke's verdict pieces: the screenshot decoder, the console check, the window-geometry checks, and the canvas cut out of an Android screen."""
 
 import struct
 import unittest
 import zlib
 
 from lib import websmoke
+from lib import windowsmoke
 
 
 def _png(width: int, height: int, channels: int, rows: list[tuple[int, bytes]]) -> bytes:
@@ -149,6 +150,32 @@ class Geometry(unittest.TestCase):
             self.assertTrue(websmoke.viewport_contains(window, 157.0, 2.0, point), point)
         for point in ((560, 305), (560, 620), (9, 500), (1110, 500)):
             self.assertFalse(websmoke.viewport_contains(window, 157.0, 2.0, point), point)
+
+
+class AndroidCanvas(unittest.TestCase):
+    _SIZE = (4, 20)
+
+    def _screen(self, canvas: tuple[int, int, int], rows: int) -> windowsmoke.Image:
+        """A 4 wide screen: 5 rows of toolbar, 3 of its hairline, `rows` rows of `canvas` with a black one last but one right of the edge, and 6 rows of the bar below."""
+        body = [bytes(canvas) * 4 for _ in range(rows)]
+        if rows > 1:
+            body[-2] = bytes(canvas) + bytes(9)
+        return windowsmoke.Image(4, 5 + 3 + rows + 6, bytes((250, 250, 250)) * 20 + bytes((227, 226, 233)) * 12 + b"".join(body) + bytes((232, 231, 239)) * 24)
+
+    def test_it_is_cut_out_by_its_bottom_edge_with_the_hairline_over_it_cleared(self) -> None:
+        clear = windowsmoke.clear_color_srgb()
+        canvas, reasons = websmoke.android_canvas(self._screen(clear, 17), self._SIZE)
+        assert canvas is not None, reasons
+        self.assertEqual((canvas.width, canvas.height, len(canvas.rgb)), (4, 20, 4 * 20 * 3))
+        self.assertEqual([canvas.pixel(0, y) for y in range(20)], [clear] * 20)
+        self.assertEqual(canvas.pixel(3, 18), (0, 0, 0))
+
+    def test_a_canvas_that_never_drew_or_another_width_is_not_there(self) -> None:
+        clear = windowsmoke.clear_color_srgb()
+        for screen, size in ((self._screen((0, 0, 0), 17), self._SIZE), (self._screen(clear, 2), self._SIZE), (self._screen(clear, 17), (5, 20))):
+            canvas, reasons = websmoke.android_canvas(screen, size)
+            self.assertIsNone(canvas)
+            self.assertTrue(reasons)
 
 
 if __name__ == "__main__":

@@ -6,10 +6,12 @@ from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from types import MappingProxyType
 
+from lib import androidsdk
 from lib import matrix
 from lib import smokeinput
 from lib import toolchains
 from lib import wasmbrowser
+from lib import wasmbrowserandroid
 from lib import wasmbrowserfirefox
 from lib import wasmbrowsersafari
 
@@ -31,7 +33,7 @@ class Browser:
     trace_opener: wasmbrowser.PageOpener | None
     # Whether it can run with no window: a row that would run it headless shows its window instead where it can't (Row.desktop).
     headless: bool
-    # How the page smoke puts input into its page: xdotool's, judged by screenshots too, or WebDriver's, judged by log lines alone (websmoke).
+    # How the page smoke puts input into its page: xdotool's, judged by screenshots too, WebDriver's, judged by log lines alone, or none, judged by its first frames (websmoke).
     page_input: smokeinput.Driver
     # Whether it loses the release of a key let go while Command is down (macOS browsers), which the page smoke's Command step expects (windowsmoke.Step.expect_losing).
     loses_releases_under_command: bool
@@ -52,6 +54,10 @@ def _firefox(tc: toolchains.Toolchains) -> str:
 
 def _safaridriver(tc: toolchains.Toolchains) -> str:
     return tc.safaridriver
+
+
+def _chromium_android(tc: toolchains.Toolchains) -> str:
+    return tc.chromium_android
 
 
 CHROME = Browser(
@@ -104,4 +110,22 @@ SAFARI = Browser(
     shared_opener=wasmbrowsersafari.shared_pages,
 )
 
+# Every browser each browser row is multiplied by.
 ALL = (CHROME, FIREFOX, SAFARI)
+
+# Chromium on the run's virtual Android device. Kept out of ALL on purpose: a row there runs in every browser of it, and the device is slow and one at a time, so a row that wants this browser names it.
+CHROMIUM_ANDROID = Browser(
+    name="chromium-android",
+    suffix="-android",
+    needs=toolchains.ANDROID_NEEDS,
+    executable=_chromium_android,
+    open_page=wasmbrowserandroid.open_page,
+    unsupported=MappingProxyType({matrix.Platform.WINDOWS: androidsdk.LINUX_ONLY, matrix.Platform.MACOS: androidsdk.LINUX_ONLY}),
+    ime=False,
+    trace_opener=None,
+    # It shows on the device's own screen, which is neither the desktop's nor a window.
+    headless=True,
+    page_input=smokeinput.Driver.NONE,
+    loses_releases_under_command=False,
+    shared_opener=None,
+)

@@ -13,6 +13,7 @@ from lib import androidsdk
 from lib import cicaches
 from lib import provision
 from lib import rustc
+from lib import toolchains
 from lib import util
 
 
@@ -92,7 +93,7 @@ class CacheKeys(unittest.TestCase):
 
     def test_the_tools_cache_leaves_out_every_android_download(self) -> None:
         self.assertIn(f"!{provision.LOCAL_DIRNAME}/{androidsdk.INSTALL_PREFIX}*", cicaches.paths_of("tools", util.repo_root()))
-        for artifact in (package.artifact for package in androidsdk.DEVICE_PACKAGES):
+        for artifact in (*(package.artifact for package in androidsdk.DEVICE_PACKAGES), toolchains.CHROMIUM_ANDROID):
             self.assertTrue(artifact.name.startswith(androidsdk.INSTALL_PREFIX), artifact.name)
 
     def test_the_tools_cache_holds_the_pinned_rust_toolchain_only(self) -> None:

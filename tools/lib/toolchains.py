@@ -37,6 +37,7 @@ class Need(enum.Enum):
     SAFARI = "safari"
     # The Android emulator and what a virtual device runs on (lib/androidsdk.py DEVICE_PACKAGES), under Google's license, which the user accepts first.
     ANDROID_DEVICE = "android-device"
+    CHROMIUM_ANDROID = "chromium-android"
     WINDOWED_SMOKE = "windowed-smoke"
     # A software Vulkan driver, for native rendering on machines with no GPU: lavapipe on Linux.
     SOFTWARE_VULKAN = "software-vulkan"
@@ -79,7 +80,7 @@ def command_needs(command: str) -> frozenset[Need] | None:
 
 
 # What every Android need waits on (androidsdk.unusable).
-ANDROID_NEEDS = frozenset({Need.ANDROID_DEVICE})
+ANDROID_NEEDS = frozenset({Need.ANDROID_DEVICE, Need.CHROMIUM_ANDROID})
 
 
 def without_unusable_android(needs: frozenset[Need]) -> frozenset[Need]:
@@ -150,6 +151,11 @@ class Toolchains:
         return self._get(Need.ANDROID_DEVICE)
 
     @property
+    def chromium_android(self) -> str:
+        """Chromium's .apk."""
+        return self._get(Need.CHROMIUM_ANDROID)
+
+    @property
     def vulkan_layer_dir(self) -> str | None:
         """The dir holding a Vulkan validation layer the loader wouldn't find by itself, for VK_ADD_LAYER_PATH; None where the system's is found without it."""
         return self._get(Need.GPU_VALIDATION) or None
@@ -218,6 +224,8 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
         if Need.ANDROID_DEVICE in needs:
             prerequisites.append(_KVM)
             resolved[Need.ANDROID_DEVICE] = androidsdk.ensure(session, androidsdk.DEVICE_PACKAGES)
+        if Need.CHROMIUM_ANDROID in needs:
+            resolved[Need.CHROMIUM_ANDROID] = os.path.join(provision.resolve_artifact(session, CHROMIUM_ANDROID), provision.artifact_asset(CHROMIUM_ANDROID).probe)
         # The browsers' no-sync shim is built from source (lib/nosync.py), with the compiler Rust's linker needs.
         browsers_here = (Need.CHROME in needs or Need.FIREFOX in needs) and sys.platform.startswith("linux")
         if browsers_here and _COMPILER not in prerequisites and _CXX_COMPILER not in prerequisites:
@@ -1329,7 +1337,7 @@ def _firefox_libraries(firefox: str) -> provision.Prerequisite:
     )
 
 
-# --- Android: the virtual device's prerequisite ---
+# --- Android: the virtual device's prerequisite, and its Chromium ---
 
 
 # No command: whether this account may use KVM is the machine's owner's to say, and nothing to install.
@@ -1338,4 +1346,17 @@ _KVM = provision.Prerequisite(
     purpose="the Android emulator, which is unusably slow without the processor's virtualization",
     present=androidsdk.kvm_usable,
     manual="turn on virtualization in the machine's firmware settings if /dev/kvm doesn't exist; otherwise add your account to the group that owns it (`sudo usermod -aG kvm $USER`, then log in again)",
+)
+
+
+# Chromium's own build for Android with a desktop's interface, from its continuous builds: the one x86-64 build with WebGPU, since phones' builds leave Dawn out on x86 (ui/gl/features.gni use_dawn), and pinned because those builds are neither tested nor kept in order. See WAITING.md "Android: WebGPU only in Chromium's desktop build". Bumping: take a revision from https://commondatastorage.googleapis.com/chromium-browser-snapshots/index.html?prefix=AndroidDesktop_x64/, update both constants, and rerun the Android rows 20 times.
+_CHROMIUM_ANDROID_REVISION = "1782673"
+_CHROMIUM_ANDROID_SHA256 = "a78ea9209688fd6931c90a4278fa616739ca199ce5832fa09707a89bd69a95b4"
+_CHROMIUM_ANDROID_APK = "chrome-android-desktop/apks/ChromePublic.apk"
+CHROMIUM_ANDROID = provision.Artifact(
+    name=androidsdk.INSTALL_PREFIX + "chromium",
+    version=_CHROMIUM_ANDROID_REVISION,
+    assets={("linux", Arch.X64): provision.Asset(url=f"https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/{_CHROMIUM_ANDROID_REVISION}/chrome-android-desktop.zip", probe=os.path.join(*_CHROMIUM_ANDROID_APK.split("/")), keep=(_CHROMIUM_ANDROID_APK,))},
+    unsupported=androidsdk.LINUX_ONLY,
+    sha256=lambda url: _CHROMIUM_ANDROID_SHA256,
 )

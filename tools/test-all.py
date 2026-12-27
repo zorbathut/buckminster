@@ -21,6 +21,8 @@ from collections.abc import Callable, Generator, Mapping
 from types import MappingProxyType
 from typing import Any, cast
 
+from lib import androidemulator
+from lib import androidsdk
 from lib import binaryid
 from lib import browsers
 from lib import buildguard
@@ -594,7 +596,7 @@ _IOS_SIMULATOR_ONLY_MACOS = MappingProxyType({matrix.Platform.LINUX: _ONLY_ON_A_
 
 def _page_smoke_name(browser: browsers.Browser, base: str) -> str:
     """A page smoke row's name in `browser`: under WebDriver input, whose smoke is judged by log lines alone (websmoke), "-logs" says it checks no pixels."""
-    return browser.row_name(base if browser.page_input is smokeinput.Driver.XDOTOOL else f"{base}-logs")
+    return browser.row_name(f"{base}-logs" if browser.page_input is smokeinput.Driver.WEBDRIVER else base)
 
 
 def _page_smoke_needs(browser: browsers.Browser) -> frozenset[toolchains.Need]:
@@ -607,7 +609,7 @@ def _page_smoke_blockers(browser: browsers.Browser) -> Mapping[matrix.Platform, 
 
 
 def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
-    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page, published once in a row of its own, smoked in each browser and loaded in Firefox for its notices, without WebGPU and broken so it can't start. The AOT publishes hold the "aot" budget."""
+    """The wasm C# cells for one web build variant: its publish of the test host, which is a row of its own so a variant that stops building fails whatever its cells are expected to do, the test host on Node (where the variant can run there) and in each browser, and the demo project's page, published once in a row of its own, smoked in each browser and loaded in Firefox for its notices, without WebGPU and broken so it can't start, and for the threaded variant smoked on Android too. The AOT publishes hold the "aot" budget."""
     publish_holds = ("aot",) if variant.aot else ()
     publish_name = _cell_name("cs-wasm-publish", variant)
     page_publish_name = _cell_name("cs-web-page-publish", variant)
@@ -647,6 +649,10 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
         rows.append(matrix.Row(_cell_name(browser.row_name("cs-wasm-browser"), variant), web, browser_cell(browser), needs=(publish_name,), toolchains=browser.needs | {toolchains.Need.WINDOWED_SMOKE}, unsupported=browser.unsupported, desktop=True))
     for browser in browsers.ALL:
         rows.append(matrix.Row(_cell_name(_page_smoke_name(browser, "cs-web-page"), variant), web, page_cell(browser), needs=(page_publish_name,), toolchains=_page_smoke_needs(browser), unsupported=_page_smoke_blockers(browser), desktop=not browser.headless))
+    if variant == _WEB_THREADS:
+        # One variant, on one device: the one that asks the most of a browser, isolation and workers with it.
+        android = browsers.CHROMIUM_ANDROID
+        rows.append(matrix.Row(_cell_name(_page_smoke_name(android, "cs-web-page"), variant), web, page_cell(android), needs=(page_publish_name,), toolchains=_page_smoke_needs(android), unsupported=_page_smoke_blockers(android)))
     firefox = browsers.FIREFOX
     rows.append(matrix.Row(_cell_name(firefox.row_name("cs-web-notice"), variant), web, lambda context: _run_web_page_notice(firefox.executable(context.tc), variant), needs=(page_publish_name,), toolchains=firefox.needs, unsupported=firefox.unsupported))
     rows.append(matrix.Row(_cell_name(firefox.row_name("cs-web-start-notice"), variant), web, lambda context: _run_web_page_start_notice(firefox.executable(context.tc), variant), needs=(page_publish_name,), toolchains=firefox.needs, unsupported=firefox.unsupported))
@@ -1074,6 +1080,16 @@ def _without_absent_simulator(rows: list[matrix.Row[Context]], platform: matrix.
     return [dataclasses.replace(row, unsupported=_blockers(row.unsupported, absent)) if toolchains.Need.SIMULATOR in matrix.toolchain_needs([row]) else row for row in rows]
 
 
+def _without_unusable_android(rows: list[matrix.Row[Context]]) -> list[matrix.Row[Context]]:
+    """`rows`, the Android ones NOT RUN where this machine can't use Google's SDK, as before its license is accepted. Judged once per run rather than declared in ROWS, which every command that lists rows loads. Raises provision.Abort when a build server's acceptance is stale (androidsdk.not_accepted): it must fail there, not fall silent."""
+    if not matrix.toolchain_needs(rows) & toolchains.ANDROID_NEEDS or matrix.Platform.current() is not matrix.Platform.LINUX:
+        return rows
+    reason = androidsdk.unusable()
+    if reason is None:
+        return rows
+    return [dataclasses.replace(row, unsupported=_blockers(row.unsupported, {matrix.Platform.LINUX: reason})) if row.toolchains & toolchains.ANDROID_NEEDS else row for row in rows]
+
+
 def _run_child(name: str) -> None:
     """One row, in the process the scheduler started for it: the parent has provisioned and built, and set the GPU validation level in the environment the child inherits, so resolving the row's toolchains only finds them. The exit code is the verdict."""
     row = next((row for row in ROWS if row.name == name), None)
@@ -1092,8 +1108,9 @@ def run(arguments: cli.Arguments) -> None:
     if not arguments[TARGET] and not arguments[ROW]:
         selected = _without_absent_simulator(selected, platform)
     try:
+        selected = _without_unusable_android(selected)
         runnable, not_run = matrix.partition(selected, platform)
-    except matrix.SelectionError as error:
+    except (matrix.SelectionError, provision.Abort) as error:
         print(f"Error: {error}")
         sys.exit(1)
     # Up front as well as in the summary, which a failed build or an interrupt never reaches.
@@ -1190,7 +1207,7 @@ def _run_recorded(args: list[str], selected: list[matrix.Row[Context]], runnable
                 log_dir = tempfile.mkdtemp(prefix="test-all-logs-", dir=os.path.join(root, "src", "target"))
                 this = os.path.abspath(__file__)
                 schedule = [sections.Section(row.name, (sys.executable, "-u", this, "--child", row.name), needs=row.needs, holds=matrix.holds_on(row, platform), env={timing.SINK_ENV: os.path.join(log_dir, f"{row.name}.spans")}) for row in runnable]
-                sections.run(schedule, log_dir, _banner, report)
+                sections.run(schedule, log_dir, _banner, report, {matrix.ANDROID_HOLD: lambda: androidemulator.for_run(tc.android_sdk)})
             # After every section, so it sees everything they wrote.
             _banner(timingrecord.COVERED_SPAN)
             with timing.span(timingrecord.COVERED_SPAN) as checked:

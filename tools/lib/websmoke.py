@@ -2,7 +2,9 @@
 
 Headed because headless Chrome both loses the WebGPU device when a canvas frame is acquired and leaves canvases blank in screenshots (wasmbrowser._ChromePipe), and headless Firefox's WebGPU canvases screenshot blank too (wasmbrowserfirefox).
 
-Under a browser whose protocol can't drive an IME (browsers.Browser.ime: Firefox), the text steps skip the composition and check the rest; see WAITING.md "WebDriver BiDi: no IME composition"."""
+Under a browser whose protocol can't drive an IME (browsers.Browser.ime: Firefox), the text steps skip the composition and check the rest; see WAITING.md "WebDriver BiDi: no IME composition".
+
+On Android the page fills a browser on the virtual device's own screen, nothing drives its input, and the frame is judged from that screen (_run_android)."""
 
 import dataclasses
 import json
@@ -20,6 +22,7 @@ from lib import browsers
 from lib import smokeinput
 from lib import timing
 from lib import wasmbrowser
+from lib import wasmbrowserandroid
 from lib import wasmbrowserfirefox
 from lib import wasmbrowsersafari
 from lib import wasmnative
@@ -171,9 +174,11 @@ class Outcome:
 
 @timing.timed_judged("page")
 def run(browser: browsers.Browser, executable: str, page_dir: str, dump_dir: str, isolated: bool) -> Outcome:
-    """Loads the page and drives it through the browser's input driver (browsers.Browser.page_input): the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir). isolated as wasmbrowser.open_page: a threaded web variant's page needs it."""
+    """Loads the page and drives it through the browser's input driver (browsers.Browser.page_input), or only watches it where that is none: the first passing frame, the key steps, a resize and its passing frame. A step that never completes ends the drive with its reason (the last frame checked is dumped into dump_dir). isolated as wasmbrowser.open_page: a threaded web variant's page needs it."""
     if browser.page_input is smokeinput.Driver.WEBDRIVER:
         return _run_webdriver(browser, executable, page_dir, isolated)
+    if browser.page_input is smokeinput.Driver.NONE:
+        return _run_android(browser, executable, page_dir, dump_dir, isolated)
     missing = xsession.missing([xsession.XVFB, xsession.XDOTOOL])
     if missing:
         return Outcome(console=[], reasons=missing)
@@ -299,6 +304,92 @@ def _resized_and_presented(page: wasmbrowsersafari.SafariPage, expected: list[st
     size = _device_size(rect, scale)
     assert size is not None
     expected.append(f"resized to {size[0]}x{size[1]}")
+
+
+# How long a frame that passed is watched for: the page must still be drawing after it, since a graphics device can be lost once the first frames are out.
+_ANDROID_DWELL = 3.0
+# The rows of the viewport's top that the hairline under Android Chromium's toolbar covers, at the device's scale (162).
+_ANDROID_HAIRLINE = 3
+
+
+def _run_android(browser: browsers.Browser, executable: str, page_dir: str, dump_dir: str, isolated: bool) -> Outcome:
+    """run() on the Android device, whose input nothing drives yet: the page draws its frame, filling the viewport at the device's scale, and goes on drawing. Judged by the desktop smoke's verdict (windowsmoke.shot_reasons) on the pixels the device's screen shows."""
+    with browser.open_page(executable, page_dir, "index.html", wasmbrowser.DESKTOP, None, isolated) as page:
+        if not isinstance(page, wasmbrowserandroid.AndroidPage):
+            raise RuntimeError(f"{browser.name}'s page isn't on the Android device, where its smoke runs")
+        drive_reasons: list[str] = []
+        try:
+            _drive_android(page, dump_dir)
+        except (windowsmoke.StepFailed, RuntimeError, OSError) as error:
+            drive_reasons.append(str(error))
+            page.diagnose("the page smoke failed")
+        console = list(page.console)
+    return Outcome(console=console, reasons=console_reasons(console) + drive_reasons)
+
+
+def _drive_android(page: wasmbrowserandroid.AndroidPage, dump_dir: str) -> None:
+    if not _await(page, lambda: presented(page.console)):
+        raise windowsmoke.StepFailed("the page never presented a frame")
+    ratio = page.evaluate("devicePixelRatio")
+    if not isinstance(ratio, (int, float)):
+        raise windowsmoke.StepFailed(f"the page's devicePixelRatio isn't a number: {ratio!r}")
+    scale = float(ratio)
+    rect: list[float] = []
+
+    def settled() -> bool:
+        nonlocal rect
+        rect = _canvas_rect(page)
+        size = _device_size(rect, scale)
+        return size is not None and _fills_viewport(rect, _viewport(page)) and f"resized to {size[0]}x{size[1]}" in windowsmoke.demo_events(_console_text(page.console))
+
+    if not _await(page, settled):
+        raise windowsmoke.StepFailed(f"the canvas never settled filling the viewport with its size logged as a resize (canvas {rect}, viewport {_viewport(page)}, scale {scale})")
+    size = _device_size(rect, scale)
+    assert size is not None
+    first = _await_android_frame(page, size, dump_dir, "first-frame")
+    # Polled, so the console keeps arriving.
+    _await_seconds(page, _ANDROID_DWELL)
+    if _await_android_frame(page, size, dump_dir, "later-frame").rgb == first.rgb:
+        raise windowsmoke.StepFailed(f"the screen shows the same frame {_ANDROID_DWELL:.0f}s on, though the demo's cube spins: the page stopped drawing")
+
+
+def _await_seconds(page: wasmbrowser.LoadedPage, seconds: float) -> None:
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        page.evaluate("0")
+        time.sleep(0.1)
+
+
+def _await_android_frame(page: wasmbrowserandroid.AndroidPage, size: tuple[int, int], dump_dir: str, name: str) -> windowsmoke.Image:
+    """Polls the device's screen until the canvas there passes at `size`, and returns it; raises StepFailed with the last screen's reasons, dumping it, when none does."""
+    deadline = time.monotonic() + _TIMEOUT
+    while True:
+        screen = page.screen_png()
+        canvas, reasons = android_canvas(decode_png(screen), size)
+        if canvas is not None:
+            reasons = windowsmoke.shot_reasons(canvas, size)
+            if not reasons:
+                return canvas
+        if time.monotonic() > deadline:
+            os.makedirs(dump_dir, exist_ok=True)
+            path = os.path.join(dump_dir, f"web-page-smoke-android-{name}.png")
+            with open(path, "wb") as handle:
+                handle.write(screen)
+            raise windowsmoke.StepFailed(f"{name}: after {_TIMEOUT}s of screenshots: {'; '.join(reasons)}; last screen dumped to {path}")
+        page.evaluate("0")
+
+
+def android_canvas(screen: windowsmoke.Image, size: tuple[int, int]) -> tuple[windowsmoke.Image | None, list[str]]:
+    """The demo's canvas, `size` pixels, cut out of the device's `screen`; None with the reason when it isn't there. The page can't say where on the screen it is, so it is found by its bottom edge: the last row that starts in the demo's clear color, the browser's bar being below. The rows the toolbar's hairline covers at the top are taken as clear."""
+    clear = windowsmoke.clear_color_srgb()
+    if screen.width != size[0]:
+        return None, [f"the screen is {screen.width} pixels wide, not the {size[0]} of a canvas filling its width"]
+    bottom = next((y + 1 for y in reversed(range(screen.height)) if windowsmoke.color_matches(screen.pixel(0, y), clear)), 0)
+    if bottom < size[1]:
+        return None, [f"the screen shows no {size[0]}x{size[1]} canvas: the demo's clear color ends at row {bottom} of {screen.height} (0: it is nowhere on the left edge)"]
+    stride = screen.width * 3
+    covered = bytes(clear) * (screen.width * _ANDROID_HAIRLINE)
+    return windowsmoke.Image(size[0], size[1], covered + screen.rgb[(bottom - size[1] + _ANDROID_HAIRLINE) * stride:bottom * stride]), []
 
 
 # The notice row: the page in a desktop Firefox with WebGPU turned off, which must show the player the notice for it (src/host-web/cs/host.js) rather than a blank canvas. The one diagnosis a browser can be configured into; the others need hardware or hosting the matrix doesn't have.

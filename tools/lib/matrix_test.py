@@ -13,6 +13,7 @@ import unittest.mock
 from collections.abc import Callable, Sequence
 from types import MappingProxyType
 
+from lib import androidsdk
 from lib import browsers
 from lib import matrix
 from lib import sections
@@ -314,6 +315,24 @@ class ProjectRows(unittest.TestCase):
 
 
 class AndroidRows(unittest.TestCase):
+    """What a run makes of the Android rows, on a machine that has the emulator's platform."""
+
+    def _selected(self, unusable: str | None) -> dict[str, str]:
+        module = _test_all()
+        without: Callable[[Sequence[matrix.Row[object]]], Sequence[matrix.Row[object]]] = getattr(module, "_without_unusable_android")
+        with unittest.mock.patch.object(androidsdk, "unusable", return_value=unusable), unittest.mock.patch.object(matrix.Platform, "current", return_value=matrix.Platform.LINUX):
+            return matrix.unrunnable(without(_real_rows()), matrix.Platform.LINUX)
+
+    def test_only_they_wait_for_the_license_and_say_so(self) -> None:
+        android = {row.name for row in _real_rows() if row.toolchains & toolchains.ANDROID_NEEDS}
+        self.assertTrue(android)
+        accepted = self._selected(None)
+        self.assertFalse(android & set(accepted))
+        refused = self._selected("not accepted yet")
+        self.assertEqual(set(refused) - set(accepted), android)
+        for name in android:
+            self.assertIn("not accepted yet", refused[name])
+
     def test_a_row_on_the_device_holds_it(self) -> None:
         row = _row("on-device", WEB_A, extra=frozenset({toolchains.Need.ANDROID_DEVICE}))
         self.assertEqual(matrix.holds_on(row, matrix.Platform.LINUX), ("android",))
