@@ -60,6 +60,14 @@ class CacheKeys(unittest.TestCase):
             block = text.split(f"{name}_paths<<BUCKMINSTER_CACHE_PATHS\n", 1)[1].split("\nBUCKMINSTER_CACHE_PATHS\n", 1)[0]
             self.assertEqual(block.split("\n"), cicaches.paths_of(name, util.repo_root()))
 
+    def test_no_cache_holds_a_directory_it_excludes_part_of(self) -> None:
+        # The exclusion would do nothing: the directory goes into the archive whole.
+        for name in cicaches.NAMES:
+            paths = cicaches.paths_of(name, util.repo_root())
+            for excluded in [path[1:] for path in paths if path.startswith("!")]:
+                self.assertIn(f"{os.path.dirname(excluded)}/*", paths)
+                self.assertFalse([path for path in paths if excluded.startswith(path + "/")], f"{name}: !{excluded} is inside a path the cache holds")
+
     def test_the_tools_cache_holds_the_pinned_rust_toolchain_only(self) -> None:
         paths = cicaches.paths_of("tools", util.repo_root())
         self.assertIn(f"~/.rustup/toolchains/{rustc.pinned_channel(util.repo_root())}-*", paths)
