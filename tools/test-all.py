@@ -538,15 +538,21 @@ def _test_host_out(variant: webvariant.WebVariant) -> str:
 
 
 class Context:
-    """What a row runs against, built in the row's own process: the resolved toolchains, and what derives from them once the build is done. The demo executable is looked up only by the rows that run it."""
+    """What a row runs against, built in the row's own process: the resolved toolchains, and what derives from them once the build is done. Each is derived only for the rows that read it, whose toolchains the rest may not have."""
 
     def __init__(self, tc: toolchains.Toolchains) -> None:
         self.tc = tc
         self.src = os.path.join(util.repo_root(), "src")
         self.tools = os.path.join(util.repo_root(), "tools")
-        self.emsdk = toolchains.emsdk_env(tc.dotnet)
+
+    @functools.cached_property
+    def emsdk(self) -> dict[str, str]:
+        return toolchains.emsdk_env(self.tc.dotnet)
+
+    @functools.cached_property
+    def threads_cargo(self) -> tuple[dict[str, str], list[str]]:
         # Rust's suite on the threaded web variants' std, so the thread tests single-threaded wasm leaves out run on wasm too. Node rather than the browser because only .NET refuses Node with threads; emscripten doesn't. Node can't load a Worker while the test thread blocks on a join, so every thread a test holds at once must find one already loaded: the pool covers the most any test starts together (rid's concurrent claims, 8) with room to spare, and a strict pool makes a test that outgrows it fail at once rather than deadlock. libtest itself runs tests on the main thread under emscripten. The heap grows because each Rust thread takes a 2 MiB stack from it, and emscripten's default 16 MiB runs out at rid's 8 (pthread_create then fails as heap corruption).
-        self.threads_env, self.threads_args = buildtargets.threads_cargo(self.emsdk, tc.cargo, "threads-tests", ["-pthread", "-sPTHREAD_POOL_SIZE=12", "-sPTHREAD_POOL_SIZE_STRICT=2", "-sALLOW_MEMORY_GROWTH=1"])
+        return buildtargets.threads_cargo(self.emsdk, self.tc.cargo, "threads-tests", ["-pthread", "-sPTHREAD_POOL_SIZE=12", "-sPTHREAD_POOL_SIZE_STRICT=2", "-sALLOW_MEMORY_GROWTH=1"])
 
     @functools.cached_property
     def demo_dll(self) -> str | None:
@@ -867,7 +873,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         # Node cells get timeouts because a hung wasm runtime would stall the matrix (and CI) forever; the browser cells are bounded by their drivers' own timeouts. Default-members only: the dump bin never builds for wasm.
         matrix.Row("rust-wasm-node", _WEB_RUST, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten"], cwd=context.src, env=context.emsdk, timeout=600), holds=("cargo",), toolchains=frozenset({toolchains.Need.NODE})),
         # Its own target and build dirs (buildtargets.threads_cargo), so no cargo hold.
-        matrix.Row("rust-wasm-node-threads", _WEB_RUST_THREADS, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_args], cwd=context.src, env=context.threads_env, timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
+        matrix.Row("rust-wasm-node-threads", _WEB_RUST_THREADS, lambda context: _run_section([context.tc.cargo, "test", "--target", "wasm32-unknown-emscripten", *context.threads_cargo[1]], cwd=context.src, env=context.threads_cargo[0], timeout=900), toolchains=frozenset({toolchains.Need.NODE})),
         # Staged once for every browser's row, which then holds nothing while its browser runs.
         matrix.Row("rust-wasm-browser-stage", _WEB_RUST, _rust_wasm_browser_stage, holds=("cargo",)),
         *[matrix.Row(browser.row_name("rust-wasm-browser"), _WEB_RUST, _rust_wasm_browser(browser), needs=("rust-wasm-browser-stage",), toolchains=browser.needs, unsupported=browser.unsupported, desktop=not browser.headless) for browser in browsers.ALL],

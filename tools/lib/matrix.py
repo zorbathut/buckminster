@@ -76,9 +76,20 @@ class Host:
 HOSTS = tuple(Host(platform, arch) for platform, arch in itertools.product(Platform, Arch))
 
 
-# What every row's build includes: the default scons build (which links the wasm test host too, so even a desktop row builds wasm), and so the toolchains it needs.
-BASE_SCONS_TARGETS: tuple[str, ...] = ("build",)
-BASE_TOOLCHAINS: frozenset[Need] = BUILD
+@dataclasses.dataclass(frozen=True)
+class Base:
+    """What every row of a family builds and needs, before what it declares itself."""
+    scons_targets: tuple[str, ...]
+    toolchains: frozenset[Need]
+
+
+# The default scons build, which links the wasm test host too, so even a desktop row builds wasm.
+_BASE_DEFAULT = Base(("build",), BUILD)
+BASES: Mapping[TargetFamily, Base] = MappingProxyType({
+    TargetFamily.DESKTOP: _BASE_DEFAULT,
+    TargetFamily.WEB: _BASE_DEFAULT,
+    TargetFamily.GATE: _BASE_DEFAULT,
+})
 
 # Turns on a run's desktop rows (Row.desktop) on a shared desktop (Platform.shared_desktop), which otherwise don't run there: they put windows over the user's own and take input focus. A CI job that runs them must set it to 1.
 DESKTOP_OPT_IN = "BUCKMINSTER_ALLOW_DESKTOP_INPUT"
@@ -99,7 +110,7 @@ class Row(Generic[ContextT]):
     # As sections.Section's: the rows whose output this one consumes, and the shared trees or budgets it holds (sections.HOLDS).
     needs: tuple[str, ...] = ()
     holds: tuple[str, ...] = ()
-    # Beyond BASE_TOOLCHAINS and BASE_SCONS_TARGETS.
+    # Beyond its family's (BASES).
     toolchains: frozenset[Need] = frozenset()
     scons_targets: tuple[str, ...] = ()
     # Platforms the row can't run on yet, each with the reason the summary prints: every blocker, so lifting one doesn't leave the row to crash on the next.
@@ -182,8 +193,8 @@ def partition(rows: Sequence[Row[ContextT]], platform: Platform) -> tuple[list[R
 
 
 def toolchain_needs(rows: Sequence[Row[ContextT]]) -> frozenset[Need]:
-    return BASE_TOOLCHAINS.union(*(row.toolchains for row in rows))
+    return frozenset(need for row in rows for need in BASES[row.target.family].toolchains | row.toolchains)
 
 
 def scons_targets(rows: Sequence[Row[ContextT]]) -> list[str]:
-    return sorted(set(BASE_SCONS_TARGETS).union(*(row.scons_targets for row in rows)))
+    return sorted({target for row in rows for target in (*BASES[row.target.family].scons_targets, *row.scons_targets)})

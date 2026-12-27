@@ -101,6 +101,9 @@ class Unions(unittest.TestCase):
         self.assertEqual(matrix.toolchain_needs(desktop), toolchains.BUILD | {toolchains.Need.SOFTWARE_VULKAN})
         self.assertEqual(matrix.scons_targets(desktop), ["build"])
 
+    def test_every_family_has_a_base(self) -> None:
+        self.assertEqual(set(matrix.BASES), set(matrix.TargetFamily))
+
 
 @functools.cache
 def _test_all() -> types.ModuleType:
