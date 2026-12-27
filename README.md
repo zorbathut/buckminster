@@ -66,8 +66,9 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 
 | Target | Builds on | What it is |
 |---|---|---|
-| `linux-x64` | Linux | Native desktop, self-contained: no .NET install needed to run it |
-| `windows-x64` | Windows | Native desktop, self-contained |
+| `linux-x64` | Linux, x64 | Native desktop, self-contained: no .NET install needed to run it |
+| `windows-x64` | Windows, x64 | Native desktop, self-contained |
+| `windows-arm64` | Windows, ARM64 | Native desktop, self-contained |
 | `macos-arm64` | macOS, not yet | Native desktop on Apple silicon: runs from the dev tools today, full export needs someone with Apple hardware willing to help |
 | `web-release` | Linux, Windows, macOS | Browser, interpreted .NET; a folder of static files to upload |
 | `web-release-aot` | Linux, Windows, macOS | Browser, .NET compiled ahead of time to wasm: bigger download, faster game code |
@@ -75,7 +76,7 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 
 ## Getting started
 
-Currently runs on Linux and Windows, x64 in both cases, and on macOS on Apple silicon. Come pester me on Discord if you want to run this on something else.
+Currently runs on Linux (x64), Windows (x64 and ARM64) and macOS (Apple silicon). Come pester me on Discord if you want to run this on something else.
 
 Install Git plus Python 3.10 or newer. Run `./tool.bat provision` and it'll do its best to sort things out; it won't install anything outside its local directories without permission. If you want things installed user-wide, which is a lot more space-efficient if you have more than one git checkout, `./tool.bat provision user` does that, and `./tool.bat provision system` prefers your system's package manager. Anything that needs admin rights to install (a C++ compiler, the test display tools) is offered as the exact command, which runs only if you say so. (Please report any errors!)
 

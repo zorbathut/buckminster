@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - The stage: a project's game shell, with or without code: its scene trees, which it ticks with a per-tick snapshot of the main window's input, refusing live window and gamepad input inside them, and its main window, which a game draws into through layers (`stage` package, `ModuleStage`, `IStageLayer`, `SceneTrees`, `InputFrame`, `SimLockout`).
 - Setup and teardown for a game's code entry, once the engine is up and before it shuts down (`IUsergame.Started`, `IUsergame.Stopping`), and the boot list for a host composing its own engine (`HostBoot.BootList`).
 - The desktop host on macOS (Apple silicon).
+- ARM64 Windows: building, testing and exporting games (`windows-arm64`).
 - Gamepad input (`ModuleGamepad`, `Gamepad`), on in every project that uses the gamepad package, with or without code (`UsergameContext.PackageModules`).
 - License notices for a game's own third-party files, from the license files kept beside them (`notices/game.txt`).
 - Build types for running a game, from everything optimized to everything debuggable, with the game or the engine debuggable in between (`./tool.bat run --configuration`).

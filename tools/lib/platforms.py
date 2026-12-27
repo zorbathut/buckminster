@@ -40,6 +40,7 @@ class Platform:
 PLATFORMS = (
     Platform(name="linux-x64", rid="linux-x64", triple="x86_64-unknown-linux-gnu", host=matrix.Host(matrix.Platform.LINUX, Arch.X64), library="libbuckminster.so", wgpu_native="libwgpu_native.so", debug_split=DebugSplit.GNU_DEBUGLINK),
     Platform(name="windows-x64", rid="win-x64", triple="x86_64-pc-windows-msvc", host=matrix.Host(matrix.Platform.WINDOWS, Arch.X64), library="buckminster.dll", wgpu_native="wgpu_native.dll", debug_split=DebugSplit.PDB),
+    Platform(name="windows-arm64", rid="win-arm64", triple="aarch64-pc-windows-msvc", host=matrix.Host(matrix.Platform.WINDOWS, Arch.ARM64), library="buckminster.dll", wgpu_native="wgpu_native.dll", debug_split=DebugSplit.PDB),
 )
 
 

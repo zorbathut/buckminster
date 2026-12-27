@@ -50,13 +50,17 @@ class Targets(unittest.TestCase):
         self.assertIn(_WINDOWS.name, messages[1])
 
     def test_the_listing_marks_what_each_host_cannot_build_and_parsing_refuses_it_for_that_reason(self) -> None:
-        for host, foreign in ((_LINUX, "windows-x64"), (_WINDOWS, "linux-x64")):
+        desktop = {platform.name for platform in platforms.PLATFORMS}
+        for host in matrix.HOSTS:
             entries = {entry.name: entry for entry in export.target_entries(host)}
             self.assertEqual(list(entries), [target.name for target in export.all_targets()])
-            self.assertEqual({name for name, entry in entries.items() if entry.unavailable is not None}, {foreign}, host)
-            with self.assertRaises(export.ExportError) as refused:
-                export.parse_target(foreign, host)
-            self.assertIn(entries[foreign].unavailable or "", str(refused.exception))
+            foreign = {name for name, entry in entries.items() if entry.unavailable is not None}
+            # A host's own target is named as it is; one that exports nothing (macOS) has none.
+            self.assertEqual(foreign, desktop - {host.name}, host)
+            for name in foreign:
+                with self.subTest(host=host.name, target=name), self.assertRaises(export.ExportError) as refused:
+                    export.parse_target(name, host)
+                self.assertIn(entries[name].unavailable or "", str(refused.exception))
 
     def test_the_development_names_are_the_web_variants_no_target_takes(self) -> None:
         names = {target.name for target in export.all_targets()}
