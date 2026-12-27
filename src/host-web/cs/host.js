@@ -3,7 +3,7 @@
 // Element ids are minted here, once per page, because the DOM's id namespace is the page's: platforms created one after another (the wasm test host makes one per test) must never mint the same id. Ids are the host's bookkeeping, not a styling hook: a page styles windows through the buckminster-window class.
 let nextCanvas = 1;
 
-// The host's default CSS, at zero specificity, so any page rule on the same class replaces it. A window: no focus ring (a focused game would otherwise wear one over its frame), no touch gestures of the browser's (it would take a drag for scrolling or zooming the page, cancelling the touch), and the size it was created at in CSS pixels, so the page decides how big a window is shown, and the window's size follows; the custom properties carry the default and are not a hook either. The render-failure notice: over the whole viewport, the canvases included.
+// The host's default CSS, at zero specificity, so any page rule on the same class replaces it. A window: no focus ring (a focused game would otherwise wear one over its frame), no touch gestures of the browser's (it would take a drag for scrolling or zooming the page, cancelling the touch), and the size it was created at in CSS pixels, so the page decides how big a window is shown, and the window's size follows; the custom properties carry the default and are not a hook either.
 let defaultStyleInstalled = false;
 
 function installDefaultStyle() {
@@ -13,8 +13,6 @@ function installDefaultStyle() {
     const style = document.createElement('style');
     style.textContent = [
         ':where(canvas.buckminster-window) { display: block; outline: none; touch-action: none; width: var(--buckminster-created-width); height: var(--buckminster-created-height); }',
-        ':where(.buckminster-notice) { position: fixed; inset: 0; z-index: 1; overflow: auto; box-sizing: border-box; padding: 2em; background: #fff; color: #000; font: 16px/1.5 system-ui, sans-serif; }',
-        ':where(.buckminster-notice pre) { white-space: pre-wrap; }',
     ].join('\n');
     document.head.prepend(style);
     defaultStyleInstalled = true;
@@ -957,75 +955,12 @@ export function renderFailureWords(diagnosis) {
     return [copy.title, ...copy.paragraphs, ...copy.steps].join('\n');
 }
 
-// While a notice shows, the page's other elements are inert, the windows' canvases, mirrors and text agents among them, and so are those added after it: nothing behind it takes focus, so the browser's own keys (reloading, as its advice may say) work, and assistive tech meets only the notice. A page (or a test) that removes the notice gets back what this made inert, and only that.
-const madeInert = new Set();
-
-function quietBehindNotice(element) {
-    if (element instanceof HTMLElement && !element.classList.contains('buckminster-notice') && !element.inert) {
-        element.inert = true;
-        madeInert.add(element);
-    }
-}
-
-const inertBehindNotice = new MutationObserver((records) => {
-    if (!document.querySelector('.buckminster-notice')) {
-        for (const element of madeInert) {
-            element.inert = false;
-        }
-        madeInert.clear();
-        inertBehindNotice.disconnect();
-        return;
-    }
-    for (const record of records) {
-        for (const node of record.addedNodes) {
-            quietBehindNotice(node);
-        }
-    }
-});
-
-// The page's one notice, made by the first failure and kept for the page's life, even past the engine's shutdown; a later failure adds its facts beneath, unless the same facts are there already (a game retrying in a loop). Found in the page rather than remembered here, so a page (or a test) that removes it gets a fresh one from the next failure.
 function showRenderFailure(detail) {
-    installDefaultStyle();
     const pageGpu = 'gpu' in navigator;
     const platform = navigator.userAgentData?.platform ?? '';
-    let notice = document.querySelector('.buckminster-notice');
-    if (!notice) {
-        const diagnosis = diagnoseRenderFailure(detail.stage, detail.adapterUnavailable, detail.gpu, detail.secureContext, pageGpu, navigator.userAgent, platform);
-        const copy = renderFailureCopyOf(diagnosis);
-        notice = document.createElement('div');
-        notice.className = 'buckminster-notice';
-        notice.setAttribute('role', 'alert');
-        notice.tabIndex = -1;
-        notice.dataset.diagnosis = diagnosis;
-        const title = document.createElement('h1');
-        title.textContent = copy.title;
-        notice.append(title);
-        for (const text of copy.paragraphs) {
-            const paragraph = document.createElement('p');
-            paragraph.textContent = text;
-            notice.append(paragraph);
-        }
-        if (copy.steps.length > 0) {
-            const steps = document.createElement('ol');
-            for (const text of copy.steps) {
-                const step = document.createElement('li');
-                step.textContent = text;
-                steps.append(step);
-            }
-            notice.append(steps);
-        }
-        const heading = document.createElement('h2');
-        heading.textContent = 'Details';
-        notice.append(heading);
-        document.body.append(notice);
-        for (const element of document.body.children) {
-            quietBehindNotice(element);
-        }
-        inertBehindNotice.observe(document.body, { childList: true });
-        notice.focus({ preventScroll: true });
-    }
+    const diagnosis = diagnoseRenderFailure(detail.stage, detail.adapterUnavailable, detail.gpu, detail.secureContext, pageGpu, navigator.userAgent, platform);
     // The facts as they were, under their own names: not copy.
-    const text = [
+    showNotice(diagnosis, renderFailureCopyOf(diagnosis), [
         `stage: ${detail.stage}`,
         `message: ${detail.message}`,
         `adapterUnavailable: ${detail.adapterUnavailable}`,
@@ -1035,12 +970,5 @@ function showRenderFailure(detail) {
         `pageGpu: ${pageGpu}`,
         `userAgent: ${navigator.userAgent}`,
         `platform: ${platform}`,
-    ].join('\n');
-    if ([...notice.querySelectorAll('pre[data-facts]')].some((shown) => shown.textContent === text)) {
-        return;
-    }
-    const facts = document.createElement('pre');
-    facts.dataset.facts = '';
-    facts.textContent = text;
-    notice.append(facts);
+    ].join('\n'));
 }

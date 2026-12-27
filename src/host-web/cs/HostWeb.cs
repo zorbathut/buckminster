@@ -39,7 +39,7 @@ public static partial class HostWeb
         return false;
     }
 
-    // The host's page module, shipped inside this assembly (host.js) and imported from a data URL, so no page has to serve or name it. Internal for the canvas tests, which build the platform without Start.
+    // The host's page module, shipped inside this assembly (notice.js, then host.js, as one script) and imported from a data URL, so no page has to serve or name it. Internal for the canvas tests, which build the platform without Start.
     internal static async Task ImportHostScript()
     {
         await JSHost.ImportAsync(ModulePlatformWeb.JsModule, HostScriptUrl());
@@ -47,9 +47,12 @@ public static partial class HostWeb
 
     private static string HostScriptUrl()
     {
-        using Stream stream = typeof(HostWeb).Assembly.GetManifestResourceStream("buckminster-host.js") ?? throw new InvalidOperationException("Buckminster.Host.Web was built without its embedded buckminster-host.js");
         using MemoryStream bytes = new MemoryStream();
-        stream.CopyTo(bytes);
+        foreach (string script in new[] { "buckminster-notice.js", "buckminster-host.js" })
+        {
+            using Stream stream = typeof(HostWeb).Assembly.GetManifestResourceStream(script) ?? throw new InvalidOperationException($"Buckminster.Host.Web was built without its embedded {script}");
+            stream.CopyTo(bytes);
+        }
         return "data:text/javascript;base64," + Convert.ToBase64String(bytes.ToArray());
     }
 }

@@ -16,6 +16,7 @@
 
     <ItemGroup>
         <!-- The page side of the host, imported by HostWeb.Start itself, so a page needs nothing but a call to Start. -->
+        <EmbeddedResource Include="notice.js" LogicalName="buckminster-notice.js" />
         <EmbeddedResource Include="host.js" LogicalName="buckminster-host.js" />
     </ItemGroup>
 
