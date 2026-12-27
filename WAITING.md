@@ -110,6 +110,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** on the runner, without the default (`defaults delete -g WebKitAllowWebGPUOnVMs`), a page's `navigator.gpu.requestAdapter()` in Safari returns an adapter.
 - **Then:** drop the `WebKitAllowWebGPUOnVMs` prerequisite from `_SAFARI_PREREQUISITES` in `tools/lib/toolchains.py`, and `_in_virtual_machine` with it.
 
+## iOS Simulator: no WebGPU in Safari
+
+- **Since:** 2026-12-27.
+- **Waiting on:** an iOS Simulator runtime whose WebKit includes [8cc869944c](https://github.com/WebKit/WebKit/commit/8cc869944c) ("Enable WebGPU on ARM64 iOS-family simulators", on WebKit's main since 2026-12-12). Without it, WebKit offers no adapter, since the simulator reports a GPU too old for WebGPU, so a web game starts there but can't draw. As of 2026-12-27 iOS 26.2, 26.4, 26.5 and 27.2 lack it. So no `test-all` row loads a web game in iOS's Safari.
+- **Check:** boot the newest iOS runtime on GitHub's macOS image, open a page with `xcrun simctl openurl` that calls `navigator.gpu.requestAdapter()` and posts the answer to a local server, and see whether it is an adapter. Set `WebKitAllowWebGPUOnVMs` in the simulator first (`xcrun simctl spawn <udid> defaults write -g WebKitAllowWebGPUOnVMs -bool YES`), as "Safari: WebGPU off in virtual machines" does on the Mac.
+- **Then:** add a row that loads the demo's page there, driven the same way: safaridriver almost never got a session in the simulator (1 of 10 tries on 2026-12-27).
+
 ## Safari: lost wakeups in workers
 
 - **Since:** 2026-12-14.
