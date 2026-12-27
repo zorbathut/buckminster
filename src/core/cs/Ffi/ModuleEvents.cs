@@ -6,7 +6,7 @@ using Buckminster.Host;
 
 namespace Buckminster.Ffi;
 
-// The generic event dispatcher: drains the platform source's records and routes each to the handler registered for its type id, knowing no event type itself; modules register the types they own. Every live platform event flows through Dispatch, but it isn't where determinism is kept: the sim's inputs are what its tick reads (the input frame) and the commands the presentation side issues (ARCHITECTURE "Events are pulled"), so the input trace records those, not raw platform records.
+// The generic event dispatcher: drains the platform source's records and routes each to the handler registered for its type id, knowing no event type but core's own (EventLifecycle); modules register the types they own. Every live platform event flows through Dispatch, but it isn't where determinism is kept: the sim's inputs are what its tick reads (the input frame) and the commands the presentation side issues (ARCHITECTURE "Events are pulled"), so the input trace records those, not raw platform records.
 /// <summary>The engine's platform event dispatcher, which a host boot-lists beside its platform module: it drains the boot list's one IPlatformEventSource and hands each record to the module that registered its event type.</summary>
 [ApiAudience(ApiAudiences.Binding)]
 public sealed class ModuleEvents : IModule
@@ -53,9 +53,10 @@ public sealed class ModuleEvents : IModule
         }
     }
 
-    /// <summary>Finds the event source.</summary>
+    /// <summary>Finds the event source, and claims the one event that is core's own, the app's lifecycle, for Engine.Lifecycle.</summary>
     public void Initialize()
     {
+        Register((in EventLifecycle e) => Engine.DeliverLifecycle(e.Event));
         if (resolveSource)
         {
             source = Engine.Module<IPlatformEventSource>();

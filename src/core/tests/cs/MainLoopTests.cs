@@ -125,14 +125,14 @@ public class MainLoopTests
     }
 
     [Test]
-    public void PreReadyIterateRunsTheInitPumpOnly()
+    public void TheIterateThatInitializes_PumpsOnceAndNoMore()
     {
         ModuleCounter module = new ModuleCounter();
         using EngineScope scope = new EngineScope(modules: new IModule[] { module });
-        // The init pump runs no module pumps; post-Ready iterates run one each.
+        // The init pump runs no module pumps, so the iterate pumps once more after it; every later one pumps once.
         MainLoop.IterateWithElapsed(0.0);
-        Assert.That(module.Pumps, Is.Zero);
+        Assert.That((module.Pumps, module.Ticks), Is.EqualTo((1, 0)));
         MainLoop.IterateWithElapsed(0.0);
-        Assert.That(module.Pumps, Is.EqualTo(1));
+        Assert.That(module.Pumps, Is.EqualTo(2));
     }
 }

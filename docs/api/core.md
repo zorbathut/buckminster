@@ -21,6 +21,8 @@ pub mod frames;
 
 pub mod handle;
 
+pub mod lifecycle;
+
 pub mod lock;
 
 pub mod logging;
@@ -815,6 +817,32 @@ pub struct TestObject;
 pub struct TestPart;
 ```
 
+### `crate::lifecycle`
+
+> The app's lifecycle as a host reports it: one record on the event wire, in order with the input and window events around it.
+
+```rust
+/// What the system did to the app as a whole. Suspended is neither visible nor running: a phone's app in the background, a hidden browser tab. An app that is visible but inactive only loses its windows' focus, and a desktop app is never suspended, minimized included.
+#[buckminster_enum(audience = "game")]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LifecycleEvent {
+    /// The app is about to stop running, and this is the last the system promises to let it do: it may be ended while suspended with no further word. A game saves here, before its handler returns, and quickly, since the system allows only a few seconds.
+    Suspended = 1,
+
+    /// The app runs again after a Suspended.
+    Resumed = 2,
+}
+
+/// The app was suspended or resumed: engine-wide, so it names no window. A host pushes each only when the state changes, a Suspended first.
+#[buckminster_struct(event)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct EventLifecycle {
+    pub event: LifecycleEvent,
+}
+```
+
 ### `crate::lock`
 
 > The engine's locks: `Mutex` and `RwLock` over std's, each built with a `LockClass` that places it in a declared lock order. Under `debug_assertions` every acquisition is checked, before it blocks, against the locks its thread already holds, and one the order doesn't allow is reported and panics, whether or not it would have deadlocked on that run. A build without debug_assertions keeps the API and skips the check; none of the tool's builds is one, since every cargo profile keeps the engine's own debug-assertions (src/Cargo.toml).
@@ -1150,13 +1178,17 @@ public static class Engine
 {
     public static bool ExitQueued { get; }
     public static bool IsReady { get; }
+
+    /// Whether the app is suspended: from just before Lifecycle raises Suspended until just before it raises Resumed. MainLoop runs no tick or render meanwhile, and the time away never reaches the sim.
+    public static bool IsSuspended { get; }
     public static ulong TickCount { get; }
+
+    /// Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns. Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.
     public static event Action<LifecycleEvent>? Lifecycle;
     public static void Initialize(EngineConfig config, Action<LogRecord> logSink, IReadOnlyList<IModule> bootModules);
 
     /// The boot-listed module that is a T: its concrete type, a base type, or an interface it implements. For modules to find their peers from Initialize onward, so a module naming a peer here names it in its Dependencies too, which initializes the peer first. Throws when no module or more than one is a T, or when that module hasn't initialized yet.
     public static T Module<T>() where T : class;
-    public static void NotifyLifecycle(LifecycleEvent lifecycleEvent);
     public static void PumpEvents();
     public static void QueueExit();
     public static void Render();
@@ -1230,12 +1262,14 @@ public interface IUsergame
     void Stopping();
 }
 
-public enum LifecycleEvent
+/// What the system did to the app as a whole. Suspended is neither visible nor running: a phone's app in the background, a hidden browser tab. An app that is visible but inactive only loses its windows' focus, and a desktop app is never suspended, minimized included.
+public enum LifecycleEvent : uint
 {
-    Suspended = 0,
-    Resumed = 1,
-    FocusGained = 2,
-    FocusLost = 3,
+    /// The app is about to stop running, and this is the last the system promises to let it do: it may be ended while suspended with no further word. A game saves here, before its handler returns, and quickly, since the system allows only a few seconds.
+    Suspended = 1,
+
+    /// The app runs again after a Suspended.
+    Resumed = 2,
 }
 
 public static class Log
@@ -1396,6 +1430,17 @@ public static class DemesneFfi
     public static RidDemesne Handle(this Demesne demesne);
 }
 
+/// The app was suspended or resumed: engine-wide, so it names no window. A host pushes each only when the state changes, a Suspended first.
+public struct EventLifecycle : IEventPayload
+{
+    public LifecycleEvent Event;
+    public static bool BuckminsterHasTail { get; }
+    public static ulong BuckminsterTypeId { get; }
+
+    /// Throws if any enum or bool field, at any nesting depth, holds a value its Rust definition does not allow: an unknown discriminant, for a flags enum an unknown bit, or for a bool a byte other than 0 or 1. ModuleEvents runs this on every decoded record, so a producer's bad value is loud at the dispatcher instead of a garbage value in a handler.
+    public void BuckminsterValidate();
+}
+
 /// Permanent test-only event payload nesting TestInner; the u8 forces interior padding before the nested struct.
 public struct EventTestNested : IEventPayload
 {
@@ -1518,7 +1563,7 @@ public sealed class ModuleEvents : IModule
     /// The boot list's event source, so forgetting to boot-list one fails loudly.
     public Type[] Dependencies { get; }
 
-    /// Finds the event source.
+    /// Finds the event source, and claims the one event that is core's own, the app's lifecycle, for Engine.Lifecycle.
     public void Initialize();
 
     /// Pumps the source and dispatches every record it has.

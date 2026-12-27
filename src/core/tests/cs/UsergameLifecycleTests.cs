@@ -139,6 +139,8 @@ public class UsergameLifecycleTests
             "compose",
             "init platform", "init game", "init late",
             "started ready=False", "found ModuleGame",
+            // The iterate that initializes pumps once and ticks nothing.
+            "pump platform", "pump late", "pump game",
             "pump platform", "pump late", "pump game",
             "tick platform", "tick late", "tick game",
             "end of run",

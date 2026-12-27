@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Buckminster.Ffi;
@@ -28,8 +29,11 @@ public static class Engine
     // Mirrors the native tick counter; a throwing module Tick advances neither.
     public static ulong TickCount { get; private set; }
 
-    // Raised by NotifyLifecycle (see LifecycleEvent). Cleared by the next Initialize, so subscribers never carry over between cycles.
+    /// <summary>Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns. Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.</summary>
     public static event Action<LifecycleEvent>? Lifecycle;
+
+    /// <summary>Whether the app is suspended: from just before Lifecycle raises Suspended until just before it raises Resumed. MainLoop runs no tick or render meanwhile, and the time away never reaches the sim.</summary>
+    public static bool IsSuspended { get; private set; }
 
     // Test observability: identical stack text can't distinguish one capture from two.
     internal static int ManagedStackCaptures;
@@ -71,6 +75,7 @@ public static class Engine
         ExitQueued = false;
         TickCount = 0;
         Lifecycle = null;
+        IsSuspended = false;
         Log.ResetOnceLatches();
         modules.Clear();
         modules.AddRange(bootModules);
@@ -123,11 +128,44 @@ public static class Engine
         ExitQueued = true;
     }
 
-    // Called by hosts (see LifecycleEvent).
-    public static void NotifyLifecycle(LifecycleEvent lifecycleEvent)
+    // From the event dispatcher, which claims the hosts' EventLifecycle records.
+    internal static void DeliverLifecycle(LifecycleEvent lifecycleEvent)
     {
-        ThrowIfNotInitialized();
-        Lifecycle?.Invoke(lifecycleEvent);
+        bool suspended = lifecycleEvent == LifecycleEvent.Suspended;
+        if (suspended == IsSuspended)
+        {
+            Log.Error($"the host reported {lifecycleEvent} with the app {(suspended ? "already suspended" : "not suspended")}; ignoring it");
+            return;
+        }
+        IsSuspended = suspended;
+        if (!suspended)
+        {
+            MainLoop.DropElapsed();
+        }
+        // One subscriber's failure mustn't cost another its last chance to save, so what one throws goes on only once all have run, and any others are logged.
+        Exception? thrown = null;
+        foreach (Action<LifecycleEvent> subscriber in Lifecycle?.GetInvocationList() ?? Array.Empty<Delegate>())
+        {
+            try
+            {
+                subscriber(lifecycleEvent);
+            }
+            catch (Exception exception)
+            {
+                // An internal fault goes on in place of an ordinary one, since it latches the engine.
+                bool outranks = thrown == null || (exception is EngineInternalException && thrown is not EngineInternalException);
+                Exception? logged = outranks ? thrown : exception;
+                thrown = outranks ? exception : thrown;
+                if (logged != null)
+                {
+                    Log.Error($"another handler of {lifecycleEvent} threw too: {logged}");
+                }
+            }
+        }
+        if (thrown != null)
+        {
+            ExceptionDispatchInfo.Capture(thrown).Throw();
+        }
     }
 
     public static void PumpEvents()

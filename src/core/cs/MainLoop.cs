@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace Buckminster;
 
-// Core-provided frame composition: each host calls Iterate() at its platform's cadence (owned loop, rAF, display link), and pacing lives here, not in hosts. Iterate turns elapsed time into 0..N fixed-step ticks plus one render; the Engine primitives stay public for tests and the future replay harness. It never blocks: sleeping between iterates is the host's job.
+// Core-provided frame composition: each host calls Iterate() at its platform's cadence (owned loop, rAF, display link), and pacing lives here, not in hosts. Iterate turns elapsed time into 0..N fixed-step ticks plus one render, or, while the app is suspended, only pumps events; the Engine primitives stay public for tests and the future replay harness. It never blocks: sleeping between iterates is the host's job.
 public static class MainLoop
 {
     // Reset by Engine.Initialize, so a host wanting a different step sets it after Initialize, before the first Iterate. Guarded because a nonpositive step would silently mean zero ticks forever.
@@ -33,6 +33,8 @@ public static class MainLoop
     private static readonly Stopwatch clock = new Stopwatch();
     private static double lastIterateSeconds;
     private static double accumulator;
+    // The app resumed during this iterate's pump, so the elapsed time it was given includes the time away.
+    private static bool dropElapsed;
 
     // Reads the monotonic clock and runs one frame.
     public static void Iterate()
@@ -66,7 +68,18 @@ public static class MainLoop
         {
             // Tick 0 is pinned to Ready (PLAN.md determinism), so init time must never become a tick burst: the accumulator starts here. No Render either; the first real frame is one heartbeat away.
             accumulator = 0.0;
+            // The init pump runs no module pumps, so what the platform has waiting is delivered here: this may be the one frame a host runs to suspend an app that left the screen as it started.
+            Engine.PumpEvents();
             return;
+        }
+        if (Engine.IsSuspended)
+        {
+            return;
+        }
+        if (dropElapsed)
+        {
+            dropElapsed = false;
+            elapsed = 0.0;
         }
         accumulator += elapsed;
         // Clamp before dividing, so the int cast can never overflow however absurd the elapsed value.
@@ -94,6 +107,12 @@ public static class MainLoop
         Engine.Render();
     }
 
+    // Keeps the time the app was suspended from the sim: the iterate that delivers the resume counts no time at all, however much of it the app was running for.
+    internal static void DropElapsed()
+    {
+        dropElapsed = true;
+    }
+
     // Cycle-state reset, called by Engine.Initialize.
     internal static void ResetPacing()
     {
@@ -101,5 +120,6 @@ public static class MainLoop
         clock.Reset();
         lastIterateSeconds = 0.0;
         accumulator = 0.0;
+        dropElapsed = false;
     }
 }

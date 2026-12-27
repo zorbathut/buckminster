@@ -9,6 +9,7 @@ pub mod ffi;
 pub mod frames;
 mod globals;
 pub mod handle;
+pub mod lifecycle;
 pub mod lock;
 pub mod logging;
 mod probe;

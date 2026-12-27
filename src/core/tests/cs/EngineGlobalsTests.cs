@@ -62,33 +62,6 @@ public class EngineGlobalsTests
         }
     }
 
-    private class ModuleObservesLifecycle : IModule
-    {
-        public readonly List<LifecycleEvent> Observed = new List<LifecycleEvent>();
-
-        public Type[] Dependencies
-        {
-            get { return Type.EmptyTypes; }
-        }
-
-        public void Initialize()
-        {
-            Engine.Lifecycle += Observed.Add;
-        }
-
-        public void Shutdown()
-        {
-        }
-
-        public void PumpEvents()
-        {
-        }
-
-        public void Tick(double dt)
-        {
-        }
-    }
-
     [Test]
     public void TwoFullCyclesLeaveNoBleedThrough()
     {
@@ -105,6 +78,9 @@ public class EngineGlobalsTests
             Assert.That(Engine.IsReady, Is.True);
             Assert.That(Engine.TickCount, Is.EqualTo(1));
             Assert.That(Engine.ExitQueued, Is.True);
+            Engine.DeliverLifecycle(LifecycleEvent.Suspended);
+            Assert.That(Engine.IsSuspended, Is.True);
+            firstCycleObserved.Clear();
         }
 
         // Cycle 2: virgin state, and the cycle-1 subscriber must be gone.
@@ -115,7 +91,8 @@ public class EngineGlobalsTests
             Assert.That(Engine.TickCount, Is.Zero);
             Assert.That(Engine.ExitQueued, Is.False);
             Engine.PumpEvents();
-            Engine.NotifyLifecycle(LifecycleEvent.Suspended);
+            Assert.That(Engine.IsSuspended, Is.False);
+            Engine.DeliverLifecycle(LifecycleEvent.Suspended);
             Assert.That(firstCycleObserved, Is.Empty);
             Engine.Tick(0.016);
             Assert.That(Engine.TickCount, Is.EqualTo(1));
@@ -159,7 +136,6 @@ public class EngineGlobalsTests
         Assert.Throws<InvalidOperationException>(() => Engine.Tick(0.016));
         Assert.Throws<InvalidOperationException>(Engine.Render);
         Assert.Throws<InvalidOperationException>(Engine.QueueExit);
-        Assert.Throws<InvalidOperationException>(() => Engine.NotifyLifecycle(LifecycleEvent.Resumed));
     }
 
     [Test]
@@ -182,18 +158,6 @@ public class EngineGlobalsTests
         Assert.That(Engine.ExitQueued, Is.True);
         Assert.That(Engine.TickCount, Is.EqualTo(1));
         Assert.That(Engine.IsReady, Is.True);
-    }
-
-    [Test]
-    public void LifecycleEventReachesModuleSubscribers()
-    {
-        // No host produces these yet, so this is the channel's only exercise.
-        ModuleObservesLifecycle module = new ModuleObservesLifecycle();
-        using EngineScope scope = new EngineScope(modules: new IModule[] { module });
-        Engine.PumpEvents();
-        Engine.NotifyLifecycle(LifecycleEvent.FocusLost);
-        Engine.NotifyLifecycle(LifecycleEvent.Suspended);
-        Assert.That(module.Observed, Is.EqualTo(new[] { LifecycleEvent.FocusLost, LifecycleEvent.Suspended }));
     }
 
     private class ModuleThrowsInInit : IModule
