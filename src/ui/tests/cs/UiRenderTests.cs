@@ -120,7 +120,7 @@ public class UiRenderTests
             pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
         }
         await RenderTest.Settle(context, demesne);
-        Golden.Check("ui-panel", pixels, (int)width, (int)height, tolerance: 3, outliersAllowed: 8);
+        Golden.Check("ui-panel", pixels, (int)width, (int)height, tolerance: 3);
     }
 
     // Text at scale 1.25 over a game-cleared target: a paragraph wrapped in a padded panel, centred, and a right-to-left Hebrew line from a registered fallback font. A golden pins shaping, wrapping, alignment, bidi, the glyph masks at the scaled size and their baseline snapping, the same on every host since the fonts are bundled.
