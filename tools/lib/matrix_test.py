@@ -333,6 +333,14 @@ class AndroidRows(unittest.TestCase):
         for name in android:
             self.assertIn("not accepted yet", refused[name])
 
+    def test_ci_readies_the_job_that_runs_them(self) -> None:
+        # The steps that insist on the license and open /dev/kvm name the job's target, which a row moving to another would leave behind.
+        targets = {row.target.name for row in _real_rows() if row.toolchains & toolchains.ANDROID_NEEDS}
+        conditions = [line for line in _ci_lines() if line.strip().startswith("if: ") and androidsdk.ACCEPT_ENV in line]
+        self.assertEqual(len(conditions), 2)
+        for line in conditions:
+            self.assertEqual([target for target in _ci_targets() if f"'{target}'" in line], sorted(targets), line)
+
     def test_a_row_on_the_device_holds_it(self) -> None:
         row = _row("on-device", WEB_A, extra=frozenset({toolchains.Need.ANDROID_DEVICE}))
         self.assertEqual(matrix.holds_on(row, matrix.Platform.LINUX), ("android",))

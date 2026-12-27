@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CACHE_FAMILY: ${{ startsWith(matrix.target, 'web-') && 'web' || matrix.target }}
+      # The hash of the Android SDK license whoever runs this repository's CI has accepted (tools/lib/androidsdk.py), a repository variable rather than a line here so that a fork, which gets no variable of ours, never takes on somebody else's acceptance: without it the Android row is NOT RUN, and a hash of other terms fails.
+      BUCKMINSTER_ANDROID_SDK_LICENSE: ${{ vars.BUCKMINSTER_ANDROID_SDK_LICENSE }}
     steps:
       - uses: actions/checkout@v5
       # The package index only: the tool's apt-get installs (the windowed smoke's X tools, Chrome's libraries) need a current one, and refreshing it is no install.
@@ -61,6 +63,16 @@ jobs:
       - name: Static gates, before anything builds
         if: matrix.target == 'desktop'
         run: ./tool.bat check
+      # Here the row must run, so the variable going missing fails rather than passing as NOT RUN. A pull request from a fork gets no variables.
+      - name: The Android SDK license is accepted
+        if: matrix.target == 'web-release-aot-threads' && github.repository == 'zorbathut/buckminster' && env.BUCKMINSTER_ANDROID_SDK_LICENSE == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          echo "::error::the repository variable BUCKMINSTER_ANDROID_SDK_LICENSE isn't set, so the Android row wouldn't run; see './tool.bat provision --help'"
+          exit 1
+      # The runner's account can't open it, and the emulator needs it.
+      - name: Open KVM to the Android emulator
+        if: matrix.target == 'web-release-aot-threads' && env.BUCKMINSTER_ANDROID_SDK_LICENSE != ''
+        run: sudo chmod 666 /dev/kvm
       - name: Test matrix (${{ matrix.target }})
         run: ./tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
       # A failed golden test dumps the actual image and a diff mask next to the test binary, a failed windowed smoke its last screenshot next to the demo's executable, and a failed page smoke its screenshots under the web publish, or beside the export in .test-exports/, and a failed or stalled Safari page the Mac's diagnostics under src/target/browser-profiles/safari-diagnostics (tools/lib/safaridiag.py); this upload is the only way to see them in CI.
