@@ -2,7 +2,7 @@
 
 Where the tool installs what this machine lacks: `local` (the default) into the main checkout's .tools/; `user` into your user cache and the toolchains' standard per-user places, shared by every checkout; `system` through the system's package manager where it has the package (asking before anything that needs admin rights), and user-wide otherwise. Whatever is already installed, at any of them, is used as it is. The choice is remembered user-wide and only affects future installs; nothing already installed moves. With no argument, prints the current choice. Any command that installs takes --local, --user or --system to override it for one run.
 
-`--github-cache-outputs` writes CI's caches (lib/provision.py CACHE_NAMES) into a workflow step's outputs: each one's key, derived from the files that decide its content, and what it holds.
+`--github-cache-outputs` writes CI's caches (lib/cicaches.py) into a workflow step's outputs: each one's key, derived from the files that decide its content, and what it holds.
 
 `--relock-lavapipe` solves the pinned lavapipe's packages afresh for every platform and rewrites its locks (tools/lib/locks/), for a bump (tools/lib/softvulkan.py).
 
@@ -12,6 +12,7 @@ import os
 import sys
 
 from lib import buildguard
+from lib import cicaches
 from lib import cli
 from lib import matrix
 from lib import provision
@@ -57,7 +58,7 @@ def run(arguments: cli.Arguments) -> None:
             print("provision --github-cache-outputs writes GitHub Actions step outputs, and GITHUB_OUTPUT isn't set: run it in a workflow step")
             sys.exit(1)
         with open(output, "a", encoding="utf-8") as handle:
-            handle.write(provision.github_cache_outputs(util.repo_root()))
+            handle.write(cicaches.github_outputs(util.repo_root()))
         return
     if arguments[RELOCK_LAVAPIPE]:
         repo = util.repo_root()

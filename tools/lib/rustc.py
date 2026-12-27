@@ -30,3 +30,14 @@ def host_triple(cargo: str) -> str:
         if line.startswith("host: "):
             return line.removeprefix("host: ").strip()
     raise RustcError(f"rustc -vV named no host triple:\n{output}")
+
+
+def pinned_channel(repo: str) -> str:
+    """src/rust-toolchain.toml's pinned channel, which rustup names the toolchain's directory after."""
+    path = os.path.join(repo, "src", "rust-toolchain.toml")
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            key, _, value = line.partition("=")
+            if key.strip() == "channel":
+                return value.strip().strip('"')
+    raise RuntimeError(f"{path} names no channel")

@@ -15,6 +15,7 @@ from unittest import mock
 
 from lib import patchedcrates
 from lib import provision
+from lib import rustc
 from lib import util
 
 _LIB = "pub fn answer() -> u32 {\n    41\n}\n"
@@ -319,7 +320,7 @@ class RealCargo(unittest.TestCase):
         shutil.copytree(os.path.join(repo, "src", ".cargo"), os.path.join(workspace, ".cargo"), ignore=shutil.ignore_patterns(os.path.basename(patchedcrates.config_path(repo))))
         command = ["cargo", "metadata", "--format-version", "1", "--offline"]
         # The engine's pinned cargo, and a cargo home of the test's own: nothing from the registry or the user's config takes part.
-        env = {**os.environ, "RUSTUP_TOOLCHAIN": provision.rust_channel(repo), "CARGO_HOME": os.path.join(base, "cargo-home")}
+        env = {**os.environ, "RUSTUP_TOOLCHAIN": rustc.pinned_channel(repo), "CARGO_HOME": os.path.join(base, "cargo-home")}
         unprovisioned = subprocess.run(command, cwd=workspace, env=env, capture_output=True, text=True)
         self.assertNotEqual(unprovisioned.returncode, 0)
         with open(os.path.join(repo, "src", "patches", "Cargo.toml"), encoding="utf-8") as handle:
