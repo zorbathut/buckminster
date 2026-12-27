@@ -76,7 +76,7 @@ def _build_rust(build_type: buildtype.BuildType) -> int:
         return code
     out_dir = build_type.native_dir(util.repo_root())
     _stage_wgpu_native(out_dir)
-    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir), os.environ)
+    return _write_native_notices((notices.DESKTOP_ROOT,), None, None, notices.native_notices_path(out_dir), os.environ)
 
 
 # Links the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs. In the full build only, since no executable needs the test binaries.
@@ -113,19 +113,21 @@ def _build_rust_wasm(release: bool) -> int:
     # Copy to the DllImport-matching name; the lib prefix is not stripped in that match (docs/wasm-toolchain.md). The rename also hides the root-crate difference: on wasm the archive is built from wasm-root, on desktop the cdylib from host-desktop, and C# sees one library name either way.
     out_dir = cargodirs.release_wasm_dir(util.repo_root()) if release else cargodirs.dev_wasm_dir(util.repo_root())
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
+    return _write_native_notices((notices.WEB_ROOT,), notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
 
 
 # The engine's native half of the license notices (tools/lib/notices.py), written beside the library it describes once that library built: the desktop one for the host triple, with the wgpu-native beside it, the web one with what Emscripten and emdawnwebgpu compile in. A dependency whose license can't be identified fails the build here.
-def _write_native_notices(root: str, triple: str | None, features: list[str] | None, path: str, env: Mapping[str, str]) -> int:
+def _write_native_notices(roots: tuple[str, ...], triple: str | None, features: list[str] | None, path: str, env: Mapping[str, str]) -> int:
     cargo = _tool_env_in(env, "BUCKMINSTER_CARGO")
     try:
         if triple is None:
             triple = rustc.host_triple(cargo)
             artifacts = [toolchains.wgpu_native_notices(triple)]
-        else:
+        elif triple == notices.WEB_TRIPLE:
             artifacts = [toolchains.emscripten_notices(_tool_env_in(env, "BUCKMINSTER_DOTNET")), toolchains.emdawnwebgpu_notices(_tool_env_in(env, "BUCKMINSTER_EMDAWNWEBGPU"))]
-        notices.write_if_changed(path, notices.native_notices(cargo, root, triple, features, artifacts).text)
+        else:
+            raise RuntimeError(f"no prebuilt artifacts are declared for {triple}")
+        notices.write_if_changed(path, notices.native_notices(cargo, roots, triple, features, artifacts).text)
     except (notices.NoticesError, rustc.RustcError) as error:
         print(f"Error: {error}")
         return 1
@@ -146,7 +148,7 @@ def _build_rust_wasm_threads_release() -> int:
         return code
     out_dir = cargodirs.threads_wasm_dir(util.repo_root())
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
+    return _write_native_notices((notices.WEB_ROOT,), notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
 
 
 # The cargo setup of a threaded wasm build: Rust ships only a prebuilt std without atomics, so std is rebuilt (-Zbuild-std, which stable rustc allows under RUSTC_BOOTSTRAP; WAITING.md) with the shared-memory features. Each kind of build (cargodirs.THREADED) gets target and build dirs named for it, since a std built with atomics can't mix with the default build's artifacts, and the Rust threads test cell (tools/test-all.py) links with flags of its own, which cargo fingerprints, so sharing dirs with the staticlib would rebuild each from scratch whenever the other ran. Returns the environment and the extra cargo arguments.
@@ -239,7 +241,7 @@ def _build_rust_export(features: list[str], tool_env: Mapping[str, str]) -> int:
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)
-    return _write_native_notices(notices.DESKTOP_ROOT, None, features, notices.native_notices_path(out_dir), tool_env)
+    return _write_native_notices((notices.DESKTOP_ROOT,), None, features, notices.native_notices_path(out_dir), tool_env)
 
 
 # The cargo arguments that link only the Rust of the packages `features` names, in place of the executor roots' default, every package (tools/lib/linkset.py).
@@ -259,7 +261,7 @@ def _build_rust_wasm_export(threads: bool, features: list[str], tool_env: Mappin
     if code != 0:
         return code
     shutil.copy2(os.path.join(out_dir, "libbuckminster_wasm_root.a"), os.path.join(out_dir, "buckminster.a"))
-    return _write_native_notices(notices.WEB_ROOT, notices.WEB_TRIPLE, features, notices.native_notices_path(out_dir), tool_env)
+    return _write_native_notices((notices.WEB_ROOT,), notices.WEB_TRIPLE, features, notices.native_notices_path(out_dir), tool_env)
 
 
 def export_native(variant: webvariant.WebVariant | None, features: list[str], tool_env: Mapping[str, str]) -> int:
@@ -302,7 +304,7 @@ def _build_rust_coverage() -> int:
     if code != 0:
         return code
     _stage_wgpu_native(out_dir)
-    return _write_native_notices(notices.DESKTOP_ROOT, None, None, notices.native_notices_path(out_dir), os.environ)
+    return _write_native_notices((notices.DESKTOP_ROOT,), None, None, notices.native_notices_path(out_dir), os.environ)
 
 
 # The web WebGPU provider, staged where src/WasmLink.props links it (module doc in emdawnwebgpu.py), plain for the default build and compiled for shared memory for the threaded variants. Fast when nothing changed: the stamp decides.

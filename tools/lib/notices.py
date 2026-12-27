@@ -488,14 +488,18 @@ def dec_component() -> Component:
     return files_component(DEC, os.path.join(util.repo_root(), "src", "dec", "vendor"), ["LICENSE-MIT"])
 
 
-def native_notices(cargo: str, root: str, triple: str, features: list[str] | None, artifacts: list[Component]) -> NativeNotices:
-    """The engine's own notices for one target: its native half (Buckminster, the crates `root` links on `triple` with `features` as shipped_crates takes them, Rust std, Inter where the text crate is linked, the WebGPU headers, and the target's prebuilt `artifacts`), Godot, for the code taken from it, and Dec, vendored."""
+def native_notices(cargo: str, roots: tuple[str, ...], triple: str, features: list[str] | None, artifacts: list[Component]) -> NativeNotices:
+    """The engine's own notices for one target: its native half (Buckminster, the crates `roots`, the native binaries an output ships, link on `triple`, the first, which holds the engine, with `features` as shipped_crates takes them, Rust std, Inter where the text crate is linked, the WebGPU headers, and the target's prebuilt `artifacts`), Godot, for the code taken from it, and Dec, vendored."""
     overrides = load_overrides(overrides_dir())
     used: set[tuple[str, str]] = set()
-    crates = shipped_crates(cargo, os.path.join(util.repo_root(), "src"), root, triple, features, cargo_metadata(cargo, os.path.join(util.repo_root(), "src"), triple))
-    version = next((crate.version for crate in crates if crate.name == root), None)
+    src = os.path.join(util.repo_root(), "src")
+    metadata = cargo_metadata(cargo, src, triple)
+    crates = shipped_crates(cargo, src, roots[0], triple, features, metadata)
+    version = next((crate.version for crate in crates if crate.name == roots[0]), None)
     if version is None:
-        raise NoticesError(f"cargo tree for {root} on {triple} doesn't list {root} itself")
+        raise NoticesError(f"cargo tree for {roots[0]} on {triple} doesn't list {roots[0]} itself")
+    for root in roots[1:]:
+        crates += [crate for crate in shipped_crates(cargo, src, root, triple, None, metadata) if crate not in crates]
     try:
         std = rust_std_component(rustc.sysroot(cargo), rustc.run(cargo, ["--version"]).split()[1])
     except rustc.RustcError as error:
