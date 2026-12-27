@@ -334,8 +334,8 @@ public class UiRenderTests
             pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
         }
         await RenderTest.Settle(context, demesne);
-        // The browser's GPU anti-aliases a box edge lying exactly on a pixel boundary inside a node (the indicators', marks' and thumb's left edges) a tenth of coverage short of native's: about 80 edge pixels, none more than 20 levels off.
-        Golden.Check("ui-default-widgets", pixels, (int)width, (int)height, tolerance: 3, outliersAllowed: 100);
+        // The SwiftShader reference is there for box edges lying exactly on a pixel boundary inside a node (the indicators', marks' and thumb's), which it gives about a tenth less coverage than the other rasterizers. Should the shader stop depending on that, delete it.
+        Golden.Check("ui-default-widgets", pixels, (int)width, (int)height, tolerance: 3);
     }
 
     [Test]

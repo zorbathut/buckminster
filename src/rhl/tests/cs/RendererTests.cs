@@ -261,7 +261,7 @@ public class RendererTests
             pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
         }
         await RenderTest.Settle(context, demesne);
-        Golden.Check("cube", pixels, (int)size, (int)size, tolerance: 2, outliersAllowed: 4);
+        Golden.Check("cube", pixels, (int)size, (int)size, tolerance: 2);
     }
 
     // Six faces of a cube from -0.5 to 0.5, each four vertices of one packed color (RGBA bytes, read as Unorm8x4). Each face is inset from the cube's edges, so no two faces share an edge: on a shared edge both faces cover a pixel at the same depth, and which wins is the rasterizer's rounding, which differs between lavapipe and SwiftShader.

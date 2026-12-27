@@ -7,7 +7,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Golden-image comparison: readback pixels against committed PNGs, per-channel abs-diff tolerance, every pixel must pass, save at most `outliersAllowed` (0 unless a test says otherwise). A golden's references are its first, <name>.png, and any number of extras, <name>.<label>.png, each the whole image as some rasterizer rightly draws it where that is beyond tolerance of the first; matching any one of them passes, on every rasterizer, since not all say which they are (Firefox). The label is for people: nothing matches on it. References live in <module>/tests/goldens/ and are embedded into the test assembly that checks them under their repo-relative path (src/Goldens.props), so the same bytes are read natively and in the wasm test host, which has no source tree. Failures dump the actual image and a diff mask: as files beside the test binary natively, and as BUCKMINSTER-GOLDEN-FAILURE lines in the report in the browser, which the CDP driver decodes into the cell's dump dir (tools/lib/wasmbrowser.py).
+// Golden-image comparison: readback pixels against committed PNGs, per-channel abs-diff tolerance, every pixel must pass. A golden's references are its first, <name>.png, and any number of extras, <name>.<label>.png, each the whole image as some rasterizer rightly draws it where that is beyond tolerance of the first; matching any one of them passes, on every rasterizer, since not all say which they are (Firefox). The label is for people: nothing matches on it. References live in <module>/tests/goldens/ and are embedded into the test assembly that checks them under their repo-relative path (src/Goldens.props), so the same bytes are read natively and in the wasm test host, which has no source tree. Failures dump the actual image and a diff mask: as files beside the test binary natively, and as BUCKMINSTER-GOLDEN-FAILURE lines in the report in the browser, which the CDP driver decodes into the cell's dump dir (tools/lib/wasmbrowser.py).
 // BUCKMINSTER_UPDATE_GOLDENS (any value but empty or "0", which plausibly means off) rewrites the first reference in the source tree and still fails the test; native only, and the rewritten reference is embedded on the next build. An extra is approved by copying a failure's dumped actual image to the path the message names, which works for the browsers and for CI too; CheckExtra refuses the ones that can't be a rasterizer's honest difference.
 // References resolve from Check's [CallerFilePath], so call it from the test file itself: a shared helper that forwarded its own path would resolve and bless into the helper's tree, which nothing embeds.
 internal static class Golden
@@ -60,7 +60,7 @@ internal static class Golden
         }
     }
 
-    internal static void Check(string name, byte[] rgba, int width, int height, int tolerance, int outliersAllowed = 0, [CallerFilePath] string callerFilePath = "")
+    internal static void Check(string name, byte[] rgba, int width, int height, int tolerance, [CallerFilePath] string callerFilePath = "")
     {
         // Compile-time paths are repo-relative ("./src/...", the build-wide PathMap), which is also how the references are named in the assembly.
         string callerDir = Path.GetDirectoryName(callerFilePath) ?? throw new InvalidOperationException($"caller file path '{callerFilePath}' has no directory to resolve the goldens dir from");
@@ -74,7 +74,7 @@ internal static class Golden
         else
         {
             string goldensDir = ResourceDir(goldensRelative);
-            failure = Compare(ReadEmbedded(goldensDir, name), goldensDir, OperatingSystem.IsBrowser() ? new ReportDump() : FileDump.Cleaned(Path.Combine(AppContext.BaseDirectory, "golden-failures"), name), name, rgba, width, height, tolerance, outliersAllowed);
+            failure = Compare(ReadEmbedded(goldensDir, name), goldensDir, OperatingSystem.IsBrowser() ? new ReportDump() : FileDump.Cleaned(Path.Combine(AppContext.BaseDirectory, "golden-failures"), name), name, rgba, width, height, tolerance);
         }
         if (failure != null)
         {
@@ -196,9 +196,9 @@ internal static class Golden
     }
 
     // The file-based comparison GoldenInfraTests drive: reference files in goldensDir, dumps into dumpDir.
-    internal static string? CheckCore(string goldensDir, string dumpDir, string name, byte[] rgba, int width, int height, int tolerance, int outliersAllowed = 0)
+    internal static string? CheckCore(string goldensDir, string dumpDir, string name, byte[] rgba, int width, int height, int tolerance)
     {
-        return Compare(ReadFiles(goldensDir, name), goldensDir, FileDump.Cleaned(dumpDir, name), name, rgba, width, height, tolerance, outliersAllowed);
+        return Compare(ReadFiles(goldensDir, name), goldensDir, FileDump.Cleaned(dumpDir, name), name, rgba, width, height, tolerance);
     }
 
     // Always returns a failure message: a bless run is deliberately red, so the variable lingering in a shell or CI can never self-bless a run green. The new reference is embedded by the next build, which is why verifying it means rebuilding.
@@ -302,7 +302,7 @@ internal static class Golden
     }
 
     // `goldensDir` is only for the message: where to copy the actual image to approve it.
-    private static string? Compare(ReferenceSet references, string goldensDir, GoldenDump dump, string name, byte[] rgba, int width, int height, int tolerance, int outliersAllowed)
+    private static string? Compare(ReferenceSet references, string goldensDir, GoldenDump dump, string name, byte[] rgba, int width, int height, int tolerance)
     {
         string actualName = DumpName(name, DumpActual);
         if (references.First == null)
@@ -340,7 +340,7 @@ internal static class Golden
         for (int index = 0; index < approved.Count; index++)
         {
             int count = approved[index].Image.CountBeyond(actual, tolerance);
-            if (count <= outliersAllowed)
+            if (count == 0)
             {
                 return null;
             }
@@ -378,7 +378,7 @@ internal static class Golden
         string? unapprovable = CheckExtra(actual, approved, tolerance);
         string approval = unapprovable == null ? $"if only this rasterizer draws it so, and rightly, copy the actual to {goldensDir}/{name}.<rasterizer>.png" : $"it can't be approved as one rasterizer's own look: {unapprovable}";
         string closestOf = approved.Count > 1 ? $", the closest of {approved.Count}" : "";
-        return $"golden '{name}': {failingCount} of {width * height} pixels exceed tolerance {tolerance} ({outliersAllowed} allowed); worst at ({x}, {y}): expected rgba {expected}, got {got}; reference {closestLocation}{closestOf}, actual {actualPath}, diff mask {diffPath} -- if the look was meant to change, re-bless natively with {UpdateEnvVar}=1; {approval}";
+        return $"golden '{name}': {failingCount} of {width * height} pixels exceed tolerance {tolerance}; worst at ({x}, {y}): expected rgba {expected}, got {got}; reference {closestLocation}{closestOf}, actual {actualPath}, diff mask {diffPath} -- if the look was meant to change, re-bless natively with {UpdateEnvVar}=1; {approval}";
     }
 
     // Why an image can't be an extra reference beside the `approved` ones, the first of them the golden's first; null if it can. The limits stop a badly broken image, not every one: a small element a pixel out of place passes them, and so does a thin one that is gone (a letter), so whoever approves an extra has to look at it.
