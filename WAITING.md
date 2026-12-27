@@ -194,12 +194,20 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 ## lavapipe: processes starting together segfault
 
 - **Since:** 2026-12-26 (ilmarinen's cs-native).
-- **Waiting on:** a mesa release whose `get_or_create_user_temp_dir` (`src/util/anon_file.c`) accepts `mkdir` failing with `EEXIST`, or a conda-forge `mesa-lavapipe` built with `memfd_create`, which never calls it. Without either, and without `XDG_RUNTIME_DIR`, mesa makes `/tmp/xdg-runtime-mesa-<uid>` for the file behind device memory, checking for it and then creating it, so of several processes that find it missing at once, all but the first fail. They show it as a segfault inside `vkEnumeratePhysicalDevices`, since lavapipe then destroys a half-made screen, reading a list it hasn't initialized yet (`llvmpipe_create_screen` in `src/gallium/drivers/llvmpipe/lp_screen.c`); a fix for that alone would only turn the segfault into a missing adapter. Both are in mesa 26.3.2 and on main as of 2026-12-26. Not reported upstream yet.
+- **Waiting on:** a mesa release whose `get_or_create_user_temp_dir` (`src/util/anon_file.c`) accepts `mkdir` failing with `EEXIST`, or a conda-forge `mesa-lavapipe` built with `memfd_create`, which never calls it. Without either, and without `XDG_RUNTIME_DIR`, mesa makes `/tmp/xdg-runtime-mesa-<uid>` for the file behind device memory, checking for it and then creating it, so of several processes that find it missing at once, all but the first fail. They show it as a segfault inside `vkEnumeratePhysicalDevices`, since lavapipe then destroys a half-made screen, reading a list it hasn't initialized yet (`llvmpipe_create_screen` in `src/gallium/drivers/llvmpipe/lp_screen.c`); a fix for that alone would only turn the segfault into a missing adapter. Both are in mesa 26.2.6 and 26.3.2, and on main as of 2026-12-26. Not reported upstream yet.
 - **What we do meanwhile:** resolving the software driver makes the directory before anything runs on it.
 - **Check:** `get_or_create_user_temp_dir` on mesa's main and in its latest release, and whether `nm -D` on the `libvulkan_lvp.so` of conda-forge's newest `mesa-lavapipe` lists `memfd_create`.
 - **Then:**
-  1. Bump `MESA` in `tools/lib/softvulkan.py` to a version with the fix, as the comment there says.
+  1. Bump `MESA` in `tools/lib/softvulkan.py` to a version with the fix, as the comment there says, once the entry below allows one past 26.2.
   2. Delete `mesa_temp_dir` and `ensure_mesa_temp_dir` from there, their tests, the bump comment's sentence about them, and the call in `tools/lib/toolchains.py`.
+
+## lavapipe 26.3: Firefox's WebGPU fails once half the machine's memory is in use
+
+- **Since:** 2026-12-27.
+- **Waiting on:** a conda-forge `mesa-lavapipe` built with `mallinfo2` (glibc 2.33 or later; its builds target 2.17), or a mesa release that fixes what `lvp_GetPhysicalDeviceMemoryProperties2` (`src/gallium/frontends/lavapipe/lvp_device.c`) reports without it. Since 26.3.0 ([mesa!44486](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44486)) lavapipe gives the machine's available memory as the heap's budget, meant to be compared with the process's own use; built without `mallinfo2` it still gives everything in use on the machine as the usage. Firefox has wgpu refuse an allocation that would take usage past 95% of the budget, so with less than about 51% of memory available every WebGPU device fails with "Not enough memory left", on 26.3.2 at 50% available and not at 53%. Before 26.3 the budget was all of the machine's memory, so the pinned 26.2.6 fails the same way only with less than about 5% available. The same code is on main as of 2026-12-27; not reported upstream.
+- **What we do meanwhile:** pin mesa 26.2.6, the last conda-forge build before the change.
+- **Check:** whether `nm -D` on the `libvulkan_lvp.so` of conda-forge's newest `mesa-lavapipe` lists `mallinfo2`, or the function's branch without it no longer takes the usage from the machine's total memory.
+- **Then:** bump `MESA` in `tools/lib/softvulkan.py` as the comment there says, and drop its "Not 26.3 or later" paragraph.
 
 ## The threaded web build rebuilds Rust's std on stable
 

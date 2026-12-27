@@ -26,8 +26,10 @@ ICD_ENV = "BUCKMINSTER_SOFTWARE_VULKAN_ICD"
 # Set to "pinned" to never use a system lavapipe.
 PINNED_ENV = "BUCKMINSTER_SOFTWARE_VULKAN"
 
+# Not 26.3 or later as conda-forge builds them, on which Firefox's WebGPU fails whenever about half the machine's memory is in use, so a green test-all doesn't clear a bump: first do the check in WAITING.md "lavapipe 26.3: Firefox's WebGPU fails once half the machine's memory is in use".
+#
 # Bumping: change MESA, run `./tool.bat provision --relock-lavapipe`, and rerun test-all here, on ilmarinen and on CI (every platform's goldens, since the native ones are made on this rasterizer). Recheck mesa_temp_dir's path against the new version too (WAITING.md "lavapipe: processes starting together segfault").
-MESA = "26.3.2"
+MESA = "26.2.6"
 MESA_SPEC = f"mesa-lavapipe=={MESA}"
 # What the lock holds: lavapipe with everything it needs, and patchelf, which the install's finish renames its libraries with (isolate).
 _SPECS = (MESA_SPEC, "patchelf")
@@ -42,7 +44,7 @@ _MANIFEST = "buckminster_lvp_icd.json"
 _DRIVER = os.path.join("lib", "libvulkan_lvp.so")
 # Appended to the name of every library the pinned lavapipe loads (isolate), so none is ever the system's.
 PRIVATE_SUFFIX = ".buckminster"
-# Libraries the pinned lavapipe shares with the process rather than isolating, since the process hands it their objects or there must be one per process: the X connection a window system integration receives (winit's xcb connection, which lavapipe's own copy of libxcb would drive out of step with the process's, hanging the X server), and the C++ runtime and unwinder (two libstdc++ in one process break each other's locale state, which the validation layer then trips over). Each still comes with the install, for a process that hasn't loaded one; a process that has loads lavapipe only if its copy is new enough (libstdc++ from GCC 12 on, libxcb 1.15 on). Wayland's client library stays private, since lavapipe needs a newer one than Ubuntu 24.04's that Firefox loads first: accepted limitation, the pinned lavapipe can't present to a Wayland surface the process made with its own, and the tests present only to X11.
+# Libraries the pinned lavapipe shares with the process rather than isolating, since the process hands it their objects or there must be one per process: the X connection a window system integration receives (winit's xcb connection, which lavapipe's own copy of libxcb would drive out of step with the process's, hanging the X server), and the C++ runtime and unwinder (two libstdc++ in one process break each other's locale state, which the validation layer then trips over). Each still comes with the install, for a process that hasn't loaded one; a process that has loads lavapipe only if its copy is new enough (libstdc++ from GCC 12 on, libxcb 1.15 on). Accepted limitation: the pinned lavapipe can't present to Wayland, and the tests present only to X11. conda-forge's 26.2 is built without Wayland; its 26.3 needs a newer client library than Ubuntu 24.04's that Firefox loads first, so that one would stay private and still couldn't present to a surface the process made with its own.
 _SHARED = frozenset({"libxcb.so.1", "libX11-xcb.so.1", "libXau.so.6", "libXdmcp.so.6", "libgcc_s.so.1", "libstdc++.so.6"})
 # What lavapipe may need from outside its install: glibc's own libraries, which every Linux has. Anything else must come with it.
 _GLIBC = frozenset({"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"})
