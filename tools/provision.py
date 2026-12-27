@@ -68,11 +68,11 @@ def run(arguments: cli.Arguments) -> None:
         try:
             session = provision.Session.from_environment(util.repo_root())
             androidsdk.accept(session)
-            androidsdk.ensure(session, androidsdk.DEVICE_PACKAGES)
         except provision.Abort as error:
             print(f"Error: {error}")
             sys.exit(1)
-        print("The Android SDK's packages are in place.")
+        toolchains.ensure_toolchains(toolchains.ANDROID_NEEDS)
+        print("Everything the Android tests need is in place.")
         return
     if arguments[RELOCK_LAVAPIPE]:
         repo = util.repo_root()
@@ -87,6 +87,11 @@ def run(arguments: cli.Arguments) -> None:
     if resolve is not None:
         needs = toolchains.command_needs(resolve)
         assert needs is not None, "the vocabulary holds only commands with NEEDS"
+        try:
+            needs = toolchains.without_unusable_android(needs)
+        except provision.Abort as error:
+            print(f"Error: {error}")
+            sys.exit(1)
         tc = toolchains.ensure_toolchains(needs)
         if tc.has(toolchains.Need.RUST):
             # From src/, where rust-toolchain.toml makes rustup install the pin.

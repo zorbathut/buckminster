@@ -103,6 +103,8 @@ _DESKTOP_HOLD = "desktop"
 # The hold every row running a browser, one needing a browser toolchain, takes on a shared desktop (sections.HOLDS).
 _BROWSER_HOLD = "browser"
 BROWSER_NEEDS = frozenset({Need.CHROME, Need.FIREFOX, Need.SAFARI})
+# The hold every row using the run's one Android device takes (sections.HOLDS).
+ANDROID_HOLD = "android"
 # The hold every Safari row takes, wherever it runs (sections.HOLDS).
 _SAFARI_HOLD = "safari"
 # The hold every row using the run's simulator takes (sections.HOLDS).
@@ -163,10 +165,10 @@ def target_names(rows: Sequence[Row[ContextT]]) -> list[str]:
 
 
 def holds_on(row: Row[ContextT], platform: Platform) -> tuple[str, ...]:
-    """What the row holds when it runs on `platform`: its own holds; on a shared desktop, the desktop for a desktop row and the browser for a row running one; safaridriver's one session for a Safari row; and the run's one simulator for a row using it."""
+    """What the row holds when it runs on `platform`: its own holds; on a shared desktop, the desktop for a desktop row and the browser for a row running one; safaridriver's one session for a Safari row; and the run's one simulator or Android device for a row using it."""
     shared = platform.shared_desktop
     needs = toolchain_needs([row])
-    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and shared else ()) + ((_BROWSER_HOLD,) if needs & BROWSER_NEEDS and shared else ()) + ((_SAFARI_HOLD,) if Need.SAFARI in needs else ()) + ((_SIMULATOR_HOLD,) if Need.SIMULATOR in needs else ())
+    return row.holds + ((_DESKTOP_HOLD,) if row.desktop and shared else ()) + ((_BROWSER_HOLD,) if needs & BROWSER_NEEDS and shared else ()) + ((_SAFARI_HOLD,) if Need.SAFARI in needs else ()) + ((_SIMULATOR_HOLD,) if Need.SIMULATOR in needs else ()) + ((ANDROID_HOLD,) if Need.ANDROID_DEVICE in needs else ())
 
 
 def _reasons(row: Row[ContextT], platform: Platform) -> list[str]:

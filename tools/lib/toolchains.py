@@ -12,6 +12,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 
+from lib import androidsdk
 from lib import binaryid
 from lib import dxc
 from lib import notices
@@ -34,6 +35,8 @@ class Need(enum.Enum):
     FIREFOX = "firefox"
     # The system's Safari and its safaridriver, enabled for automation: never ours (PLAN.md "Install-requirement policy"), and nothing to provision off macOS, where no Safari row runs.
     SAFARI = "safari"
+    # The Android emulator and what a virtual device runs on (lib/androidsdk.py DEVICE_PACKAGES), under Google's license, which the user accepts first.
+    ANDROID_DEVICE = "android-device"
     WINDOWED_SMOKE = "windowed-smoke"
     # A software Vulkan driver, for native rendering on machines with no GPU: lavapipe on Linux.
     SOFTWARE_VULKAN = "software-vulkan"
@@ -73,6 +76,21 @@ def command_needs(command: str) -> frozenset[Need] | None:
     if not isinstance(needs, frozenset) or not all(isinstance(need, Need) for need in needs):  # pyright: ignore[reportUnknownVariableType]
         raise RuntimeError(f"tools/{command}.py: NEEDS must be a frozenset of toolchains.Need")
     return frozenset(need for need in needs if isinstance(need, Need))  # pyright: ignore[reportUnknownVariableType]
+
+
+# What every Android need waits on (androidsdk.unusable).
+ANDROID_NEEDS = frozenset({Need.ANDROID_DEVICE})
+
+
+def without_unusable_android(needs: frozenset[Need]) -> frozenset[Need]:
+    """`needs` less the Android ones where this machine can't have them, saying so: for `provision --resolve`, which readies a machine for whatever of a command it can run, and mustn't stop at a license nobody there has accepted."""
+    if not needs & ANDROID_NEEDS:
+        return needs
+    reason = androidsdk.unusable()
+    if reason is None:
+        return needs
+    print(f"Leaving out what the Android rows need: {reason}.")
+    return needs - ANDROID_NEEDS
 
 
 class Toolchains:
@@ -125,6 +143,11 @@ class Toolchains:
     @property
     def safaridriver(self) -> str:
         return self._get(Need.SAFARI)
+
+    @property
+    def android_sdk(self) -> str:
+        """The root of the SDK packages a virtual device needs (androidemulator.for_run)."""
+        return self._get(Need.ANDROID_DEVICE)
 
     @property
     def vulkan_layer_dir(self) -> str | None:
@@ -192,6 +215,9 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
         if Need.SAFARI in needs and sys.platform.startswith("darwin"):
             resolved[Need.SAFARI] = _ensure_safaridriver()
             prerequisites += _SAFARI_PREREQUISITES
+        if Need.ANDROID_DEVICE in needs:
+            prerequisites.append(_KVM)
+            resolved[Need.ANDROID_DEVICE] = androidsdk.ensure(session, androidsdk.DEVICE_PACKAGES)
         # The browsers' no-sync shim is built from source (lib/nosync.py), with the compiler Rust's linker needs.
         browsers_here = (Need.CHROME in needs or Need.FIREFOX in needs) and sys.platform.startswith("linux")
         if browsers_here and _COMPILER not in prerequisites and _CXX_COMPILER not in prerequisites:
@@ -1301,3 +1327,15 @@ def _firefox_libraries(firefox: str) -> provision.Prerequisite:
         packages=_FIREFOX_PACKAGES,
         manual=f"install the libraries `LD_LIBRARY_PATH={directory} ldd {libxul}` reports as not found",
     )
+
+
+# --- Android: the virtual device's prerequisite ---
+
+
+# No command: whether this account may use KVM is the machine's owner's to say, and nothing to install.
+_KVM = provision.Prerequisite(
+    name=f"{androidsdk.KVM}, readable and writable",
+    purpose="the Android emulator, which is unusably slow without the processor's virtualization",
+    present=androidsdk.kvm_usable,
+    manual="turn on virtualization in the machine's firmware settings if /dev/kvm doesn't exist; otherwise add your account to the group that owns it (`sudo usermod -aG kvm $USER`, then log in again)",
+)

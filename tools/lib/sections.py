@@ -37,6 +37,8 @@ HOLDS: Mapping[str, int] = {
     "safari": 1,
     # The run's one iOS Simulator device (lib/simulator.py).
     "simulator": 1,
+    # The run's one virtual Android device (lib/androidemulator.py), which is there only while a section holds it or will (Resources).
+    "android": 1,
 }
 
 # How many sections run at once.

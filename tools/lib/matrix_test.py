@@ -313,6 +313,13 @@ class ProjectRows(unittest.TestCase):
             self.assertFalse(found[0].run(None))
 
 
+class AndroidRows(unittest.TestCase):
+    def test_a_row_on_the_device_holds_it(self) -> None:
+        row = _row("on-device", WEB_A, extra=frozenset({toolchains.Need.ANDROID_DEVICE}))
+        self.assertEqual(matrix.holds_on(row, matrix.Platform.LINUX), ("android",))
+        self.assertIn("android", sections.HOLDS)
+
+
 class DesktopOptIn(unittest.TestCase):
     # The opt-in is process environment, so each test sets it both ways around itself.
     def setUp(self) -> None:

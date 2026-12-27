@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from lib import androidsdk
 from lib import provision
 from lib import softvulkan
 from lib import toolchains
@@ -63,6 +64,18 @@ class Needs(unittest.TestCase):
         self.assertEqual(tc.cargo, "cargo")
         with self.assertRaises(RuntimeError):
             _ = tc.chrome
+
+
+class AndroidNeeds(unittest.TestCase):
+    def test_a_machine_is_readied_without_them_until_it_can_have_them(self) -> None:
+        needs = toolchains.ANDROID_NEEDS | {toolchains.Need.NODE}
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            with mock.patch.object(androidsdk, "unusable", return_value=None):
+                self.assertEqual(toolchains.without_unusable_android(needs), needs)
+            self.assertEqual(out.getvalue(), "")
+            with mock.patch.object(androidsdk, "unusable", return_value="not accepted yet"):
+                self.assertEqual(toolchains.without_unusable_android(needs), {toolchains.Need.NODE})
+            self.assertIn("not accepted yet", out.getvalue())
 
 
 class DownloadTables(unittest.TestCase):
