@@ -8,12 +8,14 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
+> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`, and `input` over the ones a focus change touches), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
 
 ```rust
 pub mod handle;
 
 pub mod held;
+
+pub mod input;
 
 pub mod keys;
 
@@ -293,6 +295,45 @@ impl<K: PartialEq> DroppedKeys<K> {
 
     /// Forgets `window`'s dropped presses, at a focus loss: their releases may never come, and must not swallow a later real one. Not at a focus gain, which a platform's synthesized presses may come before or after.
     pub fn forget_window(&mut self, window: Rid<Window>);
+}
+```
+
+### `crate::input`
+
+> What is held in a host's windows and which of them has focus, together, because losing focus ends what is held: the one place that sequence is written, so the hosts agree by construction (ARCHITECTURE "Hosts behave alike"). A host feeds its raw reports to the trackers in here, and its focus changes to the whole.
+
+```rust
+/// One host's input state across its windows. `K` is the platform's own key identity and `B` its mouse buttons'.
+pub struct WindowInput<K, B> {
+    /// Cleared on every focus change, gain included: releases made while unfocused never arrive.
+    pub modifier_keys_held: ModifierKeysHeld<K>,
+    pub keys: KeyTracker<K>,
+    pub mouse: MouseTracker<B>,
+
+    /// Keys pressed into a composition, which are the IME's.
+    pub ime_keys: DroppedKeys<K>,
+    /* private fields */
+}
+
+impl<K, B> Default for WindowInput<K, B>;
+
+impl<K: PartialEq, B: PartialEq> WindowInput<K, B> {
+    /// `window` gained or lost focus. A loss first releases every mouse button and key still down in it, cancelled and with no modifiers, as X11 reports focus-out releases: the platform's own go wherever focus went, or, under the web's pointer capture, arrive late and pair with nothing.
+    pub fn focus_changed(
+        &mut self,
+        events: &mut EventQueue,
+        window: Rid<Window>,
+        focused: bool,
+    );
+
+    /// Whether any window has focus.
+    pub fn any_focused(&self) -> bool;
+
+    /// `window` has focus no longer, with nothing to report: its native window died, so no focus loss will come.
+    pub fn unfocus(&mut self, window: Rid<Window>);
+
+    /// Forgets a destroyed window, reporting nothing for it.
+    pub fn forget(&mut self, window: Rid<Window>);
 }
 ```
 

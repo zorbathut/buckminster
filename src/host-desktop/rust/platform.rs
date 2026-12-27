@@ -26,22 +26,21 @@ use buckminster_core::ffi::{FfiCode, FfiError, Flags, buckminster_export};
 use buckminster_core::rid::{Rid, RidAllocator};
 use buckminster_core::thread::ThreadOwner;
 use buckminster_input::keycode::KeyCode;
-use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_input::semantics::SemanticUpdate;
 use buckminster_input::{KeyModifiers, MouseButton};
 use buckminster_windowing::held::DroppedKeys;
-use buckminster_windowing::keys::KeyTracker;
+use buckminster_windowing::input::WindowInput;
 use buckminster_windowing::text::TextNormalizer;
 use buckminster_windowing::{
-    EventSemanticAction, EventSemanticsActive, EventWindowCloseRequested, EventWindowFocusChanged,
-    EventWindowLost, WindowSizeUnit,
+    EventSemanticAction, EventSemanticsActive, EventWindowCloseRequested, EventWindowLost,
+    WindowSizeUnit,
 };
 
 use crate::semantics;
 
 use buckminster_windowing::handle;
 use buckminster_windowing::metrics::WindowMetrics;
-use buckminster_windowing::mouse::{MouseTracker, PIXELS_PER_NOTCH};
+use buckminster_windowing::mouse::PIXELS_PER_NOTCH;
 
 // Built from the same keycode list as KeyCode, so the two can't fork. winit's KeyCode is #[non_exhaustive], so variants winit adds later degrade to Unidentified rather than failing the build: accepted, since Unidentified is loud in name and the exhaustive C#<->Rust check still holds.
 macro_rules! winit_mapping {
@@ -143,12 +142,8 @@ struct App {
     next_create_token: u64,
     // One field, not per-window: the keyboard is one device, key events only reach the focused window, and winit re-delivers modifier state on focus change, so it self-corrects (including after a ModifiersChanged dropped for a destroyed window).
     modifiers: Flags<KeyModifiers>,
-    // Process-wide like `modifiers`. Cleared on every focus change, gain included: releases made while unfocused never arrive, nor does focus loss for a destroyed window.
-    modifier_keys_held: ModifierKeysHeld<PhysicalKey>,
-    mouse: MouseTracker<winit::event::MouseButton>,
-    keys: KeyTracker<PhysicalKey>,
+    input: WindowInput<PhysicalKey, winit::event::MouseButton>,
     metrics: WindowMetrics,
-    ime_keys: DroppedKeys<PhysicalKey>,
     // Keys down since before focus came, which winit reports a synthetic press for on X11 and Windows.
     unseen_keys: DroppedKeys<PhysicalKey>,
     text: TextNormalizer,
@@ -158,8 +153,6 @@ struct App {
     pastes: Vec<Rid<handle::Window>>,
     // What AccessKit's handlers asked, from their own threads, reported at the next pump.
     access_requests: semantics::Requests,
-    // The windows winit last said have focus: more than one only between one's loss and another's gain.
-    focused: Vec<Rid<handle::Window>>,
     #[cfg(feature = "gamepad")]
     pads: buckminster_gamepad::desktop::DesktopPads,
 }
@@ -175,17 +168,13 @@ impl App {
             create_results: Vec::new(),
             next_create_token: 1,
             modifiers: Flags::empty(),
-            modifier_keys_held: ModifierKeysHeld::default(),
-            mouse: MouseTracker::default(),
-            keys: KeyTracker::default(),
+            input: WindowInput::default(),
             metrics: WindowMetrics::default(),
-            ime_keys: DroppedKeys::default(),
             unseen_keys: DroppedKeys::default(),
             text: TextNormalizer::default(),
             clipboard: None,
             pastes: Vec::new(),
             access_requests: semantics::Requests::default(),
-            focused: Vec::new(),
             #[cfg(feature = "gamepad")]
             pads: buckminster_gamepad::desktop::DesktopPads::default(),
         }
@@ -447,26 +436,14 @@ impl ApplicationHandler for App {
             }
             // Only a death outside the engine reaches here: window_destroy untracks a window before dropping it, and a backend that reports that drop at all does so in a later dispatch, where the lookup above drops it (Windows replays it early in the next pump, before about_to_wait creates new windows, and X11 hands out XIDs incrementally, so no new window has taken the id). The entry stays, over a dead native window, until C# destroys the Window in reply.
             WindowEvent::Destroyed => {
-                self.focused.retain(|known| *known != rid);
+                self.input.unfocus(rid);
                 self.events.push(&EventWindowLost { window: rid });
             }
             WindowEvent::Focused(focused) => {
-                self.focused.retain(|known| *known != rid);
-                if focused {
-                    self.focused.push(rid);
-                }
                 if !focused {
-                    // Their releases go wherever focus went (on Wayland and macOS winit synthesizes none), so they are released here first.
-                    self.mouse.release_all(&mut self.events, rid);
-                    self.keys.release_all(&mut self.events, rid);
-                    self.ime_keys.forget_window(rid);
                     self.unseen_keys.forget_window(rid);
                 }
-                self.modifier_keys_held.clear();
-                self.events.push(&EventWindowFocusChanged {
-                    window: rid,
-                    focused,
-                });
+                self.input.focus_changed(&mut self.events, rid, focused);
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 // Replaced wholesale, never merged, which is what makes it self-correcting.
@@ -488,7 +465,7 @@ impl ApplicationHandler for App {
                 }
                 // Every report the platform made, so a modifier down since before focus still counts once its key is known.
                 let bit = modifier_bit(&event.key_without_modifiers());
-                let modifiers = self.modifier_keys_held.modifiers_for_event(
+                let modifiers = self.input.modifier_keys_held.modifiers_for_event(
                     self.modifiers,
                     event.physical_key,
                     bit,
@@ -497,6 +474,7 @@ impl ApplicationHandler for App {
                 // Windows reports a key the IME takes as Process; the other platforms never deliver one.
                 let taken = event.logical_key == Key::Named(NamedKey::Process);
                 if !self
+                    .input
                     .ime_keys
                     .deliver(rid, event.physical_key, pressed, taken)
                 {
@@ -508,7 +486,7 @@ impl ApplicationHandler for App {
                     .deliver(rid, event.physical_key, pressed, is_synthetic)
                 {
                     let character = key_character(&event.key_without_modifiers());
-                    self.keys.key(
+                    self.input.keys.key(
                         &mut self.events,
                         rid,
                         event.physical_key,
@@ -540,13 +518,13 @@ impl ApplicationHandler for App {
                 self.text.preedit(&mut self.events, rid, "", None);
             }
             WindowEvent::CursorEntered { .. } => {
-                self.mouse.crossed(&mut self.events, rid, true);
+                self.input.mouse.crossed(&mut self.events, rid, true);
             }
             WindowEvent::CursorLeft { .. } => {
-                self.mouse.crossed(&mut self.events, rid, false);
+                self.input.mouse.crossed(&mut self.events, rid, false);
             }
             WindowEvent::CursorMoved { position, .. } => {
-                self.mouse.moved(
+                self.input.mouse.moved(
                     &mut self.events,
                     rid,
                     position.x as f32,
@@ -555,7 +533,7 @@ impl ApplicationHandler for App {
                 );
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                self.mouse.button(
+                self.input.mouse.button(
                     &mut self.events,
                     rid,
                     button,
@@ -573,7 +551,8 @@ impl ApplicationHandler for App {
                     .scale_factor();
                 let (x, y) = wheel_notches(delta, scale_factor);
                 // winit puts no position on a wheel turn, so there is no fallback for one before any move.
-                self.mouse
+                self.input
+                    .mouse
                     .wheel(&mut self.events, rid, x, y, None, self.modifiers);
             }
             _ => {}
@@ -669,7 +648,7 @@ fn pump_once(state: &mut PlatformState) {
     // The pump's end, when the focus it ends with is known.
     #[cfg(feature = "gamepad")]
     {
-        let focused = !state.app.focused.is_empty();
+        let focused = state.app.input.any_focused();
         state.app.pads.pump(&mut state.app.events, focused);
     }
 }
@@ -774,11 +753,8 @@ fn window_destroy(window: Rid<handle::Window>) -> Result<(), FfiError> {
         match state.app.windows.remove(window) {
             Ok(entry) => {
                 state.app.by_winit_id.remove(&entry.window.id());
-                state.app.mouse.forget(window);
-                state.app.keys.forget(window);
-                state.app.ime_keys.forget_window(window);
+                state.app.input.forget(window);
                 state.app.unseen_keys.forget_window(window);
-                state.app.focused.retain(|known| *known != window);
                 state.app.metrics.forget(window);
                 state.app.text.forget(window);
                 // Closes the window unless a live render surface still owns a clone of the Arc; then it survives untracked until that surface is destroyed. Correct order is surface-then-window; the surface's clone makes the wrong order safe, not invisible.

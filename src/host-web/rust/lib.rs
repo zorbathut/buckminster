@@ -15,15 +15,12 @@ use buckminster_core::rid::{Rid, RidAllocator};
 #[cfg(target_os = "emscripten")]
 use buckminster_core::thread::ThreadOwner;
 use buckminster_input::keycode::KeyCode;
-use buckminster_input::modifiers::ModifierKeysHeld;
 use buckminster_input::{KeyModifiers, MouseButton, TextDeleteDirection};
 use buckminster_windowing::handle::Window;
-use buckminster_windowing::held::DroppedKeys;
-use buckminster_windowing::keys::KeyTracker;
+use buckminster_windowing::input::WindowInput;
 use buckminster_windowing::metrics::WindowMetrics;
-use buckminster_windowing::mouse::MouseTracker;
 use buckminster_windowing::text::TextNormalizer;
-use buckminster_windowing::{EventSemanticAction, EventSemanticsActive, EventWindowFocusChanged};
+use buckminster_windowing::{EventSemanticAction, EventSemanticsActive};
 
 struct WebWindow {
     // The canvas's element id, and the selector naming it.
@@ -171,19 +168,11 @@ static EVENT_QUEUES: Mutex<Option<RidAllocator<handle::WebEvents, WebEvents>>> =
 
 struct WebEvents {
     events: EventQueue,
-    // By DOM `code`, which names even a key KeyCode doesn't. Cleared on every focus change, as desktop's is.
-    modifier_keys_held: ModifierKeysHeld<String>,
-    // By DOM `code`: a canvas losing focus gets no key-up for what is held, so focus loss releases it.
-    keys: KeyTracker<String>,
-    // Buttons by their DOM `button` number. A window destroyed with buttons down leaves its state until the queue goes, as its keys do.
-    mouse: MouseTracker<i32>,
+    // Keys by DOM `code`, which names even a key KeyCode doesn't; buttons by their DOM `button` number.
+    input: WindowInput<String, i32>,
     // Seeded per window at creation (web_events_window_created), forgotten at its destruction (web_events_window_destroyed).
     metrics: WindowMetrics,
-    // Keys pressed into a composition, by DOM `code`: the page reports them, marked, and they and their releases go no further, as on desktop.
-    ime_keys: DroppedKeys<String>,
     text: TextNormalizer,
-    // The windows the page last said have focus: more than one only between a pump's loss and gain records.
-    focused: Vec<Rid<Window>>,
     #[cfg(feature = "gamepad")]
     pads: buckminster_gamepad::web::WebPads,
 }
@@ -220,13 +209,9 @@ fn web_events_create() -> Result<Rid<handle::WebEvents>, FfiError> {
     with_event_queues(|queues| {
         Ok(queues.insert(WebEvents {
             events: EventQueue::new(),
-            modifier_keys_held: ModifierKeysHeld::default(),
-            keys: KeyTracker::default(),
-            mouse: MouseTracker::default(),
+            input: WindowInput::default(),
             metrics: WindowMetrics::default(),
-            ime_keys: DroppedKeys::default(),
             text: TextNormalizer::default(),
-            focused: Vec::new(),
             #[cfg(feature = "gamepad")]
             pads: buckminster_gamepad::web::WebPads::default(),
         }))
@@ -254,9 +239,7 @@ fn web_events_window_destroyed(
     window: Rid<Window>,
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web events window destroyed", |queue| {
-        queue.keys.forget(window);
-        queue.ime_keys.forget_window(window);
-        queue.focused.retain(|focused| *focused != window);
+        queue.input.forget(window);
         queue.metrics.forget(window)
     })
 }
@@ -334,7 +317,7 @@ fn web_events_push(queue: Rid<handle::WebEvents>, records: &str) -> Result<(), F
     // The pump's end, when the focus it ends with is known.
     #[cfg(feature = "gamepad")]
     with_event_queue(queue, "web events push", |queue| {
-        let focused = !queue.focused.is_empty();
+        let focused = queue.input.any_focused();
         queue.pads.pump(&mut queue.events, focused);
     })?;
     Ok(())
@@ -707,28 +690,16 @@ fn web_event_scale_changed(
     })
 }
 
-/// Queues a window's focus gain or loss. A loss first releases every key and mouse button still down in the window, cancelled and with no modifiers, as X11 reports focus-out releases.
+/// Queues a window's focus gain or loss.
 fn web_event_focus_changed(
     queue: Rid<handle::WebEvents>,
     window: Rid<Window>,
     focused: bool,
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event focus changed", |queue| {
-        queue.focused.retain(|known| *known != window);
-        if focused {
-            queue.focused.push(window);
-        }
-        if !focused {
-            // Buttons too: under pointer capture their releases still arrive, but desktop's don't, so they are released here as there, and the late ones pair with nothing.
-            queue.mouse.release_all(&mut queue.events, window);
-            queue.keys.release_all(&mut queue.events, window);
-            queue.ime_keys.forget_window(window);
-        }
-        // Releases made while unfocused never arrive.
-        queue.modifier_keys_held.clear();
         queue
-            .events
-            .push(&EventWindowFocusChanged { window, focused });
+            .input
+            .focus_changed(&mut queue.events, window, focused);
     })
 }
 
@@ -747,12 +718,15 @@ fn web_event_key(
     with_event_queue(queue, "web event key", |queue| {
         // Every report the page made, as on desktop.
         let bit = modifier_bit(code, key);
-        let held =
-            queue
-                .modifier_keys_held
-                .modifiers_for_event(modifiers, code.to_string(), bit, pressed);
+        let held = queue.input.modifier_keys_held.modifiers_for_event(
+            modifiers,
+            code.to_string(),
+            bit,
+            pressed,
+        );
         // A key pressed into a composition is the IME's: it and its release go no further.
         if !queue
+            .input
             .ime_keys
             .deliver(window, code.to_string(), pressed, composing && pressed)
         {
@@ -760,7 +734,7 @@ fn web_event_key(
         }
         let keycode = KeyCode::from_name(code).unwrap_or(KeyCode::Unidentified);
         let character = key_character(key, modifiers);
-        queue.keys.key(
+        queue.input.keys.key(
             &mut queue.events,
             window,
             code.to_string(),
@@ -888,6 +862,7 @@ fn web_event_mouse(
     with_event_queue(queue, "web event mouse", |queue| {
         let (x, y) = device_position(x, y, css_width, css_height, device_width, device_height);
         queue
+            .input
             .mouse
             .moved(&mut queue.events, window, x, y, modifiers);
         if button >= 0 {
@@ -897,7 +872,7 @@ fn web_event_mouse(
                 PointerEvent::Up => false,
                 PointerEvent::Move => buttons & dom_button_bit(button) != 0,
             };
-            queue.mouse.button(
+            queue.input.mouse.button(
                 &mut queue.events,
                 window,
                 button,
@@ -916,7 +891,7 @@ fn web_event_mouse_crossed(
     over: bool,
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event mouse crossed", |queue| {
-        queue.mouse.crossed(&mut queue.events, window, over);
+        queue.input.mouse.crossed(&mut queue.events, window, over);
     })
 }
 
@@ -938,7 +913,7 @@ fn web_event_mouse_wheel(
     let (notches_x, notches_y) = wheel_notches(wheel_delta_x, wheel_delta_y);
     with_event_queue(queue, "web event mouse wheel", |queue| {
         let at = device_position(x, y, css_width, css_height, device_width, device_height);
-        queue.mouse.wheel(
+        queue.input.mouse.wheel(
             &mut queue.events,
             window,
             notches_x,
@@ -955,7 +930,7 @@ fn web_event_mouse_cancel(
     window: Rid<Window>,
 ) -> Result<(), FfiError> {
     with_event_queue(queue, "web event mouse cancel", |queue| {
-        queue.mouse.release_all(&mut queue.events, window);
+        queue.input.mouse.release_all(&mut queue.events, window);
     })
 }
 
@@ -984,8 +959,8 @@ mod tests {
     use super::*;
     use buckminster_core::event::EventPayload;
     use buckminster_windowing::{
-        EventKey, EventTextDelete, EventTextInsert, EventTextPreedit, EventWindowResized,
-        EventWindowScaleChanged,
+        EventKey, EventTextDelete, EventTextInsert, EventTextPreedit, EventWindowFocusChanged,
+        EventWindowResized, EventWindowScaleChanged,
     };
 
     // The same keys desktop's key_character pins, read from the DOM's `key`: the hosts agree where the web can know the answer.
