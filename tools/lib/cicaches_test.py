@@ -1,9 +1,13 @@
 """Unit tests for CI's cache definitions (lib/cicaches.py): keys that follow their sources, and what each cache holds."""
 
+# pyright: reportPrivateUsage=false
+
+import itertools
 import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from lib import cicaches
 from lib import provision
@@ -60,10 +64,27 @@ class CacheKeys(unittest.TestCase):
             block = text.split(f"{name}_paths<<BUCKMINSTER_CACHE_PATHS\n", 1)[1].split("\nBUCKMINSTER_CACHE_PATHS\n", 1)[0]
             self.assertEqual(block.split("\n"), cicaches.paths_of(name, util.repo_root()))
 
+    def test_a_dxc_built_from_source_is_cached_apart_and_outlives_other_pins_and_runner_images(self) -> None:
+        repo = util.repo_root()
+        excluded = f"!{provision.LOCAL_DIRNAME}/dxc"
+        with mock.patch.object(cicaches, "_builds_dxc", return_value=True):
+            self.assertIn(excluded, cicaches.paths_of("tools", repo))
+            self.assertFalse(set(cicaches.sources_of("dxc", repo)) & set(cicaches.sources_of("tools", repo)))
+        with mock.patch.object(cicaches, "_builds_dxc", return_value=False):
+            self.assertNotIn(excluded, cicaches.paths_of("tools", repo))
+            self.assertLessEqual(set(cicaches.sources_of("dxc", repo)), set(cicaches.sources_of("tools", repo)))
+        keys: list[dict[str, str]] = []
+        for image in ("test-image-1", "test-image-2"):
+            with mock.patch.dict(os.environ, {"ImageVersion": image}):
+                keys.append({name: cicaches.key_of(name, repo, ["global.json"]) for name in ("tools", "dxc")})
+        self.assertEqual(keys[0]["dxc"], keys[1]["dxc"])
+        self.assertNotEqual(keys[0]["tools"], keys[1]["tools"])
+
     def test_no_cache_holds_a_directory_it_excludes_part_of(self) -> None:
         # The exclusion would do nothing: the directory goes into the archive whole.
-        for name in cicaches.NAMES:
-            paths = cicaches.paths_of(name, util.repo_root())
+        for name, builds_dxc in itertools.product(cicaches.NAMES, (True, False)):
+            with mock.patch.object(cicaches, "_builds_dxc", return_value=builds_dxc):
+                paths = cicaches.paths_of(name, util.repo_root())
             for excluded in [path[1:] for path in paths if path.startswith("!")]:
                 self.assertIn(f"{os.path.dirname(excluded)}/*", paths)
                 self.assertFalse([path for path in paths if excluded.startswith(path + "/")], f"{name}: !{excluded} is inside a path the cache holds")

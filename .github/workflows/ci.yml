@@ -4,7 +4,7 @@
 # - Do NOT add raw cargo steps here: rustup resolves rust-toolchain.toml from the invocation cwd, so a root-cwd cargo call silently ignores the pin. Cargo runs only inside the tools (cwd=src/).
 # - No hand-written install steps: the tool provisions everything itself (tools/lib/provision.py), and BUCKMINSTER_PROVISION_YES makes its system-package prompts answer "install all", so CI runs exactly the provisioning users get. On Linux the runner's root-owned system .NET lacks the wasm workload, so the tool installs a local SDK into .tools/dotnet; on Windows the runner is admin, so the workload installs into the system SDK, which no cache holds, so each Windows job installs it again.
 # - `./tool.bat check` runs before anything builds: the build heals stale webgpu-sys bindings in place, and only check refuses them, so a check after a build would pass a commit whose bindings are stale.
-# - Caches hold downloads, never build trees: CI proves the from-scratch build a fresh clone gets, and a restored tree could let stale incremental state hide a regression. `./tool.bat provision --github-cache-outputs` defines them, keys and paths both (tools/lib/cicaches.py). What a job provisions and restores decides what lands in them, so keys carry more than the tool's: the install root's carries the target's family (CACHE_FAMILY), since a family's targets provision the same toolchains; cargo's and NuGet's carry the target, since the web variants restore different runtime packs and build-std's crates, falling back to a sibling's entry. The weekly scheduled run restores none, so provisioning from nothing keeps being proven.
+# - Caches hold downloads, never build trees of ours (a third party's compiler built from source, DXC, is as good as a download): CI proves the from-scratch build a fresh clone gets, and a restored tree could let stale incremental state hide a regression. `./tool.bat provision --github-cache-outputs` defines them, keys and paths both (tools/lib/cicaches.py). What a job provisions and restores decides what lands in them, so keys carry more than the tool's: the install root's carries the target's family (CACHE_FAMILY), since a family's targets provision the same toolchains; cargo's and NuGet's carry the target, since the web variants restore different runtime packs and build-std's crates, falling back to a sibling's entry. The weekly scheduled run restores none, so provisioning from nothing keeps being proven.
 name: ci
 on:
   push:
@@ -130,7 +130,7 @@ jobs:
         run: .\tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
       - *upload_failures
 
-  # As the Linux job, on the only Mac there is, GitHub's macOS runner, for the targets with a row macOS can run: the desktop one, whose rows run the engine natively on Metal, and the web ones, whose Safari rows are why the web targets are here. It has a list of its own, since macOS can't run the plain web target's rows; tools/lib/matrix_test.py pins it to the rows. Its desktop leg runs the static gates too, so clippy sees macOS's cfg. The timeout is a backstop well past a cold run's length, so a hang outside check's unit tests (which time out on their own) fails the job instead of running to GitHub's six-hour cap. Safari and the VM's GPU are the runner image's own, never pinned, and DXC, which Microsoft publishes no macOS build of, builds from source into the install root, so its cache holds it after the first run (ARCHITECTURE.md "The test matrix").
+  # As the Linux job, on the only Mac there is, GitHub's macOS runner, for the targets with a row macOS can run: the desktop one, whose rows run the engine natively on Metal, and the web ones, whose Safari rows are why the web targets are here. It has a list of its own, since macOS can't run the plain web target's rows; tools/lib/matrix_test.py pins it to the rows. Its desktop leg runs the static gates too, so clippy sees macOS's cfg. The timeout is a backstop well past a cold run's length, so a hang outside check's unit tests (which time out on their own) fails the job instead of running to GitHub's six-hour cap. Safari and the VM's GPU are the runner image's own, never pinned, and DXC, which Microsoft publishes no macOS build of, builds from source into the install root, once: it has a cache of its own, keyed by DXC's pin and recipe alone (ARCHITECTURE.md "The test matrix").
   macos:
     strategy:
       fail-fast: false
@@ -153,6 +153,26 @@ jobs:
       - *restore_tools
       - *restore_cargo
       - *restore_nuget
+      - &restore_dxc
+        name: Restore the DXC built from source
+        id: dxc
+        if: github.event_name != 'schedule'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.caches.outputs.dxc_paths }}
+          key: ${{ steps.caches.outputs.dxc_key }}
+      # Built and saved ahead of the tests, since a job that fails saves nothing after them, and would build it again on every push until it passed.
+      - &build_dxc
+        name: Build DXC where the cache had none
+        if: github.event_name != 'schedule' && steps.dxc.outputs.cache-hit != 'true'
+        run: ./tool.bat provision --resolve build
+      - &save_dxc
+        name: Save the DXC built from source
+        if: github.event_name != 'schedule' && steps.dxc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.caches.outputs.dxc_paths }}
+          key: ${{ steps.caches.outputs.dxc_key }}
       - name: Static gates, before anything builds (pyright for every platform, rustfmt, clippy over macOS cfg)
         if: matrix.target == 'desktop'
         run: ./tool.bat check
