@@ -75,6 +75,12 @@ const CRATES: &[(&str, Disposition)] = &[
         },
     ),
     (
+        "launcher-ios",
+        Disposition::Skip {
+            reason: "an iOS app's executable, no library API",
+        },
+    ),
+    (
         "rll",
         Disposition::Dump {
             package: "buckminster-rll",

@@ -814,7 +814,7 @@ def _rust_native(context: Context) -> bool:
 
 def _rust_ios_simulator(context: Context) -> bool:
     """The Rust suites inside the run's simulator, cargo handing each test binary to simctl, once all are built, since the build can run while the simulator boots. They run at the level of GPU validation the run does, which, like every variable, reaches a process inside only when simctl is told to pass it."""
-    triple = toolchains.IOS_SIMULATOR_TRIPLE
+    triple = notices.IOS_SIMULATOR_TRIPLE
     commands = [[context.tc.cargo, *suite.args(), "--target", triple] for suite in suites.RUST_IOS_SIMULATOR]
     for command in commands:
         if not _run_section([*command, "--no-run"], cwd=context.src, timeout=600):

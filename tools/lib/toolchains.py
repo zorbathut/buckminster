@@ -219,7 +219,7 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.DXC] = dxc.ensure(session)
         # After the prerequisites too: installing it runs the developer tools.
         if Need.IOS_SIMULATOR_NATIVE in needs and sys.platform.startswith("darwin"):
-            _ensure_rust_target(session, resolved[Need.RUST], IOS_SIMULATOR_TRIPLE)
+            _ensure_rust_target(session, resolved[Need.RUST], notices.IOS_SIMULATOR_TRIPLE)
             resolved[Need.IOS_SIMULATOR_NATIVE] = _checked_wgpu_native(session, wgpu_native_ios_simulator_artifact())
             if WGPU_NATIVE_OVERRIDE in os.environ:
                 print(f"{WGPU_NATIVE_OVERRIDE} names a wgpu-native for this machine; the iOS Simulator's stays the pinned release.")
@@ -881,10 +881,6 @@ def wgpu_native_artifact() -> provision.Artifact:
         assets={key: provision.Asset(url=f"https://github.com/gfx-rs/wgpu-native/releases/download/{tag}/{name}", probe="lib") for key, name in names.items()},
         unsupported=f"Download the matching archive for {tag} from https://github.com/gfx-rs/wgpu-native/releases, extract it, and point {WGPU_NATIVE_OVERRIDE} at the extracted directory.",
     )
-
-
-# The triple of a simulator on Apple silicon, the only Macs the engine builds the simulator's half on.
-IOS_SIMULATOR_TRIPLE = "aarch64-apple-ios-sim"
 
 
 def wgpu_native_ios_simulator_artifact() -> provision.Artifact:

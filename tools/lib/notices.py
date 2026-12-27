@@ -510,6 +510,8 @@ def native_notices(cargo: str, roots: tuple[str, ...], triple: str, features: li
 
 # --- wgpu-native ---
 
+# The triple of a simulator on Apple silicon, the only Macs the engine builds the simulator's half on.
+IOS_SIMULATOR_TRIPLE = "aarch64-apple-ios-sim"
 # The desktop triples the engine supports, which are the release triples whose wgpu-native notices are committed (one file each). The release CI builds each with `cargo build --release --target <triple>` and default features (wgpu-native's Makefile and .github/workflows/cd.yml), which is the resolution shipped_crates reproduces.
 WGPU_NATIVE_TRIPLES = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", "aarch64-apple-darwin")
 _WGPU_NATIVE_HEADER = re.compile(r"^wgpu-native (?P<tag>\S+): third-party notices \((?P<triple>[^)]+)\)$")
@@ -768,6 +770,8 @@ def native_notices_path(native_dir: str) -> str:
 DESKTOP_ROOT = "buckminster-host-desktop"
 WEB_ROOT = "buckminster-wasm-root"
 WEB_TRIPLE = "wasm32-unknown-emscripten"
+# The iOS app's executable, which starts .NET.
+IOS_LAUNCHER = "buckminster-launcher-ios"
 
 
 def gate(cargo: str, wgpu_native_tag: str) -> list[str]:
@@ -776,7 +780,7 @@ def gate(cargo: str, wgpu_native_tag: str) -> list[str]:
     overrides = load_overrides(overrides_dir())
     used = wgpu_native_used_overrides()
     problems: list[str] = []
-    for root, triple in [*[(DESKTOP_ROOT, triple) for triple in WGPU_NATIVE_TRIPLES], (WEB_ROOT, WEB_TRIPLE)]:
+    for root, triple in [*[(DESKTOP_ROOT, triple) for triple in WGPU_NATIVE_TRIPLES], (WEB_ROOT, WEB_TRIPLE), (IOS_LAUNCHER, IOS_SIMULATOR_TRIPLE)]:
         try:
             crates = shipped_crates(cargo, src, root, triple, None, cargo_metadata(cargo, src, triple))
         except NoticesError as error:

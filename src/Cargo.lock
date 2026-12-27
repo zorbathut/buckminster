@@ -574,6 +574,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "buckminster-launcher-ios"
+version = "0.0.1-dev"
+dependencies = [
+ "buckminster-test-support",
+ "libloading",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "buckminster-rll"
 version = "0.0.1-dev"
 dependencies = [

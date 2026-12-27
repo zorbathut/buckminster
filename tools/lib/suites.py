@@ -32,6 +32,7 @@ RUST_NATIVE = (
     CargoTest("buckminster-shader-compile", False, False),
     CargoTest("buckminster-export-link", False, False),
     CargoTest("buckminster-host-desktop", False, False),
+    CargoTest("buckminster-launcher-ios", False, True),
     CargoTest("buckminster-webgpu-sys", True, True),
     CargoTest("buckminster-rll", True, True),
     CargoTest("buckminster-host-web", True, False, ("gamepad",)),
