@@ -1,0 +1,71 @@
+"""What the demo is put through in the iOS Simulator beyond any project's run (projectsmoke.run_ios, which calls these). In its window: its pixels, then another app taking the screen and the demo coming back, which must suspend the engine, resume it and leave it drawing. Headless: ending by itself, shutdown included."""
+
+import os
+import time
+
+from lib import simulator
+from lib import websmoke
+from lib import windowsmoke
+
+# Apple's Settings, which every simulator has.
+_OTHER_APP = "com.apple.Preferences"
+# What the demo logs (demo/usergame/ModuleDemoWindowed.cs) as it leaves the screen and as it returns.
+LEAVING = ["focus lost", "app suspended"]
+RETURNING = ["app resumed", "focus gained"]
+# How long the app stays in the background, long enough that iOS has stopped it.
+_AWAY = 5.0
+_TIMEOUT = 60.0
+
+
+def drive_window(device: simulator.Simulator, bundle_id: str, output_dir: str, app: simulator.RunningApp) -> list[str]:
+    """Why the demo running as `app` failed, or an empty list for a pass; its screenshots go into `output_dir`."""
+    reasons = _screen_reasons(device, os.path.join(output_dir, "demo.png"))
+    before = len(windowsmoke.demo_events(app.stdout()))
+    device.bring_up(_OTHER_APP)
+    if missing := _await_events(app, before, LEAVING):
+        return [*reasons, missing]
+    time.sleep(_AWAY)
+    device.bring_up(bundle_id)
+    if missing := _await_events(app, before, LEAVING + RETURNING):
+        return [*reasons, missing]
+    returned = os.path.join(output_dir, "demo-returned.png")
+    reasons += [f"back from the background, {reason}" for reason in _screen_reasons(device, returned)]
+    later = os.path.join(output_dir, "demo-returned-later.png")
+    device.screenshot(later)
+    # The demo's content turns all the time, while the frame it left the screen with would stay as it was.
+    if _read(returned) == _read(later):
+        reasons.append("back from the background, two screenshots in a row are the same: the demo draws no new frames")
+    return reasons
+
+
+def drive_headless(app: simulator.RunningApp) -> list[str]:
+    """Waits for the demo running headless as `app` to end, which projectsmoke then judges by its exit line."""
+    deadline = time.monotonic() + _TIMEOUT
+    while app.running():
+        if time.monotonic() > deadline:
+            return [f"the demo, which ends by itself, was still running {_TIMEOUT}s later: it never quit, or its shutdown hung"]
+        time.sleep(0.2)
+    return []
+
+
+def _screen_reasons(device: simulator.Simulator, path: str) -> list[str]:
+    device.screenshot(path)
+    return windowsmoke.shot_reasons(websmoke.decode_png(_read(path)), simulator.SCREEN, simulator.CUTOUT)
+
+
+def _read(path: str) -> bytes:
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def _await_events(app: simulator.RunningApp, skipped: int, expected: list[str]) -> str | None:
+    """Waits until the demo's events past the first `skipped` are `expected`. Returns what came instead, or None."""
+    deadline = time.monotonic() + _TIMEOUT
+    while True:
+        running = app.running()
+        events = windowsmoke.demo_events(app.stdout())[skipped:]
+        if events == expected:
+            return None
+        if not running or time.monotonic() > deadline or len(events) >= len(expected):
+            return f"the demo logged {events} as another app took the screen and gave it back, expected {expected}{'' if running else '; it had ended by then'}"
+        time.sleep(0.2)

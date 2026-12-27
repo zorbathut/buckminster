@@ -52,6 +52,8 @@ class Need(enum.Enum):
 BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC, Need.EMDAWNWEBGPU})
 # A desktop run builds the native half and the project, never the wasm link.
 RUN_DESKTOP = BUILD - {Need.EMDAWNWEBGPU}
+# An iOS Simulator run builds the native half for the simulator besides; the codegen still links the host's wgpu-native.
+RUN_IOS_SIMULATOR = RUN_DESKTOP | {Need.IOS_SIMULATOR_NATIVE, Need.SIMULATOR}
 # pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native, and lints for the iOS Simulator too.
 CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE, Need.IOS_SIMULATOR_NATIVE})
 # test's tail runs check and api; its suites render, validated unless --gpu-validation off says otherwise (lib/gpuvalidation.py needs), and on the software driver where the machine has no GPU.
@@ -950,6 +952,14 @@ def find_wgpu_native() -> str:
     found = provision.find_artifact(wgpu_native_artifact(), [provision.local_root(repo), provision.user_cache_root()])
     if found is None:
         raise RuntimeError("wgpu-native is not provisioned; run builds via ./tool.bat, which provisions it first")
+    return found
+
+
+def find_wgpu_native_ios_simulator() -> str:
+    """find_wgpu_native for the iOS Simulator's build."""
+    found = provision.find_artifact(wgpu_native_ios_simulator_artifact(), [provision.local_root(util.repo_root()), provision.user_cache_root()])
+    if found is None:
+        raise RuntimeError("wgpu-native's iOS Simulator build is not provisioned; run builds via ./tool.bat, which provisions it first")
     return found
 
 

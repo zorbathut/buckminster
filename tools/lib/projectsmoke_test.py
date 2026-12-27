@@ -112,5 +112,18 @@ class JudgeHeadless(unittest.TestCase):
                 self.assertEqual(len(projectsmoke.judge_headless(returncode, stdout, stderr, _MODULES)), 1)
 
 
+class JudgeIos(unittest.TestCase):
+    _DREW = f"{_INITIALIZED}\n[Info] rs surface.rs:1 render surface 0x1 {websmoke.FIRST_PRESENT}\n"
+
+    def test_a_run_still_going_passes_and_one_that_ended_needs_its_sentinel(self) -> None:
+        self.assertEqual(projectsmoke.judge_ios(False, False, self._DREW, "", _MODULES), [])
+        self.assertEqual(projectsmoke.judge_ios(True, False, f"{self._DREW}BUCKMINSTER-EXIT ticks=100\n", "", _MODULES), [])
+        self.assertEqual(len(projectsmoke.judge_ios(True, False, self._DREW, "", _MODULES)), 1)
+
+    def test_only_a_headless_run_needs_no_frame(self) -> None:
+        self.assertEqual(projectsmoke.judge_ios(False, True, _INITIALIZED, "", _MODULES), [])
+        self.assertEqual(len(projectsmoke.judge_ios(False, False, _INITIALIZED, "", _MODULES)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,8 +1,10 @@
 """Unit tests for the simulator driver's choices: the runtime and device it creates, which leftovers it removes, and what reaches a process inside. The JSON has the shape `simctl list --json` prints, cut to the fields read."""
 
+import io
 import json
 import os
 import subprocess
+import tempfile
 import unittest
 import unittest.mock
 
@@ -96,6 +98,35 @@ class ForRun(unittest.TestCase):
         self.refused = {"delete": "busy"}
         with self.assertRaises(ZeroDivisionError), simulator.for_run():
             raise ZeroDivisionError
+
+
+class Follow(unittest.TestCase):
+    def test_what_an_app_printed_is_copied_to_its_end(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [os.path.join(directory, name) for name in ("out", "err")]
+            for path, text in zip(paths, ("né\n", "oops\n")):
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            app = simulator.RunningApp("UDID", "id", 1, paths[0], paths[1], 0.0)
+            out, err = io.StringIO(), io.StringIO()
+            with unittest.mock.patch.object(simulator.RunningApp, "running", return_value=False):
+                app.follow(out, err)
+            self.assertEqual((out.getvalue(), err.getvalue()), ("né\n", "oops\n"))
+
+
+class CrashReports(unittest.TestCase):
+    _BODY = json.dumps({"pid": 77, "exception": {"type": "EXC_CRASH", "signal": "SIGABRT"}, "faultingThread": 1, "usedImages": [{"name": "libcoreclr.dylib"}], "threads": [{"frames": []}, {"frames": [{"imageIndex": 0, "symbol": "NativeImage::Open"}, {"imageIndex": 0, "imageOffset": 16}, {"symbol": "nowhere"}]}]})
+    _REPORT = "{\"app_name\": \"game\"}\n" + _BODY
+
+    def test_the_crashing_thread_is_named(self) -> None:
+        crash = simulator.crash_of(self._REPORT, 77)
+        assert crash is not None
+        for part in ("SIGABRT", "libcoreclr.dylib NativeImage::Open", "libcoreclr.dylib 0x10", "nowhere"):
+            self.assertIn(part, crash)
+
+    def test_another_processs_report_and_an_unfinished_one_say_nothing(self) -> None:
+        self.assertIsNone(simulator.crash_of(self._REPORT, 78))
+        self.assertIsNone(simulator.crash_of(self._REPORT[:-20], 77))
 
 
 class ChildEnvironment(unittest.TestCase):

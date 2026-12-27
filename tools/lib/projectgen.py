@@ -1,4 +1,4 @@
-"""Project build glue: a Buckminster project is a directory holding a project.xml, plus at most one library csproj of its own and test csprojs under tests/*/. This module reads project.xml and the engine's packages, resolves the project's package closure, and writes the generated .buckminster/ directory the project's csprojs import: the MSBuild props, the per-target executable projects (desktop, and web: a browser page), and a solution covering them.
+"""Project build glue: a Buckminster project is a directory holding a project.xml, plus at most one library csproj of its own and test csprojs under tests/*/. This module reads project.xml and the engine's packages, resolves the project's package closure, and writes the generated .buckminster/ directory the project's csprojs import: the MSBuild props, the per-target executable projects (desktop, web: a browser page, and the iOS Simulator's: an app), and a solution covering them.
 
 A package is an engine module directory marked by src/<module>/package.xml, whose cs/ project is what a project references; its edges are that project's ProjectReferences, so the csprojs stay the one place the dependency graph is written."""
 
@@ -36,6 +36,7 @@ _WEB_CONTENT_ROOT = "/content"
 PROJECT_FORMAT = "2"
 
 _HOST_DESKTOP_PROJECT = os.path.join("src", "host-desktop", "cs", "Buckminster.Host.Desktop.csproj")
+_HOST_IOS_PROJECT = os.path.join("src", "host-ios", "cs", "Buckminster.Host.Ios.csproj")
 _HOST_WEB_PROJECT = os.path.join("src", "host-web", "cs", "Buckminster.Host.Web.csproj")
 _TEST_SUPPORT_WINDOWING_PROJECT = os.path.join("src", "test-support-windowing", "cs", "Buckminster.Tests.Support.Windowing.csproj")
 _RHL_PACKAGE = "rhl"
@@ -335,10 +336,10 @@ class Layout:
     """Where a project's pieces are, and the files generation writes."""
 
     project_dir: str
-    library: str | None
     # The project's name, and the executable's, from it (assembly_name).
     name: str
     executable: str
+    library: str | None
     tests: tuple[str, ...]
     files: dict[str, str]
     # The project's shaders, compiled into the library; None for a project without a library (which plan has checked holds no shaders).
@@ -361,6 +362,10 @@ class Layout:
     @property
     def desktop_project(self) -> str:
         return os.path.join(self.project_dir, GENERATED_DIR, "desktop", "Desktop.csproj")
+
+    @property
+    def ios_project(self) -> str:
+        return os.path.join(self.project_dir, GENERATED_DIR, "ios", "Ios.csproj")
 
     @property
     def web_project(self) -> str:
@@ -416,6 +421,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     # The executable copies every assembly it references into one directory, so a name it shares with one of them is a collision.
     taken = {os.path.splitext(os.path.basename(packages[name].project))[0].lower() for name in packages}
     taken.add(os.path.splitext(os.path.basename(_HOST_DESKTOP_PROJECT))[0].lower())
+    taken.add(os.path.splitext(os.path.basename(_HOST_IOS_PROJECT))[0].lower())
     taken.add(os.path.splitext(os.path.basename(_HOST_WEB_PROJECT))[0].lower())
     if library is not None:
         taken.add(os.path.splitext(os.path.basename(library))[0].lower())
@@ -448,6 +454,13 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "    <ItemGroup>",
         f"        <RuntimeHostConfigurationOption Include=\"{_CONTENT_OPTION}\" Value=\"$(BuckminsterContentDirectory)\" />",
         f"        <None Include=\"{content_ref}/**\" Link=\"{CONTENT_DIR}/%(RecursiveDir)%(Filename)%(Extension)\" CopyToPublishDirectory=\"PreserveNewest\" Condition=\"'$(BuckminsterContentShipped)' == 'true'\" />",
+        "    </ItemGroup>",
+    ] if has_content else []
+    # An app carries its content, beside the assemblies.
+    ios_content = [
+        "    <ItemGroup>",
+        f"        <RuntimeHostConfigurationOption Include=\"{_CONTENT_OPTION}\" Value=\"{CONTENT_DIR}\" />",
+        f"        <None Include=\"{content_ref}/**\" Link=\"{CONTENT_DIR}/%(RecursiveDir)%(Filename)%(Extension)\" CopyToPublishDirectory=\"PreserveNewest\" />",
         "    </ItemGroup>",
     ] if has_content else []
     # The game's tests read the content in place.
@@ -563,6 +576,28 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "</Project>",
         "",
     ])
+    # The iOS Simulator app's managed half, which tools/lib/iosapp.py publishes and wraps in the app: kept out of the solution, since it publishes a runtime no desktop build restores. .NET has no launcher of its own for iOS (src/launcher-ios is the app's), and its runtime comes from NuGet as it is, with no Apple workload.
+    ios_project = "\n".join([
+        "<Project Sdk=\"Microsoft.NET.Sdk\">",
+        "    " + _HEADER,
+        "    <Import Project=\"../Project.props\" />",
+        "    <PropertyGroup>",
+        "        <OutputType>Exe</OutputType>",
+        f"        <AssemblyName>{executable}</AssemblyName>",
+        "        <RuntimeIdentifier>iossimulator-arm64</RuntimeIdentifier>",
+        "        <SelfContained>true</SelfContained>",
+        "        <UseAppHost>false</UseAppHost>",
+        "    </PropertyGroup>",
+        "    <ItemGroup>",
+        # What .NET's own launcher tells the runtime of itself (RuntimeInformation.RuntimeIdentifier); the app's passes on whatever the options say.
+        "        <RuntimeHostConfigurationOption Include=\"RUNTIME_IDENTIFIER\" Value=\"$(RuntimeIdentifier)\" />",
+        f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(_HOST_IOS_PROJECT)}\" />",
+        *library_refs,
+        "    </ItemGroup>",
+        *ios_content,
+        "</Project>",
+        "",
+    ])
     # The web executable: kept out of the solution, so a desktop build never needs the wasm link's inputs; ./tool.bat serve and test-all publish it. A browser-wasm app (the WebAssembly SDK implies browser-wasm and Exe) linked as every wasm executable is (src/WasmLink.props), whose publish output is the deployable page. Shaped like the .NET wasmbrowser template, which is what the placeholder and fingerprint settings wire index.html to.
     # The SDK is imported explicitly so the web build variant's directories (src/WasmVariant.props) are set ahead of its props, before Project.props has defined $(BuckminsterRoot).
     web_project = "\n".join([
@@ -657,6 +692,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "Project.slnx": solution,
         os.path.join("desktop", "Desktop.csproj"): desktop_project,
         os.path.join("desktop", "Program.g.cs"): program("Buckminster.Host.Desktop.HostDesktop"),
+        os.path.join("ios", "Ios.csproj"): ios_project,
+        os.path.join("ios", "Program.g.cs"): program("Buckminster.Host.Ios.HostIos"),
         os.path.join("web", "Web.csproj"): web_project,
         os.path.join("web", "Program.g.cs"): web_program,
         os.path.join("web", "wwwroot", "index.html"): web_page,

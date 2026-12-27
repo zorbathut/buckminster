@@ -11,7 +11,7 @@ SENTINEL = f"BUCKMINSTER-EXIT ticks={_DEMO_TICKS}"
 
 def returncode_reasons(returncode: int) -> list[str]:
     """Why the host's exit code fails a smoke, or an empty list for 0."""
-    return [] if returncode == 0 else [f"the desktop host exited with code {returncode}"]
+    return [] if returncode == 0 else [f"the host exited with code {returncode}"]
 
 
 def sentinel_ticks(stdout: str) -> int | None:
@@ -26,9 +26,9 @@ def sentinel_reasons(stdout: str, min_ticks: int) -> list[str]:
     """Why the host's exit sentinel fails a smoke that wants at least `min_ticks` ticks, or an empty list."""
     ticks = sentinel_ticks(stdout)
     if ticks is None:
-        return ["the desktop host never printed a 'BUCKMINSTER-EXIT ticks=N' sentinel line, so it never reached a clean shutdown"]
+        return ["the host never printed a 'BUCKMINSTER-EXIT ticks=N' sentinel line, so it never reached a clean shutdown"]
     if ticks < min_ticks:
-        return [f"the desktop host exited after {ticks} ticks, short of the {min_ticks} the smoke requires"]
+        return [f"the host exited after {ticks} ticks, short of the {min_ticks} the smoke requires"]
     return []
 
 
@@ -39,12 +39,12 @@ _METAL_VALIDATION_NOTICE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ \S+
 def stderr_reasons(stderr: str) -> list[str]:
     """Why the host's stderr fails a smoke, or an empty list when it wrote nothing there but Metal's notice that its validation is on. The host echoes Warn and Error records to stderr (HostDesktop.Run's LogStderrLevelMax), so stderr is a smoke's logged-errors check."""
     findings = [line for line in stderr.splitlines() if not _METAL_VALIDATION_NOTICE.match(line)]
-    return ["the desktop host wrote to stderr (host stderr above): a Warn or Error record, or a dependency's own complaint; a clean run writes nothing there"] if any(findings) else []
+    return ["the host wrote to stderr (host stderr above): a Warn or Error record, or a dependency's own complaint; a clean run writes nothing there"] if any(findings) else []
 
 
 def judge(returncode: int, stdout: str, stderr: str) -> list[str]:
     """Why the demo usergame's headless smoke failed, or an empty list for a pass. Exit 0 alone is not a pass: the exact sentinel line proves the demo ran its 100 ticks."""
     reasons = returncode_reasons(returncode)
     if sentinel_ticks(stdout) != _DEMO_TICKS:
-        reasons.append(f"the desktop host never printed the exact '{SENTINEL}' sentinel line; exit 0 without the demo provably running is not a pass")
+        reasons.append(f"the host never printed the exact '{SENTINEL}' sentinel line; exit 0 without the demo provably running is not a pass")
     return reasons + stderr_reasons(stderr)

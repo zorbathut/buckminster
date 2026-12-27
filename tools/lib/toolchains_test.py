@@ -50,6 +50,8 @@ class Needs(unittest.TestCase):
                 # test-all alone resolves a share of its rows' needs instead (the selection's, and in a child one row's), within NEEDS by construction (NEEDS is the union over every row). gpuvalidation.needs only takes away (the layers, at off), so its forms stay within too.
                 selection_form = source.count("ensure_toolchains(gpuvalidation.needs(matrix.toolchain_needs(") if name == "test-all.py" else 0
                 own_form = source.count("ensure_toolchains(NEEDS)") + source.count("ensure_toolchains(gpuvalidation.needs(NEEDS, ")
+                # run resolves its target's share, NEEDS being the union over its targets.
+                selection_form += source.count("ensure_toolchains(gpuvalidation.needs(_TARGET_NEEDS[target], ") if name == "run.py" else 0
                 self.assertEqual(source.count("ensure_toolchains("), own_form + selection_form, f"tools/{name} must resolve exactly its NEEDS")
             else:
                 self.assertIsNone(needs, f"tools/{name} declares NEEDS it never resolves")

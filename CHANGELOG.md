@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 - Frames for a host whose platform calls it for each one (`HostFrames`, `buckminster_core::frames`).
 - The desktop host on macOS (Apple silicon).
 - ARM64 Linux and Windows: building, testing and exporting games (`linux-arm64`, `windows-arm64`).
+- Projects run in the iOS Simulator (`./tool.bat run --target ios-simulator`).
 - Gamepad input (`ModuleGamepad`, `Gamepad`), on in every project that uses the gamepad package, with or without code (`UsergameContext.PackageModules`).
 - License notices for a game's own third-party files, from the license files kept beside them (`notices/game.txt`).
 - Build types for running a game, from everything optimized to everything debuggable, with the game or the engine debuggable in between (`./tool.bat run --configuration`).

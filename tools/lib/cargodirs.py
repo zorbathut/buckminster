@@ -45,6 +45,11 @@ def threads_wasm_dir(repo_root: str) -> str:
     return os.path.join(separate_target_dir(repo_root, "threads"), "wasm32-unknown-emscripten", "release")
 
 
+def ios_simulator_dir(repo_root: str) -> str:
+    """The dev build's native half of an iOS Simulator app: the library C# loads, the launcher, and what is staged beside them (wgpu-native, the license notices)."""
+    return os.path.join(target_dir(repo_root), "aarch64-apple-ios-sim", "debug")
+
+
 def separate_target_dir(repo_root: str, name: str) -> str:
     if name not in SEPARATE:
         raise ValueError(f"{name!r} isn't a build cargodirs.SEPARATE declares")

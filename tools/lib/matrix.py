@@ -91,7 +91,7 @@ _BASE_DEFAULT = Base(("build",), BUILD)
 BASES: Mapping[TargetFamily, Base] = MappingProxyType({
     TargetFamily.DESKTOP: _BASE_DEFAULT,
     TargetFamily.WEB: _BASE_DEFAULT,
-    # Nothing scons builds: cargo builds the Rust suites itself.
+    # Nothing scons builds that every row needs: the Rust suites are cargo's alone, and the rows that run projects name what they need.
     TargetFamily.IOS_SIMULATOR: Base((), frozenset({Need.RUST, Need.IOS_SIMULATOR_NATIVE, Need.SIMULATOR})),
     TargetFamily.GATE: _BASE_DEFAULT,
 })

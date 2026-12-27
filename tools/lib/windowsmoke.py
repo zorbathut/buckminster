@@ -291,8 +291,8 @@ def pixel_checker_reasons(image: Image) -> list[str]:
     return []
 
 
-def shot_reasons(image: Image, size: tuple[int, int]) -> list[str]:
-    """Why a screenshot is not the demo's frame filling a window of `size`, or an empty list: clear color everywhere outside the content's box but the pixel checker, which shows single pixels, content (anything but the clear color) at the center where the cube is, and somewhere on the ring the quads are centered on. The whole margin is checked, so after a resize the area beyond the old size proves the surface was reconfigured."""
+def shot_reasons(image: Image, size: tuple[int, int], covered: tuple[int, int, int, int] | None = None) -> list[str]:
+    """Why a screenshot is not the demo's frame filling a window of `size`, or an empty list: clear color everywhere outside the content's box but the pixel checker, which shows single pixels, content (anything but the clear color) at the center where the cube is, and somewhere on the ring the quads are centered on. The whole margin is checked, so after a resize the area beyond the old size proves the surface was reconfigured, but for `covered` (left, top, right, bottom), where the display shows something of its own over the window."""
     if (image.width, image.height) != size:
         return [f"the window shows {image.width}x{image.height}, expected {size[0]}x{size[1]}"]
     expected = clear_color_srgb()
@@ -308,6 +308,8 @@ def shot_reasons(image: Image, size: tuple[int, int]) -> list[str]:
         inside_y = margin_y <= y < image.height - margin_y
         for x in range(image.width):
             if (inside_y and margin_x <= x < image.width - margin_x) or (y in checker_rows and x in checker_columns):
+                continue
+            if covered is not None and covered[0] <= x < covered[2] and covered[1] <= y < covered[3]:
                 continue
             actual = (row[x * 3], row[x * 3 + 1], row[x * 3 + 2])
             if not color_matches(actual, expected):

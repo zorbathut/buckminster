@@ -30,6 +30,8 @@ from lib import cli
 from lib import desktopsmoke
 from lib import export
 from lib import gpuvalidation
+from lib import iosapp
+from lib import iossmoke
 from lib import linkset
 from lib import matrix
 from lib import notices
@@ -694,7 +696,7 @@ def _run_project_web(browser: browsers.Browser, executable: str, project_dir: st
 
 
 def _project_rows(project_dir: str) -> list[matrix.Row[Context]]:
-    """The rows every project of the engine's gets, whatever its code does: the generic desktop runs of its executable, windowed and headless, and the generic web run of its page in each browser, published in a row of its own. The desktop run reads the shared Debug tree's executable."""
+    """The rows every project of the engine's gets, whatever its code does: the generic desktop runs of its executable, windowed and headless, both of its iOS Simulator app, and the generic web run of its page in each browser, published in a row of its own. The desktop run reads the shared Debug tree's executable."""
     web = matrix.web_target(_PROJECT_WEB_VARIANT)
     publish = _project_page_publish_row(project_dir)
 
@@ -705,6 +707,8 @@ def _project_rows(project_dir: str) -> list[matrix.Row[Context]]:
 
     rows: list[matrix.Row[Context]] = [matrix.Row(_project_row("desktop", project_dir), matrix.DESKTOP, lambda context: _run_project_desktop(context.tc.dotnet, project_dir), holds=("shared-tree",), toolchains=frozenset({toolchains.Need.WINDOWED_SMOKE, toolchains.Need.SOFTWARE_VULKAN}), unsupported=_PROJECT_DESKTOP, desktop=True)]
     rows.append(matrix.Row(_project_row("headless", project_dir), matrix.DESKTOP, lambda context: _run_project_headless(context.tc.dotnet, project_dir), holds=("shared-tree",)))
+    # Holds cargo for the shader compiler the build may run, and the shared tree for the engine's assemblies.
+    rows.append(matrix.Row(_project_row("ios", project_dir), matrix.IOS_SIMULATOR, lambda context: _run_project_ios(context, project_dir), holds=("cargo", "shared-tree"), toolchains=toolchains.RUN_IOS_SIMULATOR, scons_targets=tuple(buildtargets.IOS_SIMULATOR_TARGETS), unsupported=_IOS_SIMULATOR_ONLY_MACOS))
     if project_dir != _DEMO_DIR:
         rows.append(matrix.Row(publish, web, lambda context: _publish_web_page(context.tc.dotnet, project_dir, _PROJECT_WEB_VARIANT), scons_targets=tuple(buildtargets.executable_targets(_PROJECT_WEB_VARIANT, buildtargets.BuildKind.DEV))))
     for browser in browsers.ALL:
@@ -812,6 +816,44 @@ def _rust_native(context: Context) -> bool:
     return ok
 
 
+def _simulator_variables() -> dict[str, str]:
+    """What a process in the simulator gets in its environment: the run's GPU validation, and a backtrace for a panic."""
+    return {**gpuvalidation.variables(gpuvalidation.inherited_level(), matrix.Platform.current(), None, {}), "RUST_BACKTRACE": "1"}
+
+
+def _run_project_ios(context: Context, project_dir: str) -> bool:
+    """One project's iOS Simulator app, built, then run headless and in its window (driver and verdict: projectsmoke), and the demo driven further (iossmoke)."""
+    try:
+        layout = iosapp.build(project_dir, util.repo_root(), context.tc.dotnet, shadergen.ShaderTools(cargo=context.tc.cargo, dxc=context.tc.dxc, engine_root=util.repo_root()))
+    except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
+        print(f"FAIL: {error}")
+        return False
+    app = iosapp.app_path(layout)
+    if problems := notices.output_problems(app, notices.IOS_EXPECTED, layout.notices):
+        for problem in problems:
+            print(f"FAIL: {problem}")
+        return False
+    # Uploaded from CI when a row fails (.github/workflows/ci.yml).
+    output_dir = os.path.join(os.path.dirname(app), "smoke-failures")
+    _remove_tree(output_dir)
+    try:
+        device = simulator.wait_booted()
+        device.install(app)
+    except simulator.SimulatorError as error:
+        print(f"FAIL: {error}")
+        return False
+    window_dir = os.path.join(output_dir, "window")
+    demo = project_dir == _DEMO_DIR
+    drive = functools.partial(iossmoke.drive_window, device, iosapp.bundle_id(layout), window_dir) if demo else None
+    passed = _report_window_smoke(lambda: projectsmoke.run_ios(device, layout, True, iossmoke.drive_headless if demo else None, _simulator_variables(), os.path.join(output_dir, "headless")))
+    passed = _report_window_smoke(lambda: projectsmoke.run_ios(device, layout, False, drive, _simulator_variables(), window_dir)) and passed
+    # Gone again on passing: each app carries the whole .NET runtime.
+    if passed:
+        _remove_tree(app)
+        _remove_tree(output_dir)
+    return passed
+
+
 def _rust_ios_simulator(context: Context) -> bool:
     """The Rust suites inside the run's simulator, cargo handing each test binary to simctl, once all are built, since the build can run while the simulator boots. They run at the level of GPU validation the run does, which, like every variable, reaches a process inside only when simctl is told to pass it."""
     triple = notices.IOS_SIMULATOR_TRIPLE
@@ -824,8 +866,7 @@ def _rust_ios_simulator(context: Context) -> bool:
     except simulator.SimulatorError as error:
         print(f"FAIL: {error}")
         return False
-    validation = gpuvalidation.variables(gpuvalidation.inherited_level(), matrix.Platform.current(), None, {})
-    env = {**os.environ, **simulator.env_for_child({**validation, "RUST_BACKTRACE": "1"}), f"CARGO_TARGET_{triple.upper().replace('-', '_')}_RUNNER": " ".join(device.spawn_command())}
+    env = {**os.environ, **simulator.env_for_child(_simulator_variables()), f"CARGO_TARGET_{triple.upper().replace('-', '_')}_RUNNER": " ".join(device.spawn_command())}
     ok = True
     for command in commands:
         # Its doc tests are still compiled here.

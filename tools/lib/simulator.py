@@ -1,18 +1,25 @@
 """The iOS Simulator, through Xcode's simctl. A run makes one device, boots it once and deletes it at its end (for_run), and everything it runs there takes turns on that device (wait_booted, and matrix's `simulator` hold), since a boot takes a minute or two. A watcher outside the run's process tree deletes the device of a run that dies without doing so, as an ordinary Ctrl+C makes it (tool.bat's bootstrap kills the tool a quarter second after one). Devices carry the pid of the run that made them, so a run also removes those left when the watcher died too, as in a crash of the machine. Everything here runs only on a Mac with Xcode and an iOS runtime (toolchains.Need.SIMULATOR), which the tool never installs: both come under Apple's license, which only the user can accept."""
 
+import codecs
 import contextlib
 import dataclasses
+import glob
 import json
 import os
 import shutil
 import subprocess
+import time
 from collections.abc import Callable, Generator, Mapping
-from typing import Any
+from typing import Any, TextIO
 
 from lib import timing
 
 # The device every run makes: pinned, so its screen and safe area are the same on every machine. The runtime isn't (newest_runtime): it is Xcode's.
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
+# Its screen, in pixels, upright.
+SCREEN = (1206, 2622)
+# Where its camera cutout is on that (left, top, right, bottom), which its screenshots show black over whatever an app draws, with a pixel or two to spare.
+CUTOUT = (412, 39, 794, 155)
 _IOS_RUNTIME_PREFIX = "com.apple.CoreSimulator.SimRuntime.iOS-"
 _NAME_PREFIX = "buckminster-"
 # Names the run's device to the processes it starts, test-all's row children among them.
@@ -24,16 +31,19 @@ _CHILD_PREFIX = "SIMCTL_CHILD_"
 _REQUEST_TIMEOUT = 300.0
 # How long a boot may take: up to 153 s measured on GitHub's runner, with nothing else running.
 _BOOT_TIMEOUT = 600.0
+# Where macOS writes the crash reports of a simulator's apps, and how long after the crash one may take.
+_CRASH_REPORTS = os.path.expanduser("~/Library/Logs/DiagnosticReports")
+_CRASH_REPORT_WAIT = 20.0
 
 
 class SimulatorError(RuntimeError):
     """simctl refused a request or didn't answer; the message has what it printed."""
 
 
-def _simctl(arguments: list[str], timeout: float = _REQUEST_TIMEOUT) -> str:
+def _simctl(arguments: list[str], timeout: float = _REQUEST_TIMEOUT, variables: Mapping[str, str] | None = None) -> str:
     command = ["xcrun", "simctl", *arguments]
     try:
-        completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout, env={**os.environ, **env_for_child(variables or {})})
     except subprocess.TimeoutExpired as error:
         raise SimulatorError(f"`{' '.join(command)}` didn't finish within {timeout:.0f}s") from error
     if completed.returncode != 0:
@@ -91,9 +101,120 @@ def env_for_child(variables: Mapping[str, str]) -> dict[str, str]:
 
 
 @dataclasses.dataclass(frozen=True)
+class RunningApp:
+    """An app launched on a device. Its process is one of the Mac's own, which nothing here is the parent of, so how it exited can't be told: what it printed and its crash report say that."""
+    udid: str
+    bundle_id: str
+    pid: int
+    _stdout: str
+    _stderr: str
+    _launched: float
+
+    def running(self) -> bool:
+        return _alive(self.pid)
+
+    def stdout(self) -> str:
+        return _read(self._stdout)
+
+    def stderr(self) -> str:
+        return _read(self._stderr)
+
+    def follow(self, out: TextIO, err: TextIO) -> None:
+        """Copies what the app prints to `out` and `err` as it arrives, until the app ends."""
+        with open(self._stdout, "rb") as stdout, open(self._stderr, "rb") as stderr:
+            # Incremental, since the app may be halfway through writing a character.
+            copies = [(source, codecs.getincrementaldecoder("utf-8")("replace"), sink) for source, sink in ((stdout, out), (stderr, err))]
+            while True:
+                # Asked first, so what the app wrote last is still copied.
+                running = self.running()
+                for source, decoder, sink in copies:
+                    sink.write(decoder.decode(source.read(), final=not running))
+                    sink.flush()
+                if not running:
+                    return
+                time.sleep(0.2)
+
+    def terminate(self) -> None:
+        """Ends the app, which may have ended by itself."""
+        if self.running():
+            try:
+                _simctl(["terminate", self.udid, self.bundle_id])
+            except SimulatorError:
+                if self.running():
+                    raise
+
+    def crash_report(self) -> str | None:
+        """The crashing thread of the app's crash report, or None when macOS wrote none: it arrives a few seconds after the crash, so this waits for one."""
+        deadline = time.monotonic() + _CRASH_REPORT_WAIT
+        while True:
+            for path in sorted(glob.glob(os.path.join(_CRASH_REPORTS, "*.ips"))):
+                if os.path.getmtime(path) >= self._launched and (crash := crash_of(_read(path), self.pid)) is not None:
+                    return crash
+            if time.monotonic() > deadline:
+                return None
+            time.sleep(1)
+
+
+def _read(path: str) -> str:
+    # The app may be halfway through writing a character.
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+
+def crash_of(report: str, pid: int) -> str | None:
+    """What a macOS crash report (a line of JSON, then a JSON document) says of process `pid`: how it ended and its crashing thread's frames; None for another process's report, or one not written out yet."""
+    _, _, body = report.partition("\n")
+    try:
+        crash = json.loads(body)
+    except json.JSONDecodeError:
+        return None
+    if crash.get("pid") != pid:
+        return None
+    lines = [f"{key}: {json.dumps(crash[key])}" for key in ("exception", "termination", "asi") if key in crash]
+    images: list[dict[str, Any]] = crash.get("usedImages", [])
+    threads: list[dict[str, Any]] = crash.get("threads", [])
+    faulting: int = crash.get("faultingThread", 0)
+    frames: list[dict[str, Any]] = threads[faulting]["frames"] if faulting < len(threads) else []
+    for frame in frames:
+        index: int = frame.get("imageIndex", len(images))
+        image: str = images[index].get("name", "?") if index < len(images) else "?"
+        lines.append(f"  {image} {frame.get('symbol', hex(frame.get('imageOffset', 0)))}")
+    return "\n".join(lines)
+
+
+@dataclasses.dataclass(frozen=True)
 class Simulator:
     """A booted device."""
     udid: str
+
+    def install(self, app: str) -> None:
+        """Installs the app bundle at `app`, over an earlier install of it."""
+        _simctl(["install", self.udid, app])
+
+    def launch(self, bundle_id: str, arguments: list[str], variables: Mapping[str, str], output_dir: str) -> RunningApp:
+        """Starts an installed app afresh and shows it, with `variables` in its environment and its output going to files in `output_dir`."""
+        os.makedirs(output_dir, exist_ok=True)
+        stdout, stderr = (os.path.join(os.path.abspath(output_dir), name) for name in ("stdout.log", "stderr.log"))
+        for path in (stdout, stderr):
+            open(path, "w", encoding="utf-8").close()
+        launched = time.time()
+        answer = _simctl(["launch", "--terminate-running-process", f"--stdout={stdout}", f"--stderr={stderr}", self.udid, bundle_id, *arguments], variables=variables)
+        # "<bundle id>: <pid>"
+        return RunningApp(self.udid, bundle_id, int(answer.strip().rpartition(":")[2]), stdout, stderr, launched)
+
+    def bring_up(self, bundle_id: str) -> None:
+        """Shows an installed app in place of the one on the screen, which goes to the background: as it is when it runs already, or started."""
+        _simctl(["launch", self.udid, bundle_id])
+
+    def screenshot(self, path: str) -> None:
+        """Writes what the device's screen shows to `path`, a PNG in the screen's own pixels: its corners square, but its camera cutout black (CUTOUT)."""
+        _simctl(["io", self.udid, "screenshot", "--type=png", "--mask=ignored", os.path.abspath(path)])
+
+    def show(self) -> None:
+        """Opens Apple's Simulator application, whose window shows the device."""
+        completed = subprocess.run(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", self.udid], capture_output=True, text=True)
+        if completed.returncode != 0:
+            raise SimulatorError(f"the Simulator application didn't open: {completed.stderr.strip()}")
 
     def spawn_command(self) -> list[str]:
         """The command that runs a program built for the simulator inside it, given the program and its arguments after it: outside any app, with the program's output and exit code its own, and the host's files at their own paths, but the device's data dir as its working directory, whatever the command's."""

@@ -410,6 +410,20 @@ class Plan(unittest.TestCase):
             self.assertNotIn("web/", layout.files["Project.slnx"])
             self.assertEqual(layout.web_project, os.path.join(project, projectgen.GENERATED_DIR, "web", "Web.csproj"))
 
+    # The iOS app's managed half mirrors it likewise: self-contained, with no launcher of .NET's, and out of the solution, which would restore its runtime.
+    def test_the_ios_executable_mirrors_the_desktop_one(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, '<entry><usergame>Test.Game.Entry</usergame></entry>', library=True, name="Test &lt;Game&gt;")
+            _write(os.path.join(project, "content", "a.png"), "")
+            layout = projectgen.plan(project, _engine(directory))
+            ios = layout.files[os.path.join("ios", "Ios.csproj")]
+            for part in ("<AssemblyName>TestGame</AssemblyName>", "<RuntimeIdentifier>iossimulator-arm64</RuntimeIdentifier>", "<SelfContained>true</SelfContained>", "<UseAppHost>false</UseAppHost>", "Buckminster.Host.Ios.csproj", "Test.Game.csproj", 'Include="Buckminster.ContentDirectory" Value="content"', 'CopyToPublishDirectory="PreserveNewest"'):
+                self.assertIn(part, ios)
+            self.assertNotIn("Host.Desktop", ios)
+            self.assertIn('HostIos.Run("Test <Game>", new global::Test.Game.Entry(), global::System.Array.Empty<global::Buckminster.IModule>(), args)', layout.files[os.path.join("ios", "Program.g.cs")])
+            self.assertNotIn("ios/", layout.files["Project.slnx"])
+            self.assertEqual(layout.ios_project, os.path.join(project, projectgen.GENERATED_DIR, "ios", "Ios.csproj"))
+
     # A project's content/ reaches every executable that runs it: the desktop one reads it in place unless an export ships it, the game's tests read it in place, and the web one stages its mirror into the in-memory filesystem. The library compiles nothing from it.
     def test_content_reaches_each_executable(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

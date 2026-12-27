@@ -187,6 +187,14 @@ class Shot(unittest.TestCase):
         rows = [image.rgb[y * 2400:y * 2400 + 1920] + bytes(3) * 160 for y in range(450)]
         self.assertEqual(len(windowsmoke.shot_reasons(windowsmoke.Image(800, 450, b"".join(rows)), (800, 450))), 1)
 
+    def test_what_the_display_covers_is_passed_over_and_nothing_beside_it(self) -> None:
+        image = _framed(300, 200, windowsmoke.clear_color_srgb())
+        rgb = bytearray(image.rgb)
+        rgb[(5 * 300 + 100) * 3:(5 * 300 + 110) * 3] = bytes(30)
+        cut = windowsmoke.Image(300, 200, bytes(rgb))
+        self.assertEqual(windowsmoke.shot_reasons(cut, (300, 200), (100, 5, 110, 6)), [])
+        self.assertEqual(len(windowsmoke.shot_reasons(cut, (300, 200), (100, 5, 109, 6))), 1)
+
     def test_a_wrong_size_fails(self) -> None:
         self.assertEqual(len(windowsmoke.shot_reasons(_framed(640, 360, windowsmoke.clear_color_srgb()), (800, 450))), 1)
 

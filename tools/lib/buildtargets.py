@@ -79,6 +79,24 @@ def _build_rust(build_type: buildtype.BuildType) -> int:
     return _write_native_notices((notices.DESKTOP_ROOT,), None, None, notices.native_notices_path(out_dir), os.environ)
 
 
+# The native half of an iOS Simulator app (tools/lib/iosapp.py assembles the app): the library C# loads, under the name it loads it by, the launcher, and wgpu-native.
+def _build_rust_ios_simulator() -> int:
+    if matrix.Platform.current() is not matrix.Platform.MACOS:
+        print("Error: only a Mac links for the iOS Simulator")
+        return 1
+    cargo = _tool_env("BUCKMINSTER_CARGO")
+    src = os.path.join(util.repo_root(), "src")
+    target = ["--target", notices.IOS_SIMULATOR_TRIPLE]
+    for command in ([cargo, "rustc", "-p", notices.IOS_ROOT, "--lib", "--crate-type", "cdylib", *target], [cargo, "build", "-p", notices.IOS_LAUNCHER, *target]):
+        code = _run_in(src, command)
+        if code != 0:
+            return code
+    out_dir = cargodirs.ios_simulator_dir(util.repo_root())
+    shutil.copy2(os.path.join(out_dir, "libbuckminster_host_ios.dylib"), os.path.join(out_dir, "libbuckminster.dylib"))
+    shutil.copy2(os.path.join(toolchains.find_wgpu_native_ios_simulator(), "lib", "libwgpu_native.dylib"), out_dir)
+    return _write_native_notices((notices.IOS_ROOT, notices.IOS_LAUNCHER), notices.IOS_SIMULATOR_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
+
+
 # Links the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs. In the full build only, since no executable needs the test binaries.
 def _link_rust_tests() -> int:
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
@@ -116,13 +134,15 @@ def _build_rust_wasm(release: bool) -> int:
     return _write_native_notices((notices.WEB_ROOT,), notices.WEB_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
 
 
-# The engine's native half of the license notices (tools/lib/notices.py), written beside the library it describes once that library built: the desktop one for the host triple, with the wgpu-native beside it, the web one with what Emscripten and emdawnwebgpu compile in. A dependency whose license can't be identified fails the build here.
+# The engine's native half of the license notices (tools/lib/notices.py), written beside the library it describes once that library built: the desktop one for the host triple, with the wgpu-native beside it, the iOS Simulator's alike, the web one with what Emscripten and emdawnwebgpu compile in. A dependency whose license can't be identified fails the build here.
 def _write_native_notices(roots: tuple[str, ...], triple: str | None, features: list[str] | None, path: str, env: Mapping[str, str]) -> int:
     cargo = _tool_env_in(env, "BUCKMINSTER_CARGO")
     try:
         if triple is None:
             triple = rustc.host_triple(cargo)
             artifacts = [toolchains.wgpu_native_notices(triple)]
+        elif triple == notices.IOS_SIMULATOR_TRIPLE:
+            artifacts = [notices.wgpu_native_component(toolchains.wgpu_native_artifact().version, triple)]
         elif triple == notices.WEB_TRIPLE:
             artifacts = [toolchains.emscripten_notices(_tool_env_in(env, "BUCKMINSTER_DOTNET")), toolchains.emdawnwebgpu_notices(_tool_env_in(env, "BUCKMINSTER_EMDAWNWEBGPU"))]
         else:
@@ -454,6 +474,10 @@ def desktop_targets(build_type: buildtype.BuildType) -> list[str]:
     return [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, build_type.native_target]
 
 
+# Every scons target an iOS Simulator app needs.
+IOS_SIMULATOR_TARGETS = [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, "build-rust-ios-simulator"]
+
+
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
     """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
     - ENGINE_LIBRARY_TARGETS, and the project build's own (the reference filter), since the engine's executables are projects' (the wasm test host aside, which builds the tool for nothing).
@@ -499,6 +523,8 @@ TARGETS = (
     BuildTarget("build-emdawnwebgpu", "the web WebGPU provider", _build_emdawnwebgpu, compiles_webgpu_sys=False),
     BuildTarget("build-rust-wasm-threads-release", "the wasm static library for shared memory in the release profile, which the threaded web variants link", _build_rust_wasm_threads_release, compiles_webgpu_sys=True),
     BuildTarget("build-emdawnwebgpu-threads", "the web WebGPU provider for shared memory", _build_emdawnwebgpu_threads, compiles_webgpu_sys=False),
+    # Outside the default build, since only a Mac builds it.
+    BuildTarget("build-rust-ios-simulator", "the engine's native library and the launcher of an iOS Simulator app", _build_rust_ios_simulator, compiles_webgpu_sys=True),
     # The coverage build's instrumented native library (tools/lib/coverage.py), outside the default build: only `./tool.bat coverage` asks for it.
     BuildTarget("build-rust-coverage", "the instrumented native library coverage measures", _build_rust_coverage, compiles_webgpu_sys=True),
     BuildTarget("build-codegen", "the generated C# bindings", _build_codegen, compiles_webgpu_sys=True),
