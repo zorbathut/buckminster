@@ -1,5 +1,6 @@
 """The toolchains each tool command needs, resolved up front by the rule in provision.py: probe for what's present and use it (existing roots included), install what's missing at the user's install preference (local, user or system, provision.Scope), and offer anything needing admin rights as an install/abort/install-all prompt. Policy: PLAN.md "Install-requirement policy"."""
 
+import dataclasses
 import enum
 import json
 import os
@@ -153,11 +154,11 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.DOTNET] = _ensure_dotnet(session)
         if Need.WGPU_NATIVE in needs:
             resolved[Need.WGPU_NATIVE] = _ensure_wgpu_native(session)
-        # A DXC built from source needs its build tools first, so it resolves after the prerequisites.
+        # A DXC built from source needs the compiler first, so it resolves after the prerequisites.
         dxc_after_prerequisites = Need.DXC in needs and dxc.builds_from_source(session)
         if dxc_after_prerequisites:
-            # Once each: Rust needs the compiler too.
-            prerequisites += [prerequisite for prerequisite in (_COMPILER, dxc.BUILD_TOOLS) if prerequisite not in prerequisites]
+            # In place of the one Rust needs, which a machine with a C compiler alone already has.
+            prerequisites = [prerequisite for prerequisite in prerequisites if prerequisite is not _COMPILER] + [_CXX_COMPILER]
         elif Need.DXC in needs:
             resolved[Need.DXC] = dxc.ensure(session)
         if Need.EMDAWNWEBGPU in needs:
@@ -183,7 +184,7 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             prerequisites += _SAFARI_PREREQUISITES
         # The browsers' no-sync shim is built from source (lib/nosync.py), with the compiler Rust's linker needs.
         browsers_here = (Need.CHROME in needs or Need.FIREFOX in needs) and sys.platform.startswith("linux")
-        if browsers_here and _COMPILER not in prerequisites:
+        if browsers_here and _COMPILER not in prerequisites and _CXX_COMPILER not in prerequisites:
             prerequisites.append(_COMPILER)
         if Need.WINDOWED_SMOKE in needs and sys.platform.startswith("linux"):
             # Imported here: xsession owns the smokes' prerequisites, and nothing else needs its module loaded.
@@ -336,6 +337,14 @@ _COMPILER = util.platformswitch(
         manual="run `xcode-select --install`",
     ),
 )
+
+
+def _cxx_present() -> bool:
+    return c_compiler() is not None and any(shutil.which(compiler) is not None for compiler in ("g++", "clang++", "c++"))
+
+
+# What building DXC from source needs: a C++ compiler too, from the same packages.
+_CXX_COMPILER = dataclasses.replace(_COMPILER, purpose="Rust's linker, and building DXC from source", present=_cxx_present)
 
 
 def _libudev_present() -> bool:

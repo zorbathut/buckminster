@@ -189,6 +189,13 @@ class Probes(unittest.TestCase):
         with mock.patch.object(toolchains, "_install_rustup", side_effect=install):
             self.assertEqual(toolchains._ensure_cargo(self.session), os.path.join(cargo_home, "bin", "cargo"))
 
+    def test_building_dxc_takes_a_cxx_compiler_where_rust_takes_a_c_one(self) -> None:
+        _fake_executable(os.path.join(self.bin, "gcc"), "")
+        self.assertTrue(toolchains._COMPILER.present())
+        self.assertFalse(toolchains._CXX_COMPILER.present())
+        _fake_executable(os.path.join(self.bin, "g++"), "")
+        self.assertTrue(toolchains._CXX_COMPILER.present())
+
     def _on_an_arm64_windows_machine(self) -> None:
         """Everything but the fakes' own OS: this machine runs x64 programs too, and is ARM64."""
         for patcher in (mock.patch.object(toolchains, "_emulates_x64", return_value=True), mock.patch.object(Arch, "current", return_value=Arch.ARM64)):

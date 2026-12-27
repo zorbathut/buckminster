@@ -320,11 +320,20 @@ class Asset:
 
 
 @dataclasses.dataclass(frozen=True)
+class BuildTool:
+    """A program a SourceBuild's commands run: the one on PATH, whatever its version, else `artifact`'s, installed as any other download is."""
+    program: str
+    artifact: "Artifact"
+
+
+@dataclasses.dataclass(frozen=True)
 class SourceBuild:
     """An artifact built from its source on a platform its publisher ships no prebuilt for: a shallow clone of `repository` at the artifact's version (a tag, submodules included), built by `commands`, of which the install keeps `keep`. Slow (DXC takes most of half an hour), so it happens once per version, as a download does."""
     repository: str
     # The build's commands, given the checkout and a build dir beside it, each run in order with the checkout as its cwd.
     commands: Callable[[str, str], list[list[str]]]
+    # What the commands run besides git and the C/C++ compiler, which is a system prerequisite.
+    tools: tuple[BuildTool, ...]
     # What the install keeps of the build dir, under the same relative paths.
     keep: tuple[str, ...]
     # Relative to the install dir, as Asset's.
@@ -431,7 +440,7 @@ def _install_into(session: Session, artifact: Artifact, root: str) -> str:
         if isinstance(asset, CondaLock):
             _install_conda(session, asset, dest)
         else:
-            _install_artifact(artifact, asset, dest)
+            _install_artifact(session, artifact, asset, dest)
     return dest
 
 
@@ -568,12 +577,12 @@ def _install_conda(session: Session, lock: CondaLock, dest: str) -> None:
         remove_tree(scratch)
 
 
-def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild | Installer, dest: str) -> None:
+def _install_artifact(session: Session, artifact: Artifact, asset: Asset | SourceBuild | Installer, dest: str) -> None:
     # Stage beside dest: the rename that keeps an interrupted install from half-existing must stay on one filesystem.
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     staging = tempfile.mkdtemp(prefix=".staging-", dir=os.path.dirname(dest))
     if isinstance(asset, SourceBuild):
-        _build_artifact(artifact, asset, staging, dest)
+        _build_artifact(session, artifact, asset, staging, dest)
         return
     try:
         archive = os.path.join(staging, os.path.basename(asset.url))
@@ -589,13 +598,13 @@ def _install_artifact(artifact: Artifact, asset: Asset | SourceBuild | Installer
             extract(archive, staging, asset.keep)
             missing = [member for member in asset.keep if not os.path.exists(os.path.join(staging, member))]
             if missing:
-                raise Abort(f"{asset.url} unpacked without {', '.join(missing)}; the asset table in tools/lib/toolchains.py is out of date for {artifact.name} {artifact.version}")
+                raise Abort(f"{asset.url} unpacked without {', '.join(missing)}; the tooling's asset table is out of date for {artifact.name} {artifact.version}")
         if isinstance(asset, Installer):
             remove_ran_program(archive)
         else:
             os.remove(archive)
         if not os.path.exists(os.path.join(staging, asset.probe)):
-            raise Abort(f"{asset.url} unpacked without {asset.probe}; the asset table in tools/lib/toolchains.py is out of date for {artifact.name} {artifact.version}")
+            raise Abort(f"{asset.url} unpacked without {asset.probe}; the tooling's asset table is out of date for {artifact.name} {artifact.version}")
         os.rename(staging, dest)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
@@ -615,7 +624,7 @@ def _run_installer(artifact: Artifact, installer: Installer, program: str, stagi
             raise Abort(f"the {artifact.name} {artifact.version} installer failed: `{' '.join(command)}` exited {code}")
         for path in installer.keep:
             if not os.path.exists(os.path.join(tree, path)):
-                raise Abort(f"the {artifact.name} {artifact.version} installer installed no {path}; its entry in tools/lib/toolchains.py is out of date")
+                raise Abort(f"the {artifact.name} {artifact.version} installer installed no {path}; its entry in the tooling's asset table is out of date")
             os.makedirs(os.path.dirname(os.path.join(staging, path)), exist_ok=True)
             os.rename(os.path.join(tree, path), os.path.join(staging, path))
     finally:
@@ -624,22 +633,30 @@ def _run_installer(artifact: Artifact, installer: Installer, program: str, stagi
             remove_tree(tree)
 
 
-def _build_artifact(artifact: Artifact, build: SourceBuild, staging: str, dest: str) -> None:
+def _build_artifact(session: Session, artifact: Artifact, build: SourceBuild, staging: str, dest: str) -> None:
     """Builds `artifact` in `staging` and moves what the install keeps to `dest`; the checkout and the build dir go either way."""
     try:
         source = os.path.join(staging, "source")
         tree = os.path.join(staging, "build")
         kept = os.path.join(staging, "install")
         print(f"No {artifact.name} prebuilt exists for this platform; building {artifact.name} {artifact.version} from its source, once (it can take half an hour).")
+        env = dict(os.environ)
+        for tool in build.tools:
+            if shutil.which(tool.program) is None:
+                program = os.path.join(resolve_artifact(session, tool.artifact), artifact_asset(tool.artifact).probe)
+                env["PATH"] = os.pathsep.join([os.path.dirname(program), env.get("PATH", "")])
         for command in [["git", "clone", "--quiet", "--depth", "1", "--branch", artifact.version, "--recurse-submodules", "--shallow-submodules", build.repository, source], *build.commands(source, tree)]:
-            code = util.run(command, check=False, cwd=source if os.path.isdir(source) else staging)
+            code = util.run(command, check=False, cwd=source if os.path.isdir(source) else staging, env=env)
             if code != 0:
                 raise Abort(f"building {artifact.name} {artifact.version} from {build.repository} failed: `{' '.join(command)}` exited {code}")
+        missing = [path for path in build.keep if not os.path.exists(os.path.join(tree, path))]
+        if missing:
+            raise Abort(f"building {artifact.name} {artifact.version} produced no {', '.join(missing)}; the tooling's build recipe for it is out of date")
         for path in build.keep:
             os.makedirs(os.path.dirname(os.path.join(kept, path)), exist_ok=True)
             os.rename(os.path.join(tree, path), os.path.join(kept, path))
         if not os.path.exists(os.path.join(kept, build.probe)):
-            raise Abort(f"building {artifact.name} {artifact.version} produced no {build.probe}; its build recipe in tools/lib/toolchains.py is out of date")
+            raise Abort(f"building {artifact.name} {artifact.version} produced no {build.probe}; the tooling's build recipe for it is out of date")
         os.rename(kept, dest)
     finally:
         remove_tree(staging)

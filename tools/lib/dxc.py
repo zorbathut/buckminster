@@ -1,7 +1,6 @@
 """DXC, the HLSL compiler of the shader build (tools/lib/shadergen.py): its pin, where each platform gets it, and how it's built where Microsoft publishes none."""
 
 import os
-import shutil
 
 from lib import provision
 from lib.arch import Arch
@@ -12,6 +11,36 @@ TAG = "v1.9.2609"
 _WINDOWS = f"https://github.com/microsoft/DirectXShaderCompiler/releases/download/{TAG}/dxc_2026_09_29.zip"
 
 
+# What builds DXC, where the machine has none of its own: any CMake from 3.17.2 on does. Bumping: CMake's checksums are in its release's cmake-<version>-SHA-256.txt, Ninja's beside each file of its release.
+_CMAKE_VERSION = "4.5.1"
+_CMAKE_RELEASE = f"https://github.com/Kitware/CMake/releases/download/v{_CMAKE_VERSION}"
+_NINJA_VERSION = "1.13.2"
+_NINJA_RELEASE = f"https://github.com/ninja-build/ninja/releases/download/v{_NINJA_VERSION}"
+_BUILD_TOOLS_SHA256 = {
+    f"{_CMAKE_RELEASE}/cmake-{_CMAKE_VERSION}-macos-universal.tar.gz": "e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d",
+    f"{_NINJA_RELEASE}/ninja-mac.zip": "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b",
+}
+_NO_BUILD = "DXC is built from source only where Microsoft publishes none."
+_CMAKE = provision.Artifact(
+    name="cmake",
+    version=_CMAKE_VERSION,
+    assets={
+        ("darwin", Arch.ARM64): provision.Asset(url=f"{_CMAKE_RELEASE}/cmake-{_CMAKE_VERSION}-macos-universal.tar.gz", probe=os.path.join(f"cmake-{_CMAKE_VERSION}-macos-universal", "CMake.app", "Contents", "bin", "cmake")),
+    },
+    unsupported=_NO_BUILD,
+    sha256=_BUILD_TOOLS_SHA256.__getitem__,
+)
+_NINJA = provision.Artifact(
+    name="ninja",
+    version=_NINJA_VERSION,
+    assets={
+        ("darwin", Arch.ARM64): provision.Asset(url=f"{_NINJA_RELEASE}/ninja-mac.zip", probe="ninja"),
+    },
+    unsupported=_NO_BUILD,
+    sha256=_BUILD_TOOLS_SHA256.__getitem__,
+)
+
+
 def _build_commands(source: str, build: str) -> list[list[str]]:
     # DXC's own release configuration (its README's "Building"): the predefined cache, Ninja, and the dxc target alone, which brings libdxcompiler.
     return [
@@ -20,8 +49,8 @@ def _build_commands(source: str, build: str) -> list[list[str]]:
     ]
 
 
-# What the install keeps of the build: bin/dxc, a link to the executable its build names after the DXIL version (dxc-3.7), and libdxcompiler, which dxc finds through its rpath, the lib dir beside its bin dir; none of the build's static LLVM archives. A tag whose build names them otherwise fails the install, naming the recipe.
-_SOURCE = provision.SourceBuild(repository="https://github.com/microsoft/DirectXShaderCompiler", commands=_build_commands, keep=(os.path.join("bin", "dxc-3.7"), os.path.join("bin", "dxc"), os.path.join("lib", "libdxcompiler.dylib")), probe=os.path.join("bin", "dxc"))
+# What the install keeps of the build: bin/dxc, a link to the executable its build names after the DXIL version (dxc-3.7), and libdxcompiler, which dxc finds through its rpath, the lib dir beside its bin dir; none of the build's static LLVM archives. A tag whose build names them otherwise fails the install, naming what's missing. A change to the recipe at the same tag reaches machines that have built it only once their install (.tools/dxc) is deleted; CI keys its cache by this file.
+_SOURCE = provision.SourceBuild(repository="https://github.com/microsoft/DirectXShaderCompiler", commands=_build_commands, tools=(provision.BuildTool("cmake", _CMAKE), provision.BuildTool("ninja", _NINJA)), keep=(os.path.join("bin", "dxc-3.7"), os.path.join("bin", "dxc"), os.path.join("lib", "libdxcompiler.dylib")), probe=os.path.join("bin", "dxc"))
 DXC = provision.Artifact(
     name="dxc",
     version=TAG,
@@ -37,22 +66,12 @@ DXC = provision.Artifact(
 )
 
 
-# What building DXC from source needs beyond the C/C++ compiler.
-BUILD_TOOLS = provision.Prerequisite(
-    name="CMake and Ninja",
-    purpose="building DXC from source, since Microsoft publishes no DXC for this platform",
-    present=lambda: shutil.which("cmake") is not None and shutil.which("ninja") is not None,
-    packages={"brew": ("cmake", "ninja")},
-    manual="install cmake and ninja",
-)
-
-
 def _override() -> str | None:
     return os.environ.get("BUCKMINSTER_DXC")
 
 
 def builds_from_source(session: provision.Session) -> bool:
-    """Whether resolving DXC means building it: no override, a platform with no prebuilt, and no build of the pinned tag yet. Its prerequisites are then resolved first (ensure_toolchains)."""
+    """Whether resolving DXC means building it: no override, a platform with no prebuilt, and no build of the pinned tag yet. The C/C++ compiler is then resolved first (ensure_toolchains)."""
     if _override() is not None or not isinstance(provision.artifact_asset(DXC), provision.SourceBuild):
         return False
     return provision.find_artifact(DXC, [provision.local_root(session.repo), provision.user_cache_root()]) is None

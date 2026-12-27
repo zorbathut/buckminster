@@ -4,6 +4,7 @@ import io
 import os
 import pathlib
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -388,7 +389,7 @@ class Artifacts(_TempCache):
         return pathlib.Path(repository).as_uri()
 
     def _source_build(self, repository: str, script: str) -> provision.Artifact:
-        build = provision.SourceBuild(repository=repository, commands=lambda source, tree: [[sys.executable, "-c", script, tree]], keep=("bin",), probe=os.path.join("bin", "thing"))
+        build = provision.SourceBuild(repository=repository, commands=lambda source, tree: [[sys.executable, "-c", script, tree]], tools=(), keep=("bin",), probe=os.path.join("bin", "thing"))
         return provision.Artifact(name="thing", version="1.0", assets={provision.platform_key(): build}, unsupported="[unsupported]")
 
     def test_a_source_build_builds_the_tag_and_keeps_only_what_it_names(self) -> None:
@@ -402,9 +403,41 @@ class Artifacts(_TempCache):
         # The checkout and the build dir are gone with the staging.
         self.assertEqual(os.listdir(os.path.dirname(dest)), ["1.0"])
 
+    @unittest.skipIf(sys.platform == "win32", "the fake tool is a shell script")
+    def test_a_source_build_runs_a_tool_the_machine_lacks_from_its_download_and_one_it_has_from_path(self) -> None:
+        archive = os.path.join(self.home, "test-tool.zip")
+        with zipfile.ZipFile(archive, "w") as bundle:
+            info = zipfile.ZipInfo("sub/buckminster-test-tool")
+            info.external_attr = 0o755 << 16
+            bundle.writestr(info, '#!/bin/sh\nmkdir -p "$1/bin" && echo downloaded > "$1/bin/thing"\n')
+        tool = provision.Artifact(name="test-tool", version="1.0", assets={provision.platform_key(): provision.Asset(url=pathlib.Path(archive).as_uri(), probe=os.path.join("sub", "buckminster-test-tool"))}, unsupported="[unsupported]")
+        build = provision.SourceBuild(repository=self._tagged_repository("x"), commands=lambda source, tree: [["buckminster-test-tool", tree]], tools=(provision.BuildTool("buckminster-test-tool", tool),), keep=("bin",), probe=os.path.join("bin", "thing"))
+        artifact = provision.Artifact(name="thing", version="1.0", assets={provision.platform_key(): build}, unsupported="[unsupported]")
+        thing = os.path.join(provision.resolve_artifact(_session(self.repo), artifact), "bin", "thing")
+        with open(thing, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "downloaded\n")
+        # Its own copy, once the machine has one.
+        path = os.path.join(self.home, "path")
+        os.makedirs(path)
+        own = os.path.join(path, "buckminster-test-tool")
+        with open(own, "w", encoding="utf-8") as handle:
+            handle.write('#!/bin/sh\nmkdir -p "$1/bin" && echo own > "$1/bin/thing"\n')
+        os.chmod(own, 0o755)
+        shutil.rmtree(provision.local_root(self.repo))
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([path, os.environ["PATH"]])}):
+            provision.resolve_artifact(_session(self.repo), artifact)
+        with open(thing, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "own\n")
+        self.assertFalse(os.path.exists(os.path.join(provision.local_root(self.repo), "test-tool")))
+
     def test_a_failed_source_build_is_refused_and_cleaned_up(self) -> None:
         with self.assertRaises(provision.Abort):
             provision.resolve_artifact(_session(self.repo), self._source_build(self._tagged_repository("x"), "import sys; sys.exit(3)"))
+        self.assertEqual(os.listdir(os.path.join(provision.local_root(self.repo), "thing")), [])
+
+    def test_a_source_build_that_made_nothing_it_should_keep_is_refused(self) -> None:
+        with self.assertRaisesRegex(provision.Abort, "bin"):
+            provision.resolve_artifact(_session(self.repo), self._source_build(self._tagged_repository("x"), "pass"))
         self.assertEqual(os.listdir(os.path.join(provision.local_root(self.repo), "thing")), [])
 
     def test_a_source_build_without_its_probe_is_refused(self) -> None:
