@@ -381,6 +381,8 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
         return
     if not _drive_mouse(page, browser, env, wid, dump_dir, expected):
         return
+    if not _drive_touch(page, expected):
+        return
     if not _drive_text(page, browser, press, expected, pastes=True):
         return
     if not _drive_semantics(page, press, expected, tab_leaves=True):
@@ -392,6 +394,38 @@ def _drive(page: wasmbrowser.LoadedPage, browser: browsers.Browser, env: dict[st
     zoomed = _zoomed_ratio(page)
     _scaled_and_drawn(page, env, wid, dump_dir, zoomed, resized, "zoomed-frame", 0)
     _drive_css_box_fallback(page, env, wid, dump_dir, resized, zoomed)
+
+
+# Makes the page scroll, with no scrollbar to resize the canvas, so a drag the canvas lets the browser have becomes a scroll and the touch is cancelled.
+_SCROLLABLE = """
+(() => {
+    const style = document.createElement('style');
+    style.id = 'smoke-scrollable';
+    style.textContent = 'html, body { overflow: visible !important; scrollbar-width: none !important; } body::after { content: ""; position: absolute; top: 300vh; width: 1px; height: 1px; }';
+    document.head.append(style);
+    return document.scrollingElement.scrollHeight > document.scrollingElement.clientHeight;
+})()
+"""
+
+
+def _drive_touch(page: wasmbrowser.LoadedPage, expected: list[str]) -> bool:
+    """Touches the page with two fingers at once, then drags one down it, though the page could scroll, then taps: each is a contact of its own that comes up where it lifted, never cancelled, and the tap, after which a browser makes up mouse events, reaches the demo as nothing else. True when the demo's lines met it."""
+    if page.evaluate(_SCROLLABLE) is not True:
+        raise windowsmoke.StepFailed("the smoke couldn't make the page scrollable, so its drag would prove nothing")
+    page.touch([[(100, 60), (120, 70)], [(200, 60), (210, 80)]])
+    expected += ["touch 1 down at 200,120", "touch 2 down at 400,120", "touch 1 up at 240,140", "touch 2 up at 420,160"]
+    if not _await_events(page, expected):
+        return False
+    page.touch([[(100, 130), (100, 105), (100, 80), (100, 55), (100, 30)]])
+    expected += ["touch 3 down at 200,260", "touch 3 up at 200,60"]
+    if not _await_events(page, expected):
+        return False
+    page.touch([[(150, 100)]])
+    expected += ["touch 4 down at 300,200", "touch 4 up at 300,200"]
+    if not _await_events(page, expected):
+        return False
+    page.evaluate("document.getElementById('smoke-scrollable').remove(); 0")
+    return True
 
 
 def _drive_hidden(page: wasmbrowser.LoadedPage, press: Callable[[smokeinput.Action], None], expected: list[str]) -> bool:

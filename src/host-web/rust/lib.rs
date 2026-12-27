@@ -303,6 +303,7 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 /// - `crossed`: over
 /// - `wheel`: x, y, css_width, css_height, device_width, device_height, wheel_delta_x, wheel_delta_y (the event's legacy `wheelDeltaX`, `wheelDeltaY`), then the modifiers
 /// - `cancel`: nothing more
+/// - `touch`: x, y, css_width, css_height, device_width, device_height, pointer_id (the DOM's), touch (the pointer event it comes from: `down`, `move`, `up` or `cancel`)
 /// - `semantics`: active (the page's accessibility mirror is on; it always is, from a window's start)
 /// - `action`: node (its id, decimal), action (`semantics::action_name`'s), number, text (percent-encoded): assistive tech's request of a mirrored node
 /// - `pad`, with `-` for the window (a pad addresses none): index, id, mapping (both percent-encoded), buttons and axes (each a comma-separated list of values, empty for none): one pad's snapshot, the page's samples taken on its animation frames while the pads are started
@@ -448,6 +449,29 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
             fields.modifiers()?,
         ),
         "cancel" => web_event_mouse_cancel(queue, window),
+        "touch" => {
+            let x = fields.parse("x")?;
+            let y = fields.parse("y")?;
+            let css_width = fields.parse("css_width")?;
+            let css_height = fields.parse("css_height")?;
+            let device_width = fields.parse("device_width")?;
+            let device_height = fields.parse("device_height")?;
+            let id = fields.parse("pointer_id")?;
+            let touch = fields.text_raw("touch")?;
+            let (x, y) = device_position(x, y, css_width, css_height, device_width, device_height);
+            with_event_queue(queue, "web event touch", |queue| {
+                let events = &mut queue.events;
+                match touch {
+                    "down" => queue.input.touch.down(events, window, id, x, y),
+                    "move" => queue.input.touch.moved(events, window, &id, x, y),
+                    "up" => queue.input.touch.up(events, window, &id, x, y),
+                    "cancel" => queue.input.touch.cancel(events, window, &id),
+                    _ => return Err(format!("unknown touch '{touch}'")),
+                }
+                Ok(())
+            })?
+            .map_err(|why| fields.error(why))
+        }
         "semantics" => {
             let active = fields.bool("active")?;
             with_event_queue(queue, "web event semantics", |queue| {
@@ -986,8 +1010,8 @@ mod tests {
     use buckminster_core::event::EventPayload;
     use buckminster_core::lifecycle::{EventLifecycle, LifecycleEvent};
     use buckminster_windowing::{
-        EventKey, EventTextDelete, EventTextInsert, EventTextPreedit, EventWindowFocusChanged,
-        EventWindowResized, EventWindowScaleChanged,
+        EventKey, EventTextDelete, EventTextInsert, EventTextPreedit, EventTouch,
+        EventWindowFocusChanged, EventWindowResized, EventWindowScaleChanged,
     };
 
     // The same keys desktop's key_character pins, read from the DOM's `key`: the hosts agree where the web can know the answer.
@@ -1462,6 +1486,54 @@ mod tests {
         pads(queue);
         web_events_push(queue, "focus\t7\t0\nlifecycle\t-\t1").expect("push");
         assert_eq!(pads(queue), vec!["FaceSouth up cancelled", "Suspended"]);
+        web_events_destroy(queue).expect("destroy");
+    }
+
+    // Positions scale from the canvas's CSS box as the mouse's do; the page reports a cancel at no position, and again after a lift.
+    #[buckminster_test_support::test]
+    fn page_touches_become_contacts_that_end_once() {
+        let queue = web_events_create().expect("create");
+        let box_of = "100\t50\t200\t100";
+        web_events_push(
+            queue,
+            &format!(
+                "touch\t7\t1\t2\t{box_of}\t11\tdown\ntouch\t7\t3\t4\t{box_of}\t12\tdown\ntouch\t7\t5\t6\t{box_of}\t11\tmove\ntouch\t7\t5\t6\t{box_of}\t11\tup\ntouch\t7\t0\t0\t{box_of}\t11\tcancel\nfocus\t7\t0\ntouch\t7\t0\t0\t{box_of}\t12\tcancel"
+            ),
+        )
+        .expect("push");
+        let mut buf = [0u8; 1024];
+        let (written, _) = web_events_poll(queue, &mut buf).expect("poll");
+        let mut lines = Vec::new();
+        let mut at = 0;
+        while at < written as usize {
+            let (type_id, size) = header(&buf[at..]);
+            let record = &buf[at..at + 12 + size];
+            if type_id == EventTouch::TYPE_ID.raw() {
+                let e: EventTouch = payload(record);
+                lines.push(format!(
+                    "#{} {:?} {} {} {}",
+                    e.contact, e.phase, e.x, e.y, e.cancelled
+                ));
+            } else {
+                assert!(!payload::<EventWindowFocusChanged>(record).focused);
+                lines.push("unfocused".to_owned());
+            }
+            at += 12 + size;
+        }
+        assert_eq!(
+            lines,
+            vec![
+                "#1 Down 2 4 false",
+                "#2 Down 6 8 false",
+                "#1 Move 10 12 false",
+                "#1 Up 10 12 false",
+                "#2 Up 6 8 true",
+                "unfocused"
+            ]
+        );
+        let error = web_events_push(queue, &format!("touch\t7\t1\t2\t{box_of}\t11\tpat"))
+            .expect_err("no such touch");
+        assert!(error.message.contains("unknown touch"), "{}", error.message);
         web_events_destroy(queue).expect("destroy");
     }
 

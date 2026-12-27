@@ -280,6 +280,9 @@ class SafariPage:
     def ime_commit(self, text: str) -> None:
         raise RuntimeError("Safari's automation protocol (WebDriver classic) can't drive an IME composition; check browsers.Browser.ime first")
 
+    def touch(self, fingers: list[list[tuple[int, int]]]) -> None:
+        raise RuntimeError("the Safari driver makes no touches: a Mac has no touchscreen")
+
     def hidden(self) -> AbstractContextManager[None]:
         raise RuntimeError("the Safari driver doesn't hide its page: its smoke runs without the hiding step")
 

@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 
 - The stage: a project's game shell, with or without code: its scene trees, which it ticks with a per-tick snapshot of the main window's input, refusing live window and gamepad input inside them, and its main window, which a game draws into through layers (`stage` package, `ModuleStage`, `IStageLayer`, `SceneTrees`, `InputFrame`, `SimLockout`).
 - Setup and teardown for a game's code entry, once the engine is up and before it shuts down (`IUsergame.Started`, `IUsergame.Stopping`), and the boot list for a host composing its own engine (`HostBoot.BootList`).
+- Touch input (`Window.Touch`, `InputFrame.Touches`, `UiWindowInput.UnusedTouch`), on the web.
 - Suspending and resuming the app (`Engine.IsSuspended`), which a web page does as it is hidden and shown.
 - Render surfaces outliving their native window (`render_surface_window_release`, `render_surface_window_return`).
 - Frames for a host whose platform calls it for each one (`HostFrames`, `buckminster_core::frames`).
@@ -45,6 +46,7 @@ All notable changes to this project will be documented in this file.
 - A headless run (`--headless`) boots every package module and windowing's `ModuleWindow`, on a platform with no windows (`HostHeadlessPlatform`); a game tells it apart by `ModuleWindow.CanCreateWindows`. `IPlatformWindowing` has `CanCreateWindows`.
 - A project with no code opens a window only when it lists the `stage` package, and one with neither code nor packages is refused; `NoCode` and `IHostPlatform.NoCodeModule` are gone.
 - `UsergameContext`'s constructor, `HostBoot.Start`, `HostDesktop.Run` and `HostWeb.Start` take the project's package modules, and `HostBoot.Start` a platform for every run.
+- Web windows keep touches to themselves (`touch-action: none`), so a finger on one doesn't scroll or zoom the page.
 - `Engine.NotifyLifecycle` is gone, and `LifecycleEvent` no longer has `FocusGained` and `FocusLost`: a host pushes an `EventLifecycle` record, and focus is each window's (`Window.FocusChanged`).
 - The binding- and host-facing APIs (`Buckminster.Ffi`, `<namespace>.Ffi`, `Buckminster.Host`, tagged `ApiAudience`) are out of a project's reach unless it opts into their audience (`<audiences>` in `project.xml`); a project's tests reach the host-facing API either way.
 - Referencing `Buckminster.Core` no longer ships the desktop native library: a desktop executable imports `src/NativeDesktop.props` for it.

@@ -123,6 +123,10 @@ class LoadedPage(Protocol):
         """Reloads the page with the script `source` evaluated in it before any of the page's own, as on every later load; returns once the reload is asked for, not once it is done."""
         ...
 
+    def touch(self, fingers: list[list[tuple[int, int]]]) -> None:
+        """Touches the page with several fingers at once, each a path of CSS-pixel points: they go down in turn at their first points, move along together a point at a time, and lift in turn at their last. Paths are all as long. Raises where the driver can't."""
+        ...
+
     def hidden(self) -> AbstractContextManager[None]:
         """Hides the page for the block, by opening another tab in front of it, and closes that tab after. Raises where the driver can't."""
         ...
@@ -403,6 +407,21 @@ class Page:
     def reload_with_preload(self, source: str) -> None:
         self._client.command("Page.addScriptToEvaluateOnNewDocument", {"source": source}, session=self._session)
         self._client.command("Page.reload", {}, session=self._session)
+
+    def touch(self, fingers: list[list[tuple[int, int]]]) -> None:
+        def dispatch(kind: str, points: dict[int, tuple[int, int]]) -> None:
+            self._client.command("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": finger} for finger, (x, y) in points.items()]}, session=self._session)
+        down: dict[int, tuple[int, int]] = {}
+        for finger, path in enumerate(fingers):
+            down[finger] = path[0]
+            dispatch("touchStart", down)
+        for step in range(1, len(fingers[0])):
+            down = {finger: path[step] for finger, path in enumerate(fingers)}
+            dispatch("touchMove", down)
+        for finger in range(len(fingers)):
+            # Chrome lifts the points a later event leaves out, and a touchEnd names none, so it lifts the last.
+            del down[finger]
+            dispatch("touchMove" if down else "touchEnd", down)
 
     @contextlib.contextmanager
     def hidden(self) -> Generator[None, None, None]:

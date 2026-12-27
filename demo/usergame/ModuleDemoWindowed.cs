@@ -36,7 +36,7 @@ public sealed class ModuleDemoWindowed : IModule
             // A run with no windows: nothing to log.
             return;
         }
-        // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, text, mouse, focus, resize and scale lines. Mouse moves aren't logged: they would flood an interactive run. Rewording them means updating its step table.
+        // The windowed smoke (tools/lib/windowsmoke.py) parses these lines: the window creation, and the tails of the key, text, mouse, touch, focus, resize and scale lines. Mouse and touch moves aren't logged: they would flood an interactive run. Rewording them means updating its step table.
         Log.Info($"ModuleDemoWindowed: window {window.Id} created at {window.Width}x{window.Height} scale {window.Scale.ToString(CultureInfo.InvariantCulture)}");
         window.Resized += w => Log.Info($"ModuleDemoWindowed: resized to {w.Width}x{w.Height}");
         window.ScaleChanged += w => Log.Info($"ModuleDemoWindowed: scale {w.Scale.ToString(CultureInfo.InvariantCulture)}");
@@ -84,6 +84,13 @@ public sealed class ModuleDemoWindowed : IModule
         window.MouseInsideChanged += (w, inside) => Log.Info($"ModuleDemoWindowed: mouse {(inside ? "inside" : "outside")}");
         window.MouseButton += (w, button) => Log.Info($"ModuleDemoWindowed: mouse {button.Button} {(button.Pressed ? "down" : "up")}{(button.Cancelled ? " (cancelled)" : "")} at {Format(button.Position)} modifiers={button.Modifiers}");
         window.MouseWheel += (w, wheel) => Log.Info($"ModuleDemoWindowed: mouse wheel {Format(wheel.Delta)} at {Format(wheel.Position)} modifiers={wheel.Modifiers}");
+        window.Touch += (w, touch) =>
+        {
+            if (touch.Phase != TouchPhase.Move)
+            {
+                Log.Info($"ModuleDemoWindowed: touch {touch.Contact} {(touch.Phase == TouchPhase.Down ? "down" : "up")}{(touch.Cancelled ? " (cancelled)" : "")} at {Format(touch.Position)}");
+            }
+        };
         // A phone or a hidden page; no desktop run logs it.
         Engine.Lifecycle += e => Log.Info($"ModuleDemoWindowed: app {(e == LifecycleEvent.Suspended ? "suspended" : "resumed")}");
         // The pads, which address no window but log beside it so the smokes read one stream.

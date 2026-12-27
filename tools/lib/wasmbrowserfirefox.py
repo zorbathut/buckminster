@@ -248,6 +248,19 @@ class FirefoxPage:
         # BiDi can't pause on caught exceptions (browsers.Browser.trace_opener).
         return []
 
+    def touch(self, fingers: list[list[tuple[int, int]]]) -> None:
+        steps = len(fingers[0])
+        sources: list[dict[str, object]] = []
+        for finger, path in enumerate(fingers):
+            # Every finger's actions run in step, one from each a tick, so waiting its turn is a pause.
+            pause: dict[str, object] = {"type": "pause"}
+            moves: list[dict[str, object]] = [{"type": "pointerMove", "x": x, "y": y} for x, y in path]
+            before = [pause] * (2 * finger)
+            after = [pause] * (2 * (len(fingers) - 1 - finger))
+            lift = [pause] * finger + [{"type": "pointerUp", "button": 0}]
+            sources.append({"type": "pointer", "id": f"finger{finger}", "parameters": {"pointerType": "touch"}, "actions": [*before, moves[0], {"type": "pointerDown", "button": 0}, *after, *moves[1:steps], *lift]})
+        self._session.command("input.performActions", {"context": self._context, "actions": sources})
+
     @contextlib.contextmanager
     def hidden(self) -> Generator[None, None, None]:
         tab = self._session.command("browsingContext.create", {"type": "tab", "background": False}).get("context")

@@ -177,14 +177,14 @@ def clear_color_srgb() -> tuple[int, int, int]:
 
 
 def demo_events(stdout: str) -> list[str]:
-    """The structured tails of ModuleDemoWindowed's key, text, mouse, pad, focus, app, resize, scale and semantics lines, in order."""
+    """The structured tails of ModuleDemoWindowed's key, text, mouse, touch, pad, focus, app, resize, scale and semantics lines, in order."""
     tails: list[str] = []
     for line in stdout.splitlines():
         index = line.find(_DEMO_MARKER)
         if index < 0:
             continue
         tail = line[index + len(_DEMO_MARKER):]
-        if tail.startswith(("key ", "text ", "preedit ", "delete ", "mouse ", "pad ", "focus ", "app ", "resized to ", "scale ", "semantic")):
+        if tail.startswith(("key ", "text ", "preedit ", "delete ", "mouse ", "touch ", "pad ", "focus ", "app ", "resized to ", "scale ", "semantic")):
             tails.append(tail)
     return tails
 
@@ -195,13 +195,13 @@ def expected_events(steps: list[Step]) -> list[str]:
 
 
 def match_events(events: list[str], expected: list[str]) -> tuple[int, str | None]:
-    """How many of `expected` the events meet in order, and why matching broke off, if it did. Key, text and mouse lines must match exactly in sequence; an extra focus, resize or scale line is skipped, since Xvfb without a window manager sends some of its own, and so is an extra app line, since a page on its way out for a reload may get to say it is suspended."""
+    """How many of `expected` the events meet in order, and why matching broke off, if it did. Key, text, mouse and touch lines must match exactly in sequence; an extra focus, resize or scale line is skipped, since Xvfb without a window manager sends some of its own, and so is an extra app line, since a page on its way out for a reload may get to say it is suspended."""
     matched = 0
     for event in events:
         if matched < len(expected) and fnmatch.fnmatchcase(event, expected[matched]):
             matched += 1
-        elif event.startswith(("key ", "text ", "preedit ", "delete ", "mouse ")):
-            wanted = f"'{expected[matched]}'" if matched < len(expected) else "no further key, text or mouse line"
+        elif event.startswith(("key ", "text ", "preedit ", "delete ", "mouse ", "touch ")):
+            wanted = f"'{expected[matched]}'" if matched < len(expected) else "no further key, text, mouse or touch line"
             return (matched, f"the demo logged '{event}' where the smoke expected {wanted}")
     return (matched, None)
 

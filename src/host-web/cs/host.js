@@ -3,7 +3,7 @@
 // Element ids are minted here, once per page, because the DOM's id namespace is the page's: platforms created one after another (the wasm test host makes one per test) must never mint the same id. Ids are the host's bookkeeping, not a styling hook: a page styles windows through the buckminster-window class.
 let nextCanvas = 1;
 
-// The host's default CSS, at zero specificity, so any page rule on the same class replaces it. A window: no focus ring (a focused game would otherwise wear one over its frame), and the size it was created at in CSS pixels, so the page decides how big a window is shown, and the window's size follows; the custom properties carry the default and are not a hook either. The render-failure notice: over the whole viewport, the canvases included.
+// The host's default CSS, at zero specificity, so any page rule on the same class replaces it. A window: no focus ring (a focused game would otherwise wear one over its frame), no touch gestures of the browser's (it would take a drag for scrolling or zooming the page, cancelling the touch), and the size it was created at in CSS pixels, so the page decides how big a window is shown, and the window's size follows; the custom properties carry the default and are not a hook either. The render-failure notice: over the whole viewport, the canvases included.
 let defaultStyleInstalled = false;
 
 function installDefaultStyle() {
@@ -12,7 +12,7 @@ function installDefaultStyle() {
     }
     const style = document.createElement('style');
     style.textContent = [
-        ':where(canvas.buckminster-window) { display: block; outline: none; width: var(--buckminster-created-width); height: var(--buckminster-created-height); }',
+        ':where(canvas.buckminster-window) { display: block; outline: none; touch-action: none; width: var(--buckminster-created-width); height: var(--buckminster-created-height); }',
         ':where(.buckminster-notice) { position: fixed; inset: 0; z-index: 1; overflow: auto; box-sizing: border-box; padding: 2em; background: #fff; color: #000; font: 16px/1.5 system-ui, sans-serif; }',
         ':where(.buckminster-notice pre) { white-space: pre-wrap; }',
     ].join('\n');
@@ -70,7 +70,7 @@ function trackVisibility(platform) {
     }
 }
 
-// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, pointer: the pointer event it came from, 'down', 'up' or 'move', button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text), and, with '-' for the window since a pad addresses none, 'pad' (index, id, mapping, buttons and axes: arrays of values) and 'padgone' (index), and, as '-' too, 'lifecycle' (suspended). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
+// Takes every event queued since the last take, oldest first, encoded as one string, so a pump crosses to the engine once however many events it carries (on a threaded build every crossing is a round trip to this thread). Records are { kind, window, ... }, window being the window's handle as a decimal string (a handle is 64 bits, past what a number holds exactly): 'resized' (width, height in device pixels, every observation, deduped by the Rust half), 'scale' (scale: the page's devicePixelRatio), 'focus' (focused), 'key' (code, key, pressed, repeat, composing, and the modifiers), 'text' (session, how: typed, commit or paste, and the text), 'preedit' (session, text, hasCursor, cursorStart, cursorEnd in UTF-16 units), 'delete' (backward), 'mouse' (a position, pointer: the pointer event it came from, 'down', 'up' or 'move', button: the DOM's changed button or -1, buttons: the DOM mask, and the modifiers), 'crossed' (over), 'wheel' (a position, deltaX, deltaY, deltaMode, and the modifiers), 'cancel', 'touch' (a position, pointerId: the DOM's, touch: the pointer event it came from, 'down', 'move', 'up' or 'cancel'), 'semantics' (active), 'action' (node, a mirrored node's id as a decimal string, action, number, text), and, with '-' for the window since a pad addresses none, 'pad' (index, id, mapping, buttons and axes: arrays of values) and 'padgone' (index), and, as '-' too, 'lifecycle' (suspended). A position is x, y in CSS pixels from the canvas's content box, with that box's cssWidth and cssHeight and its size in device pixels as last observed (deviceWidth, deviceHeight); the platform's Rust half scales it. A canvas under a CSS transform is not accounted for. The encoding, and each kind's field order, is the Rust half's (web_events_push in src/host-web/rust/lib.rs): a line per record, tab-separated, booleans as 0 or 1, strings percent-encoded.
 const recordFields = {
     resized: ['width', 'height'],
     scale: ['scale'],
@@ -83,6 +83,7 @@ const recordFields = {
     crossed: ['over'],
     wheel: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'wheelDeltaX', 'wheelDeltaY', 'shift', 'control', 'alt', 'meta'],
     cancel: [],
+    touch: ['x', 'y', 'cssWidth', 'cssHeight', 'deviceWidth', 'deviceHeight', 'pointerId', 'touch'],
     semantics: ['active'],
     action: ['node', 'action', 'number', 'text'],
     pad: ['index', 'id', 'mapping', 'buttons', 'axes'],
@@ -318,7 +319,7 @@ export function attachWindow(platform, id, handle) {
         const element = mirror.focus !== null ? mirror.elements.get(mirror.focus) : undefined;
         return element !== undefined && element.hasAttribute('tabindex') ? element : canvas;
     };
-    // The mouse, as the pointer events of a mouse or a pen; touch is not reported (desktop doesn't either). Every default is blocked here too: text selection, middle-click autoscroll, the context menu and page scrolling.
+    // The mouse, as the pointer events of a mouse or a pen, and touch, as a finger's, never as the mouse: the mouse events a browser makes up after a tap are not pointer events, so nothing here hears them. Every default is blocked here too: text selection, middle-click autoscroll, the context menu and page scrolling.
     // The content box, measured once per DOM event, and the position of one sample in it.
     const contentBox = () => {
         const style = getComputedStyle(canvas);
@@ -351,7 +352,20 @@ export function attachWindow(platform, id, handle) {
             queue({ kind: 'mouse', ...position(box, event), pointer, button: event.button, buttons: event.buttons, ...modifiers(event) });
         }
     };
+    const isTouch = (event) => {
+        return event.pointerType === 'touch';
+    };
+    const onTouch = (event, touch) => {
+        queue({ kind: 'touch', ...position(contentBox(), event), pointerId: event.pointerId, touch });
+    };
     canvas.addEventListener('pointerdown', (event) => {
+        if (isTouch(event)) {
+            // The focus a touch gives comes with the default blocked here, as a press's does. The browser itself keeps a finger's events coming to the element it touched.
+            event.preventDefault();
+            focusTarget().focus({ preventScroll: true });
+            onTouch(event, 'down');
+            return;
+        }
         if (!isMouse(event)) {
             return;
         }
@@ -363,6 +377,11 @@ export function attachWindow(platform, id, handle) {
     });
     // Blocked on release too: that's when Chrome takes the back and forward buttons as history navigation.
     canvas.addEventListener('pointerup', (event) => {
+        if (isTouch(event)) {
+            event.preventDefault();
+            onTouch(event, 'up');
+            return;
+        }
         if (!isMouse(event)) {
             return;
         }
@@ -370,10 +389,17 @@ export function attachWindow(platform, id, handle) {
         onMouse(event, 'up');
     });
     canvas.addEventListener('pointermove', (event) => {
+        if (isTouch(event)) {
+            onTouch(event, 'move');
+            return;
+        }
         onMouse(event, 'move');
     });
     const onCancel = (event) => {
-        if (isMouse(event)) {
+        if (isTouch(event)) {
+            // Also after every lift, whose contact is over by then. The position is no use: a cancel reports 0, 0.
+            onTouch(event, 'cancel');
+        } else if (isMouse(event)) {
             queue({ kind: 'cancel' });
         }
     };
