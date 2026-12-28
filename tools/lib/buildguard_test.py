@@ -430,7 +430,7 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual(subprocess.run(["git", "check-ignore", "-q", os.path.join(export_dir, "game", "index.html")], cwd=tree).returncode, 0)
             self.assertEqual(buildguard.uncovered_outputs(tree), [])
             roots = [root.path for root in buildguard.output_roots(tree, [], crashed=True, build_dir=None, trybuild_build_dirs=[])]
-            self.assertEqual([root for root in roots if os.path.commonpath([root, export_dir]) == root], [])
+            self.assertEqual([root for root in roots if util.is_under(export_dir, root)], [])
 
 
 if __name__ == "__main__":

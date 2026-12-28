@@ -221,6 +221,7 @@ NOT_OUTPUT_SUFFIXES = (".csproj.user", ".DotSettings.user", ".pyc")
 
 
 def _under(path: str, root: str) -> bool:
+    """Of git's paths, '/'-separated and relative to the tree; util.is_under is for paths on disk."""
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
@@ -247,9 +248,7 @@ def uncovered_outputs(tree: str) -> list[str]:
 def check_build_dir(tree: str, build_dir: str, probes: tuple[str, str]) -> None:
     """Refuses a cargo build dir that isn't this workspace's own: one other workspaces share would lose their caches too, and may be mid-build. Own means the config gives each workspace a dir of its own, which probes, the dirs it gives two throwaway workspaces (cargodirs.probe_build_dirs), tell: they differ under {workspace-path-hash} or {workspace-root}, and agree under a literal path or a template climbing out of the workspace."""
     workspace = cargodirs.workspace_root(tree)
-    tree_real = os.path.normcase(os.path.realpath(tree))
-    dir_real = os.path.normcase(os.path.realpath(build_dir))
-    if dir_real == os.path.normcase(os.path.realpath(workspace)) or tree_real == dir_real or tree_real.startswith(dir_real.rstrip(os.sep) + os.sep):
+    if _same_dir(build_dir, workspace) or util.is_under(tree, build_dir):
         raise GuardError(f"cargo's build.build-dir, {build_dir}, is or holds this workspace's sources, so recovery won't delete it. Point build.build-dir elsewhere, then delete {os.path.join(tree, STATE_DIR, _MARKER)} and rerun.")
     if os.path.normcase(probes[0]) == os.path.normcase(probes[1]):
         raise GuardError(f"cargo's build.build-dir, {build_dir}, isn't this workspace's own (cargo's config gives other workspaces the same dir, {probes[0]}), so recovery won't delete it: other workspaces may share it, and a crash may have torn their files in it too. Give each workspace its own with {{workspace-path-hash}} in build.build-dir, delete the intermediates in it by hand, then delete {os.path.join(tree, STATE_DIR, _MARKER)} and rerun.")
@@ -300,8 +299,7 @@ def _projects(record: dict[str, object] | None) -> list[str]:
 
 def _refuse_tracked(tree: str, roots: list[Root]) -> None:
     """Refuses to delete a root holding a tracked file (one force-added under a bin/, say): recovery deletes outputs, never sources."""
-    tree_real = os.path.normcase(os.path.realpath(tree)).replace(os.sep, "/")
-    inside = [os.path.relpath(root.path, tree) for root in roots if _under(os.path.normcase(os.path.realpath(root.path)).replace(os.sep, "/"), tree_real)]
+    inside = [os.path.relpath(root.path, tree) for root in roots if util.is_under(root.path, tree)]
     if not inside:
         return
     tracked = sorted(util.git_ls_files(tree, ["--", *inside]))
@@ -352,7 +350,7 @@ def _recover(tree: str, marker: str, platform: Platform, build_dir: BuildDir, ca
         os.remove(torn)
 
 
-def _same_tree(a: str, b: str) -> bool:
+def _same_dir(a: str, b: str) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
@@ -362,7 +360,7 @@ def guard_tree(tree: str, command: str, platform: Platform, cargo: CargoQueries)
     state = os.path.join(tree, STATE_DIR)
     marker = os.path.join(state, _MARKER)
     held = os.environ.get(ENV_TOKEN)
-    if held is not None and _same_tree(held, tree):
+    if held is not None and _same_dir(held, tree):
         # Nested in a run that holds this tree already (test.py's check, test-all's rows): its guard covers this one, and only needs telling when this run was cut short, since its own end may look normal.
         try:
             yield
