@@ -8,7 +8,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 
 ### `crate`
 
-> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`, `touch`, and `input` over the ones a focus change touches), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
+> The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`, `touch`, `input` over the ones a focus change touches, and `phone`, a phone's app over all of them), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
 
 ```rust
 pub mod handle;
@@ -22,6 +22,8 @@ pub mod keys;
 pub mod metrics;
 
 pub mod mouse;
+
+pub mod phone;
 
 pub mod text;
 
@@ -553,6 +555,72 @@ impl<B: PartialEq> MouseTracker<B> {
 
     /// Forgets a destroyed window, reporting nothing for it.
     pub fn forget(&mut self, window: Rid<Window>);
+}
+```
+
+### `crate::phone`
+
+> A phone's app as the engine sees it, its one window, focus, touch and suspension: a phone host's reports, turned into the shared windowing vocabulary, so the phone hosts agree by construction (ARCHITECTURE "What a phone's host must do"). The native side, and what the window draws through, are each host's own.
+
+```rust
+/// What the platform says of the app's screen: its size in physical pixels, its display scale, and what the system may cover of it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Layout {
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+    pub safe_area: Insets,
+}
+
+/// A finger's contact as the platform reports it: `id` tells it from the others down at once, and its position is in physical pixels.
+#[derive(Clone, Copy)]
+pub struct Touch<C> {
+    pub id: C,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// `C` is the platform's identity of a touch contact, as [`WindowInput`]'s is.
+pub struct PhoneApp<C> {
+    /* private fields */
+}
+
+impl<C: PartialEq> PhoneApp<C> {
+    /// `windows` names the host's window handles in error messages, as RidAllocator::new takes it.
+    pub fn new(windows: &'static str) -> PhoneApp<C>;
+
+    /// Opens the app's window, which fills what the system gives the app whatever size the game asked for. One at a time: a phone shows one. `call` names the host's call in the error.
+    pub fn window_open(
+        &mut self,
+        call: &str,
+    ) -> Result<(Rid<Window>, Layout), FfiError>;
+    pub fn window_close(
+        &mut self,
+        window: Rid<Window>,
+        call: &str,
+    ) -> Result<(), FfiError>;
+
+    /// Refuses a handle that isn't the open window's.
+    pub fn window_check(&self, window: Rid<Window>, call: &str) -> Result<(), FfiError>;
+    pub fn laid_out(&mut self, layout: Layout);
+
+    /// The app became the one in use, or something else did: another app, or the system over it.
+    pub fn active(&mut self, active: bool);
+
+    /// Contacts that the platform reports together. A platform may give them in no order, as UIKit does, so they are taken by where they are.
+    pub fn touched(
+        &mut self,
+        phase: TouchPhase,
+        cancelled: bool,
+        mut touches: Vec<Touch<C>>,
+    );
+
+    /// The app leaves the screen, or the game quits: whatever is held is let go, and the engine told, last. Nothing when it already was.
+    pub fn suspend(&mut self);
+
+    /// The app is on the screen again, if it had left it.
+    pub fn resume(&mut self);
+    pub fn poll(&mut self, buf: &mut [u8]) -> (u32, u32);
 }
 ```
 

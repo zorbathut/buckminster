@@ -5,8 +5,7 @@ use buckminster_core::handle::Demesne;
 use buckminster_core::rid::Rid;
 use buckminster_rll::handle::Surface;
 use buckminster_windowing::handle::Window;
-
-use crate::screen::Layout;
+use buckminster_windowing::phone::Layout;
 
 fn refused<T>() -> Result<T, FfiError> {
     Err(FfiError::new(

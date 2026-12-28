@@ -19,7 +19,7 @@ mod app;
 mod app;
 // app.rs alone uses it; its tests run on every platform.
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-mod screen;
+mod layout;
 
 use std::io::Write;
 

@@ -14,6 +14,7 @@ use buckminster_rll::surface::{
     render_surface_window_return, render_wait_idle,
 };
 use buckminster_windowing::handle::Window;
+use buckminster_windowing::phone::{Layout, PhoneApp, Touch};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -25,7 +26,7 @@ use objc2_ui_kit::{
     UIWindow, UIWindowScene, UIWindowSceneDelegate,
 };
 
-use crate::screen::{Layout, PointInsets, Screen, Touch};
+use crate::layout::{PointInsets, layout_from_points};
 
 struct App {
     // The connected scene's; a scene that connects again brings its own.
@@ -33,7 +34,7 @@ struct App {
     // Made when the app is first shown, once a process, whatever scenes come and go. Paused while the app isn't shown, since UIKit goes on firing it for a while after.
     frames: Option<Retained<CADisplayLink>>,
     // Made at the first use, which is on the main thread like every other.
-    screen: Option<Screen>,
+    phone: Option<PhoneApp<usize>>,
     // What the game presents to the window through: what the host tells when the window's view goes. One the game destroyed stays until then.
     surfaces: Vec<(Rid<Demesne>, Rid<buckminster_rll::handle::Surface>)>,
     // The window's, for the next scene too.
@@ -52,7 +53,7 @@ struct Shown {
 }
 
 thread_local! {
-    static APP: RefCell<App> = const { RefCell::new(App { shown: None, frames: None, screen: None, surfaces: Vec::new(), title: None, started: false }) };
+    static APP: RefCell<App> = const { RefCell::new(App { shown: None, frames: None, phone: None, surfaces: Vec::new(), title: None, started: false }) };
 }
 
 fn main_thread(call: &str) -> Result<MainThreadMarker, FfiError> {
@@ -73,8 +74,13 @@ pub(crate) fn run() -> Result<(), FfiError> {
     )
 }
 
-fn with_screen<R>(body: impl FnOnce(&mut Screen) -> R) -> R {
-    APP.with_borrow_mut(|app| body(app.screen.get_or_insert_with(Screen::new)))
+fn with_phone<R>(body: impl FnOnce(&mut PhoneApp<usize>) -> R) -> R {
+    APP.with_borrow_mut(|app| {
+        body(
+            app.phone
+                .get_or_insert_with(|| PhoneApp::new("host-ios::windows")),
+        )
+    })
 }
 
 fn shown() -> Option<Shown> {
@@ -82,18 +88,20 @@ fn shown() -> Option<Shown> {
 }
 
 pub(crate) fn window_create() -> Result<(Rid<Window>, Layout), FfiError> {
-    main_thread("ios window create")?;
+    const CALL: &str = "ios window create";
+    main_thread(CALL)?;
     // What it shows now, which a frame may come ahead of UIKit's own report of.
     if let Some(shown) = shown() {
         let layout = view_layout(&shown.view);
-        with_screen(|screen| screen.laid_out(layout));
+        with_phone(|phone| phone.laid_out(layout));
     }
-    with_screen(Screen::window_open)
+    with_phone(|phone| phone.window_open(CALL))
 }
 
 pub(crate) fn window_destroy(window: Rid<Window>) -> Result<(), FfiError> {
-    main_thread("ios window destroy")?;
-    with_screen(|screen| screen.window_close(window))?;
+    const CALL: &str = "ios window destroy";
+    main_thread(CALL)?;
+    with_phone(|phone| phone.window_close(window, CALL))?;
     APP.with_borrow_mut(|app| {
         app.surfaces.clear();
         app.title = None;
@@ -104,7 +112,7 @@ pub(crate) fn window_destroy(window: Rid<Window>) -> Result<(), FfiError> {
 pub(crate) fn window_set_title(window: Rid<Window>, title: &str) -> Result<(), FfiError> {
     const CALL: &str = "ios window set title";
     main_thread(CALL)?;
-    with_screen(|screen| screen.window_check(window, CALL))?;
+    with_phone(|phone| phone.window_check(window, CALL))?;
     APP.with_borrow_mut(|app| app.title = Some(title.to_string()));
     apply_title();
     Ok(())
@@ -126,7 +134,7 @@ pub(crate) fn window_render_surface_create(
 ) -> Result<Rid<buckminster_rll::handle::Surface>, FfiError> {
     const CALL: &str = "ios window render surface create";
     main_thread(CALL)?;
-    with_screen(|screen| screen.window_check(window, CALL))?;
+    with_phone(|phone| phone.window_check(window, CALL))?;
     // iOS may have taken the app's screen back meanwhile; the surface gets the next one's layer (scene_connected).
     let source = layer().map_or_else(SurfaceSource::windowless, SurfaceSource::layer);
     let surface = render_surface_create(demesne, source)?;
@@ -155,13 +163,13 @@ fn layer() -> Option<raw_window_metal::Layer> {
 
 pub(crate) fn suspend() -> Result<(), FfiError> {
     main_thread("ios app suspend")?;
-    with_screen(Screen::suspend);
+    with_phone(PhoneApp::suspend);
     Ok(())
 }
 
 pub(crate) fn events_poll(buf: &mut [u8]) -> Result<(u32, u32), FfiError> {
     main_thread("ios events poll")?;
-    Ok(with_screen(|screen| screen.poll(buf)))
+    Ok(with_phone(|phone| phone.poll(buf)))
 }
 
 // Runs one callback of UIKit's, which has nobody to hand a failure to.
@@ -253,7 +261,7 @@ fn scene_disconnected(scene: &UIScene) {
 
 fn scene_shown(delegate: &SceneDelegate) {
     if APP.with_borrow(|app| app.frames.is_some()) {
-        with_screen(Screen::resume);
+        with_phone(PhoneApp::resume);
         set_paused(false);
         return;
     }
@@ -286,7 +294,7 @@ fn scene_hidden() {
     let mut started = false;
     entry("hiding the app", || {
         set_paused(true);
-        with_screen(Screen::suspend);
+        with_phone(PhoneApp::suspend);
         started = APP.with_borrow(|app| app.started);
     });
     // Before the first frame there is no engine to tell, and running one would only start it in the background.
@@ -362,14 +370,14 @@ define_class!(
         #[unsafe(method(sceneDidBecomeActive:))]
         fn activated(&self, _scene: &UIScene) {
             entry("activating the app", || {
-                with_screen(|screen| screen.active(true))
+                with_phone(|phone| phone.active(true))
             });
         }
 
         #[unsafe(method(sceneWillResignActive:))]
         fn deactivating(&self, _scene: &UIScene) {
             entry("deactivating the app", || {
-                with_screen(|screen| screen.active(false))
+                with_phone(|phone| phone.active(false))
             });
         }
 
@@ -419,7 +427,7 @@ define_class!(
             unsafe { msg_send![super(self), layoutSubviews] }
             entry("laying the app out", || {
                 let layout = view_layout(self);
-                with_screen(|screen| screen.laid_out(layout));
+                with_phone(|phone| phone.laid_out(layout));
             });
         }
 
@@ -461,7 +469,7 @@ fn view_layout(view: &GameView) -> Layout {
         right: insets.right,
         bottom: insets.bottom,
     };
-    Layout::from_points(
+    layout_from_points(
         size.width,
         size.height,
         safe_area,
@@ -484,6 +492,6 @@ fn touched(view: &GameView, touches: &NSSet<UITouch>, phase: TouchPhase, cancell
                 }
             })
             .collect();
-        with_screen(|screen| screen.touched(phase, cancelled, touches));
+        with_phone(|phone| phone.touched(phase, cancelled, touches));
     });
 }

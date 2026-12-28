@@ -1,4 +1,4 @@
-//! The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`, `touch`, and `input` over the ones a focus change touches), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
+//! The windowing module's Rust half: the window-addressed event vocabulary platform hosts produce, and the shared machinery they produce some of it through (`held`, `keys`, `metrics`, `mouse`, `touch`, `input` over the ones a focus change touches, and `phone`, a phone's app over all of them), so the hosts agree by construction. Each struct's generated C# mirror, layout test and type id derive from the definitions here. Future windowing wire vocabulary (fullscreen, monitors) lands here too.
 
 pub mod handle;
 pub mod held;
@@ -6,6 +6,7 @@ pub mod input;
 pub mod keys;
 pub mod metrics;
 pub mod mouse;
+pub mod phone;
 pub mod text;
 pub mod touch;
 
