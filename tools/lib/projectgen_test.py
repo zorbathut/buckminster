@@ -8,6 +8,7 @@ import unittest
 import xml.etree.ElementTree as ElementTree
 
 from lib import features
+from lib import androidprocessor
 from lib import projectgen
 from lib import util
 
@@ -428,6 +429,24 @@ class Plan(unittest.TestCase):
             self.assertIn('HostIos.Run("Test <Game>", new global::Test.Game.Entry(), global::System.Array.Empty<global::Buckminster.IModule>(), args)', layout.files[os.path.join("ios", "Program.g.cs")])
             self.assertNotIn("ios/", layout.files["Project.slnx"])
             self.assertEqual(layout.ios_project, os.path.join(project, projectgen.GENERATED_DIR, "ios", "Ios.csproj"))
+
+    def test_the_android_app_is_built_from_the_same_project(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, '<entry><usergame>Test.Game.Entry</usergame></entry>', library=True)
+            layout = projectgen.plan(project, _engine(directory))
+            android = layout.files[os.path.join("android", "Android.csproj")]
+            for part in ("<AssemblyName>TestGame</AssemblyName>", f"<TargetFramework>{projectgen.ANDROID_TARGET_FRAMEWORK}</TargetFramework>", f"<SupportedOSPlatformVersion>{androidprocessor.MINIMUM_API}</SupportedOSPlatformVersion>", "Buckminster.Host.AndroidApp.csproj", "Test.Game.csproj"):
+                self.assertIn(part, android)
+            self.assertNotIn("Host.Desktop", android)
+            # What Android takes for an app's id: parts of letters, digits and underscores, each after a letter.
+            self.assertRegex(projectgen.app_id(layout.executable), r"^[A-Za-z]\w*(\.[A-Za-z]\w*)+$")
+            self.assertIn(f"<ApplicationId>{projectgen.app_id(layout.executable)}</ApplicationId>", android)
+            program = layout.files[os.path.join("android", "Program.g.cs")]
+            self.assertIn('return "Test Game";', program)
+            self.assertIn("EnableOnBackInvokedCallback = true", program)
+            self.assertIn("return new global::Test.Game.Entry();", program)
+            self.assertNotIn("android/", layout.files["Project.slnx"])
+            self.assertEqual(layout.android_project, os.path.join(project, projectgen.GENERATED_DIR, "android", "Android.csproj"))
 
     # A project's content/ reaches every executable that runs it: the desktop one reads it in place unless an export ships it, the game's tests read it in place, and the web one stages its mirror into the in-memory filesystem. The library compiles nothing from it.
     def test_content_reaches_each_executable(self) -> None:

@@ -9,6 +9,7 @@ import subprocess
 from typing import Callable
 from typing import Mapping
 
+from lib import androidprocessor
 from lib import buildtype
 from lib import cargodirs
 from lib import emdawnwebgpu
@@ -97,6 +98,21 @@ def _build_rust_ios_simulator() -> int:
     return _write_native_notices((notices.IOS_ROOT, notices.IOS_LAUNCHER), notices.IOS_SIMULATOR_TRIPLE, None, notices.native_notices_path(out_dir), os.environ)
 
 
+# The native half of an Android app (tools/lib/androidapp.py packages it), in a dir of its own that the app takes whole.
+def _build_rust_android(processor: androidprocessor.Processor) -> int:
+    env = {**os.environ, **processor.cargo_env(_tool_env("BUCKMINSTER_ANDROID_NDK"))}
+    command = [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", notices.ANDROID_ROOT, "--lib", "--crate-type", "cdylib", "--target", processor.triple]
+    print("Executing: " + " ".join(command))
+    code = subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
+    if code != 0:
+        return code
+    out_dir = cargodirs.android_dir(util.repo_root(), processor.triple)
+    os.makedirs(out_dir, exist_ok=True)
+    shutil.copy2(os.path.join(cargodirs.target_dir(util.repo_root()), processor.triple, "debug", "libbuckminster_host_android.so"), os.path.join(out_dir, "libbuckminster.so"))
+    shutil.copy2(os.path.join(toolchains.find_wgpu_native_android(processor), "lib", "libwgpu_native.so"), out_dir)
+    return _write_native_notices((notices.ANDROID_ROOT,), processor.triple, None, notices.native_notices_path(out_dir), os.environ)
+
+
 # Links the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs. In the full build only, since no executable needs the test binaries.
 def _link_rust_tests() -> int:
     code = _run_in(os.path.join(util.repo_root(), "src"), [_tool_env("BUCKMINSTER_CARGO"), "test", "--no-run", "-p", "buckminster-webgpu-sys"])
@@ -141,7 +157,7 @@ def _write_native_notices(roots: tuple[str, ...], triple: str | None, features: 
         if triple is None:
             triple = rustc.host_triple(cargo)
             artifacts = [toolchains.wgpu_native_notices(triple)]
-        elif triple == notices.IOS_SIMULATOR_TRIPLE:
+        elif triple == notices.IOS_SIMULATOR_TRIPLE or triple in notices.ANDROID_TRIPLES:
             artifacts = [notices.wgpu_native_component(toolchains.wgpu_native_artifact().version, triple)]
         elif triple == notices.WEB_TRIPLE:
             artifacts = [toolchains.emscripten_notices(_tool_env_in(env, "BUCKMINSTER_DOTNET")), toolchains.emdawnwebgpu_notices(_tool_env_in(env, "BUCKMINSTER_EMDAWNWEBGPU"))]
@@ -480,6 +496,11 @@ IOS_SIMULATOR_TARGETS = [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, "build-rust
 IOS_TEST_HOST_TARGETS = [*IOS_SIMULATOR_TARGETS, "build-shaders"]
 
 
+def android_targets(processor: androidprocessor.Processor) -> list[str]:
+    """Every scons target an Android app for `processor` needs."""
+    return [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, processor.native_target]
+
+
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
     """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
     - ENGINE_LIBRARY_TARGETS, and the project build's own (the reference filter), since the engine's executables are projects' (the wasm test host aside, which builds the tool for nothing).
@@ -527,6 +548,8 @@ TARGETS = (
     BuildTarget("build-emdawnwebgpu-threads", "the web WebGPU provider for shared memory", _build_emdawnwebgpu_threads, compiles_webgpu_sys=False),
     # Outside the default build, since only a Mac builds it.
     BuildTarget("build-rust-ios-simulator", "the engine's native library and the launcher of an iOS Simulator app", _build_rust_ios_simulator, compiles_webgpu_sys=True),
+    # Outside the default build, since only a machine with the Android tools builds them.
+    *(BuildTarget(processor.native_target, f"the engine's native library of an Android app on {processor.abi}", lambda processor=processor: _build_rust_android(processor), compiles_webgpu_sys=True) for processor in androidprocessor.ALL),
     # The coverage build's instrumented native library (tools/lib/coverage.py), outside the default build: only `./tool.bat coverage` asks for it.
     BuildTarget("build-rust-coverage", "the instrumented native library coverage measures", _build_rust_coverage, compiles_webgpu_sys=True),
     BuildTarget("build-codegen", "the generated C# bindings", _build_codegen, compiles_webgpu_sys=True),

@@ -105,8 +105,8 @@ def avd_config() -> str:
     return "".join(f"{name}={value}\n" for name, value in values.items())
 
 
-def _emulator_command(settings: _Settings) -> list[str]:
-    return [os.path.join(settings.sdk, "emulator", "emulator"), "-avd", _AVD_NAME, "-port", str(settings.console_port), "-gpu", "lavapipe", "-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics"]
+def _emulator_command(settings: _Settings, window: bool) -> list[str]:
+    return [os.path.join(settings.sdk, "emulator", "emulator"), "-avd", _AVD_NAME, "-port", str(settings.console_port), "-gpu", "lavapipe", *([] if window else ["-no-window"]), "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics"]
 
 
 def _write(path: str, text: str) -> None:
@@ -178,8 +178,8 @@ def _claim(root: str, free: Callable[[int], bool]) -> tuple[str, int, BinaryIO]:
 
 
 @contextlib.contextmanager
-def for_run(sdk: str) -> Generator[None]:
-    """This run's device, from the SDK root `sdk` (androidsdk.ensure with DEVICE_PACKAGES), for the processes it starts (turn), deleted at the end. Its boot begins here and isn't waited for. Raises DeviceError when there's no device to be had."""
+def for_run(sdk: str, window: bool = False) -> Generator[None]:
+    """This run's device, with a `window` for a user to see it in or without, from the SDK root `sdk` (androidsdk.ensure with DEVICE_PACKAGES), for the processes it starts (turn), deleted at the end. Its boot begins here and isn't waited for. Raises DeviceError when there's no device to be had."""
     root = slots_root()
     delete_leftovers(root)
     slot, port, lock = _claim(root, _bindable)
@@ -195,7 +195,7 @@ def for_run(sdk: str) -> Generator[None]:
         _write(os.path.join(slot, _SETTINGS_FILE), json.dumps(dataclasses.asdict(settings)))
         with open(os.path.join(slot, androidsupervisor.LOG), "ab") as log:
             # It inherits the lock's open file, so the slot is held until both this run and it are done. Its output goes to the slot, since it outlives the run and would hold the run's own open.
-            supervisor = subprocess.Popen([sys.executable, "-X", "utf8", "-I", androidsupervisor.__file__, slot, _LOCK_FILE, str(_EMULATOR_LIMIT_MIB), settings.adb, *_emulator_command(settings)], stdin=subprocess.PIPE, stdout=log, stderr=log, pass_fds=(lock.fileno(),), env=_environment(slot, settings), start_new_session=True)
+            supervisor = subprocess.Popen([sys.executable, "-X", "utf8", "-I", androidsupervisor.__file__, slot, _LOCK_FILE, str(_EMULATOR_LIMIT_MIB), settings.adb, *_emulator_command(settings, window)], stdin=subprocess.PIPE, stdout=log, stderr=log, pass_fds=(lock.fileno(),), env=_environment(slot, settings), start_new_session=True)
     except OSError as error:
         lock.close()
         raise DeviceError(f"couldn't set an Android device up in {slot}: {error}") from error

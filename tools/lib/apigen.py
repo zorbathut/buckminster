@@ -56,6 +56,7 @@ _MODULES: dict[str, _ModuleInfo] = {
 # Every non-test csproj must appear in a module row or here, enforced against the actual src/*/cs tree.
 _SKIPPED_ASSEMBLIES: dict[str, str] = {
     "Buckminster.ApiDump": "the dump tool itself; no engine API",
+    "Buckminster.Host.AndroidApp": "the half of the Android host that needs Android's own framework, which the reflection tool cannot load; a project's generated app derives from its GameApplication",
     "Buckminster.RefFilter": "a build-time tool that filters reference assemblies; no engine API",
     "Buckminster.Tests.Ios": "the iOS Simulator test host; its types are all internal but the test fixtures",
     "Buckminster.Tests.Support.Text": "the engine's text test harness (its test fonts); its types are all internal",

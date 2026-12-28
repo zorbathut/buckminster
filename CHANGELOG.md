@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Running projects on Android 13 and up, from Linux, on an emulator (`./tool.bat run --target android-emulator`).
 - Host-facing API for what a phone's game presents to its window through, and for where a host puts a game's content (`buckminster_rll::windowsurfaces`, `HostContent`).
 - Tooling: the web build tested on a virtual Android device (`-android` rows, `./tool.bat provision --android-sdk`).
 

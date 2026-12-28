@@ -1,12 +1,16 @@
 """Builds a project and runs it.
 
-It builds what the project's executable for --target needs (not its tests), generates and builds the Buckminster project in <project-dir>, and runs it with the remaining arguments, on this desktop or in the iOS Simulator. --configuration picks how much of it is debuggable (ARCHITECTURE.md "Build types") and --gpu-validation whether the graphics backend checks it (ARCHITECTURE.md "GPU validation"); all three go before <project-dir>, since everything after that goes to the game."""
+It builds what the project's executable for --target needs (not its tests), generates and builds the Buckminster project in <project-dir>, and runs it with the remaining arguments, on this desktop, in the iOS Simulator or on an Android emulator. --configuration picks how much of it is debuggable (ARCHITECTURE.md "Build types") and --gpu-validation whether the graphics backend checks it (ARCHITECTURE.md "GPU validation"); all three go before <project-dir>, since everything after that goes to the game."""
 
 import enum
 import os
 import subprocess
 import sys
 
+from lib import androidapp
+from lib import androidemulator
+from lib import androidprocessor
+from lib import androidsdk
 from lib import buildguard
 from lib import buildtargets
 from lib import buildtype
@@ -27,18 +31,21 @@ class Target(enum.Enum):
     """Where a project runs."""
     DESKTOP = "desktop"
     IOS_SIMULATOR = "ios-simulator"
+    ANDROID_EMULATOR = "android-emulator"
 
 
 def _target_entries(host: matrix.Host) -> list[vocabulary.Entry[Target]]:
     return [
         vocabulary.Entry(Target.DESKTOP.value, Target.DESKTOP),
         vocabulary.Entry(Target.IOS_SIMULATOR.value, Target.IOS_SIMULATOR, unavailable=None if host.platform is matrix.Platform.MACOS else "it runs only on a Mac, with Xcode"),
+        vocabulary.Entry(Target.ANDROID_EMULATOR.value, Target.ANDROID_EMULATOR, unavailable=None if androidsdk.supported() else androidsdk.LINUX_ONLY),
     ]
 
 
 _TARGET_NEEDS = {
     Target.DESKTOP: toolchains.RUN_DESKTOP | {toolchains.Need.GPU_VALIDATION},
     Target.IOS_SIMULATOR: toolchains.RUN_IOS_SIMULATOR,
+    Target.ANDROID_EMULATOR: toolchains.RUN_ANDROID_EMULATOR,
 }
 # What this command resolves before it starts (toolchains.ensure_toolchains), of which a run takes its target's; `./tool.bat provision --resolve run` reads it too.
 NEEDS = frozenset(need for needs in _TARGET_NEEDS.values() for need in needs)
@@ -61,16 +68,26 @@ def run(arguments: cli.Arguments) -> None:
     project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
     target = arguments[TARGET] or Target.DESKTOP
     build_type = arguments[CONFIGURATION] or buildtype.DEFAULT
-    if target is Target.IOS_SIMULATOR and build_type is not buildtype.DEFAULT:
-        print(f"Error: an iOS Simulator app builds only as {buildtype.DEFAULT.value} so far; leave --configuration out")
+    if target is not Target.DESKTOP and build_type is not buildtype.DEFAULT:
+        print(f"Error: --target {target.value} builds only {buildtype.DEFAULT.value} apps so far; leave --configuration out")
         sys.exit(1)
     validation = arguments[GPU_VALIDATION] or gpuvalidation.Level.OFF
+    if target is Target.ANDROID_EMULATOR and validation is not gpuvalidation.Level.OFF:
+        print("Error: nothing puts the Vulkan validation layer into an Android app yet; leave --gpu-validation out (wgpu's own checks still run)")
+        sys.exit(1)
     tc = toolchains.ensure_toolchains(gpuvalidation.needs(_TARGET_NEEDS[target], validation))
     gpuvalidation.apply(validation, tc)
     if target is Target.IOS_SIMULATOR:
         try:
             _run_ios_simulator(project_dir, tc, validation, arguments[GAME_ARGS])
         except simulator.SimulatorError as error:
+            print(f"Error: {error}")
+            sys.exit(1)
+        return
+    if target is Target.ANDROID_EMULATOR:
+        try:
+            _run_android_emulator(project_dir, tc, arguments[GAME_ARGS])
+        except (androidemulator.DeviceError, androidapp.LaunchError) as error:
             print(f"Error: {error}")
             sys.exit(1)
         return
@@ -114,6 +131,41 @@ def _run_ios_simulator(project_dir: str, tc: toolchains.Toolchains, validation: 
             print(f"{layout.name} ended without shutting down; looking for a crash report...")
             print(app.crash_report() or "macOS wrote none")
             sys.exit(1)
+
+
+def _run_android_emulator(project_dir: str, tc: toolchains.Toolchains, game_args: list[str]) -> None:
+    """Builds the project's app and runs it on an emulator of the run's own, in a window, until the app ends or the user interrupts, printing what it prints."""
+    with androidemulator.for_run(tc.android_sdk, window=True):
+        layout = _build_android(project_dir, tc, androidprocessor.EMULATOR)
+        with androidemulator.turn() as device:
+            device.install(androidapp.app_path(layout, androidprocessor.EMULATOR))
+            _follow_android(device, layout, game_args, "the Android emulator")
+
+
+def _build_android(project_dir: str, tc: toolchains.Toolchains, processor: androidprocessor.Processor) -> projectgen.Layout:
+    with buildguard.guard(tc.cargo):
+        util.run(["scons", *buildtargets.android_targets(processor)], cwd=util.repo_root(), env=toolchains.tool_env(tc))
+        buildguard.record_project(project_dir)
+        try:
+            return androidapp.build(project_dir, util.repo_root(), androidapp.Tools(tc.dotnet, tc.android_build_sdk, tc.jdk), processor, shadergen.ShaderTools(cargo=tc.cargo, dxc=tc.dxc, engine_root=util.repo_root()))
+        except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
+            print(f"Error: {error}")
+            sys.exit(1)
+
+
+def _follow_android(device: androidapp.Device, layout: projectgen.Layout, game_args: list[str], where: str) -> None:
+    app = androidapp.launch(device, projectgen.app_id(layout.executable), game_args)
+    print(f"Launched {layout.name} on {where}; Ctrl+C ends it")
+    try:
+        app.follow(sys.stdout, sys.stderr)
+    finally:
+        app.terminate()
+    for problem in app.log_problems():
+        print(f"warning: {problem}")
+    if desktopsmoke.sentinel_ticks(app.stdout()) is None:
+        print(f"{layout.name} ended without shutting down; asking Android why...")
+        print(app.crash_report() or "it ended itself")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

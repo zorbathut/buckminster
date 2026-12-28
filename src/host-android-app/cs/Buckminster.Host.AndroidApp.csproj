@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The half of the Android host that needs Android's own framework: the app and its activity. A project's generated Android app references it. Only a machine with the Android tools builds it (.NET's android workload, a JDK, Google's SDK), so it is in no solution, and nothing else in the engine references it. -->
+
+    <PropertyGroup>
+        <TargetFramework>net11.0-android37.0</TargetFramework>
+        <!-- Android 13, the first with the Back callback GameActivity uses. -->
+        <SupportedOSPlatformVersion>33</SupportedOSPlatformVersion>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../general/cs/Buckminster.General.csproj" />
+        <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
+        <ProjectReference Include="../../host-android/cs/Buckminster.Host.Android.csproj" />
+        <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
+    </ItemGroup>
+
+</Project>
