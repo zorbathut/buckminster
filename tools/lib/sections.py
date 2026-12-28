@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import AbstractContextManager
 from types import MappingProxyType
 from typing import cast
 
@@ -213,8 +214,12 @@ class _Child:
             _win_close(self._job)
 
 
-def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None], report: Report) -> None:
-    """Runs the sections concurrently (SLOTS at once, within HOLDS), filling in `report` as they finish. Prints a line as each starts and finishes, and each section's log whole, under its banner, once it and every section before it have finished."""
+# What a hold stands for that exists only while sections need it, such as a virtual device and its memory, by hold: opened before the first section holding it starts, and closed once the last has finished.
+Resources = Mapping[str, Callable[[], AbstractContextManager[None]]]
+
+
+def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None], report: Report, resources: Resources = MappingProxyType({})) -> None:
+    """Runs the sections concurrently (SLOTS at once, within HOLDS), filling in `report` as they finish. A section whose resource can't be opened (a RuntimeError) fails unrun, with the reason. Prints a line as each starts and finishes, and each section's log whole, under its banner, once it and every section before it have finished."""
     validate(sections, HOLDS)
     by_name = {section.name: section for section in sections}
     finished: dict[str, bool] = {}
@@ -237,6 +242,19 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
         finished[name] = passed
         report.outcomes[name] = Outcome(name, passed, seconds, report.scheduled.pop(name, None))
         print(f"-- finished {name}: {'PASS' if passed else 'FAIL'} in {seconds:.1f}s", flush=True)
+
+    opened: dict[str, AbstractContextManager[None]] = {}
+
+    def open_resources(section: Section) -> None:
+        for hold in section.holds:
+            if hold in resources and hold not in opened:
+                resource = resources[hold]()
+                resource.__enter__()
+                opened[hold] = resource
+
+    def close_resources(wanted: Collection[str]) -> None:
+        for hold in [hold for hold in opened if hold not in wanted]:
+            opened.pop(hold).__exit__(None, None, None)
 
     def print_ready() -> None:
         nonlocal printed
@@ -270,19 +288,28 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
             for name, need in step.unrunnable:
                 unrun_reasons[name] = f"{need}, which it needs, failed"
                 finish(name, False, 0.0)
+            unopened = False
             for name in step.start:
+                try:
+                    open_resources(by_name[name])
+                except RuntimeError as error:
+                    unopened = True
+                    unrun_reasons[name] = str(error)
+                    finish(name, False, 0.0)
+                    continue
                 print(f"-- started {name}", flush=True)
                 child = _Child(by_name[name].argv, log_path(name), by_name[name].env)
                 children.append(child)
                 running[name] = (child, now)
                 report.scheduled[name].started_at = now
             print_ready()
-            if step.unrunnable:
+            if step.unrunnable or unopened:
                 # Failing these may have made more unrunnable.
                 continue
             if not running:
                 raise RuntimeError(f"the section scheduler stalled with {sorted(set(by_name) - set(finished))} unfinished; a hold's capacity is too small for a section that holds it")
             _reap_one(running, finish, log_path, report)
+            close_resources({hold for section in sections if section.name not in finished for hold in section.holds})
         print_ready()
     except BaseException:
         # Ctrl-C, SIGTERM or a bug in the scheduler: what has finished still prints, and the rest says where its log is.
@@ -294,6 +321,7 @@ def run(sections: Sequence[Section], log_dir: str, banner: Callable[[str], None]
         # Nothing a section started outlives the run, finished or not.
         for child in children:
             child.release()
+        close_resources(())
         _restore_termination_handlers(previous)
 
 

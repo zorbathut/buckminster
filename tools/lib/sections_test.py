@@ -1,11 +1,13 @@
 """Unit tests for test-all's section scheduler: what starts when, what never runs, and when a log may print."""
 
+import contextlib
 import io
 import os
 import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Generator
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -182,6 +184,39 @@ class Waits(unittest.TestCase):
             report = sections.Report()
             sections.run(listed, logs, lambda _: None, report)
         self.assertIsNone(report.outcomes["after"].schedule)
+
+    def test_a_resource_is_open_just_while_sections_hold_it(self) -> None:
+        events: list[str] = []
+
+        @contextlib.contextmanager
+        def device() -> Generator[None]:
+            events.append("open")
+            os.environ["BUCKMINSTER_TEST_RESOURCE"] = "here"
+            try:
+                yield
+            finally:
+                del os.environ["BUCKMINSTER_TEST_RESOURCE"]
+                events.append("closed")
+
+        needs_it = _python("import os; os.environ['BUCKMINSTER_TEST_RESOURCE']")
+        lacks_it = _python("import os, sys; sys.exit('BUCKMINSTER_TEST_RESOURCE' in os.environ)")
+        listed = [sections.Section("before", lacks_it), sections.Section("one", needs_it, ("before",), ("cargo",)), sections.Section("two", needs_it, ("one",), ("cargo",)), sections.Section("after", lacks_it, ("two",))]
+        report = sections.Report()
+        with tempfile.TemporaryDirectory() as logs, redirect_stdout(io.StringIO()):
+            sections.run(listed, logs, lambda _: None, report, {"cargo": device})
+        self.assertEqual([outcome.passed for outcome in report.outcomes.values()], [True] * 4)
+        self.assertEqual(events, ["open", "closed"])
+
+    def test_a_resource_that_cant_be_opened_fails_its_sections_alone(self) -> None:
+        def device() -> contextlib.AbstractContextManager[None]:
+            raise RuntimeError("no device to be had")
+
+        listed = [_section("wants", holds=("cargo",)), _section("dependent", needs=("wants",)), _section("other")]
+        report = sections.Report()
+        with tempfile.TemporaryDirectory() as logs, redirect_stdout(io.StringIO()) as out:
+            sections.run(listed, logs, lambda _: None, report, {"cargo": device})
+        self.assertEqual({name: outcome.passed for name, outcome in report.outcomes.items()}, {"wants": False, "dependent": False, "other": True})
+        self.assertIn("no device to be had", out.getvalue())
 
     def test_a_sections_env_reaches_its_child(self) -> None:
         listed = [sections.Section("reads", _python("import os, sys; sys.exit(0 if os.environ['BUCKMINSTER_SECTIONS_TEST'] == 'given' else 1)"), env={"BUCKMINSTER_SECTIONS_TEST": "given"})]
