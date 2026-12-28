@@ -333,6 +333,9 @@ pub(crate) struct SurfaceEntry {
     lost_streak: u32,
     // Whether FIRST_PRESENT was logged.
     first_present_logged: bool,
+    // The Metal layer the backing presents to, whose color space each configuration sets (layer_color_space_set). None for a backing without one. Before `_window`, so it goes first, as in the host.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    metal_layer: Option<raw_window_metal::Layer>,
     // Owned so the handles stay valid for as long as the backing presents to them; never read again after that is made. None for a canvas, and while the window is gone.
     _window: Option<Box<dyn SurfaceWindow>>,
 }
@@ -440,6 +443,29 @@ unsafe fn configure_raw(
     unsafe { wg::wgpuSurfaceConfigure(surface, &configuration) };
 }
 
+// Tells `layer` what the numbers a surface of `format` presents mean: colors on sRGB's primaries (ARCHITECTURE "Color"), encoded but in a float format, which is linear and unbounded. A layer that names no color space isn't color-matched, so a Display P3 screen may show the same numbers as its own, more saturated colors, and wgpu leaves it unnamed before version 30 (WAITING.md "wgpu Metal: the layer's color space is left unset").
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn layer_color_space_set(layer: &raw_window_metal::Layer, format: wg::WGPUTextureFormat) {
+    use objc2_core_graphics::{CGColorSpace, kCGColorSpaceExtendedLinearSRGB, kCGColorSpaceSRGB};
+    // SAFETY: the pointer is the CAMetalLayer `layer` retains, and the names are constants of the system's.
+    let (layer, name) = unsafe {
+        (
+            layer
+                .as_ptr()
+                .cast::<objc2_quartz_core::CAMetalLayer>()
+                .as_ref(),
+            match format {
+                wg::WGPUTextureFormat_WGPUTextureFormat_RGBA16Float => {
+                    kCGColorSpaceExtendedLinearSRGB
+                }
+                _ => kCGColorSpaceSRGB,
+            },
+        )
+    };
+    let space = CGColorSpace::with_name(Some(name)).expect("a color space every Apple system has");
+    layer.setColorspace(Some(&space));
+}
+
 // What presents to a source's window, or None, with the reason logged, when the provider makes nothing of it. `kind` must have been read from a window that is still alive.
 fn backing_from_source(ctx: DeviceCtx, kind: SurfaceSourceKind, call: &str) -> Option<Backing> {
     let descriptor_label = no_label();
@@ -542,14 +568,27 @@ impl SurfaceEntry {
             lost_streak: 0,
             first_present_logged: false,
             _window: window,
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            metal_layer: None,
         }
     }
 
     // The entry of a surface presenting to `source`'s window, or None, with the reason logged, when the provider makes nothing of it.
     fn from_source(ctx: DeviceCtx, source: SurfaceSource, call: &str) -> Option<SurfaceEntry> {
         let SurfaceSource { kind, window } = source;
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let metal_layer = match &kind {
+            SurfaceSourceKind::MetalLayer { layer } => Some(layer.clone()),
+            _ => None,
+        };
         let backing = backing_from_source(ctx, kind, call)?;
-        Some(SurfaceEntry::new(backing, window))
+        #[cfg_attr(not(any(target_os = "macos", target_os = "ios")), expect(unused_mut))]
+        let mut entry = SurfaceEntry::new(backing, window);
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            entry.metal_layer = metal_layer;
+        }
+        Some(entry)
     }
 
     fn release_raw(&self) {
@@ -578,6 +617,10 @@ impl SurfaceEntry {
         );
         self.release_raw();
         self.backing = Backing::Windowless;
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            self.metal_layer = None;
+        }
         self._window = None;
     }
 
@@ -632,6 +675,8 @@ impl SurfaceEntry {
         // Swapped, so next drops with this entry's windowless backing.
         std::mem::swap(&mut self.backing, &mut next.backing);
         std::mem::swap(&mut self._window, &mut next._window);
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        std::mem::swap(&mut self.metal_layer, &mut next.metal_layer);
         self.offered = next.offered.take();
         self.lost_streak = 0;
         self.configure_backing(gpu.device);
@@ -681,6 +726,10 @@ impl SurfaceEntry {
             return;
         };
         let view_format = stored_view_format(format, base);
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        if let Some(layer) = &self.metal_layer {
+            layer_color_space_set(layer, format);
+        }
         match &mut self.backing {
             Backing::Surface(raw) => unsafe {
                 configure_raw(*raw, device, base, view_format, usage, width, height)
@@ -1939,6 +1988,79 @@ mod tests {
         let error =
             render_surface_destroy(demesne, surface).expect_err("a removed handle must be stale");
         assert_eq!(error.code, FfiCode::InvalidArgument);
+        ok(demesne_destroy(demesne), "demesne destroy failed");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[buckminster_test_support::test]
+    fn a_metal_layer_is_told_the_color_space_of_each_configurations_format() {
+        use objc2_core_graphics::{
+            CGColorSpace, kCGColorSpaceExtendedLinearSRGB, kCGColorSpaceSRGB,
+        };
+        use objc2_quartz_core::CAMetalLayer;
+
+        let demesne = ready_demesne();
+        let source = |metal: &CAMetalLayer| SurfaceSource {
+            // SAFETY: the pointer is a live CAMetalLayer, which the wrapper retains.
+            kind: SurfaceSourceKind::MetalLayer {
+                layer: unsafe {
+                    raw_window_metal::Layer::from_ca_layer(std::ptr::NonNull::from(metal).cast())
+                },
+            },
+            window: None,
+        };
+        let configure = |surface, format| {
+            ok(
+                render_surface_configure(
+                    demesne,
+                    surface,
+                    RenderSurfaceConfiguration {
+                        format,
+                        ..configuration(4, 4)
+                    },
+                ),
+                "configure failed",
+            );
+        };
+        let assert_space = |metal: &CAMetalLayer, linear: bool| {
+            let space = metal.colorspace();
+            let name = CGColorSpace::name(space.as_deref());
+            // SAFETY: constants of the system's.
+            let expected = unsafe {
+                if linear {
+                    kCGColorSpaceExtendedLinearSRGB
+                } else {
+                    kCGColorSpaceSRGB
+                }
+            };
+            assert_eq!(name.as_deref(), Some(expected));
+        };
+
+        let first = CAMetalLayer::new();
+        let surface = ok(
+            render_surface_create(demesne, source(&first)),
+            "surface create failed",
+        );
+        configure(surface, RenderTextureFormat::Bgra8UnormSrgb);
+        assert_space(&first, false);
+        configure(surface, RenderTextureFormat::Rgba16Float);
+        assert_space(&first, true);
+
+        // The next window's layer is told as it takes the configuration over.
+        assert!(ok(
+            render_surface_window_release(demesne, surface),
+            "window release failed"
+        ));
+        let second = CAMetalLayer::new();
+        assert!(ok(
+            render_surface_window_return(demesne, surface, source(&second)),
+            "window return failed"
+        ));
+        assert_space(&second, true);
+        ok(
+            render_surface_destroy(demesne, surface),
+            "surface destroy failed",
+        );
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 

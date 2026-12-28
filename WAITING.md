@@ -28,6 +28,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** `otool -D lib/libwgpu_native.dylib` on a new release's `wgpu-ios-aarch64-simulator-release.zip`.
 - **Then:** drop `_relocatable_wgpu_native` from `tools/lib/toolchains.py`, and `Asset.finish` from `tools/lib/provision.py` if nothing else uses it.
 
+## wgpu Metal: the layer's color space is left unset
+
+- **Since:** 2026-12-28.
+- **Waiting on:** a wgpu-native release on wgpu 30 or later, whose Metal backend sets the `CAMetalLayer`'s `colorspace` from the surface configuration as it configures it (by default extended linear sRGB for `Rgba16Float` and sRGB for the rest). wgpu-hal 29 never sets it, so the RLL does, the same way (`layer_color_space_set` in `src/rll/rust/surface.rs`).
+- **Check:** `setColorspace` in `metal/surface.rs` of the pinned wgpu-native's wgpu-hal (`src/webgpu-sys/wgpu-native-version`, its `Cargo.lock`'s wgpu-hal), and what color space webgpu.h's surface configuration asks for when it names none.
+- **Then:** drop `layer_color_space_set`, `SurfaceEntry`'s `metal_layer` it reads, its test and its two dependencies (`src/rll/Cargo.toml`), and the clause about it from ARCHITECTURE.md's "Color" convention.
+
 ## wgpu D3D12: integer clears go through f32
 
 - **Since:** 2026-12-10 (Windows CI).
