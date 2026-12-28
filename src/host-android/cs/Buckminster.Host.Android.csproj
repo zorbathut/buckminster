@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- The Android host as a library, but for what needs Android's own framework, which is src/host-android-app: this half builds everywhere, with no Android tools. -->
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="Buckminster.Tests.Host.Android" />
+    </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
+        <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
+        <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />
+        <ProjectReference Include="../../windowing/cs/Buckminster.Windowing.csproj" />
+    </ItemGroup>
+
+</Project>

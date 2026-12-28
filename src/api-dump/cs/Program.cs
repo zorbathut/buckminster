@@ -92,6 +92,7 @@ internal static class Program
         ("Buckminster.Ui.Reactive", typeof(Buckminster.Ui.UiReactive)),
         ("Buckminster.Ui.Windowing", typeof(Buckminster.Ui.UiWindowInput)),
         ("Buckminster.Windowing", typeof(Buckminster.Os.Window)),
+        ("Buckminster.Host.Android", typeof(Buckminster.Host.Android.HostAndroid)),
         ("Buckminster.Host.Desktop", typeof(Buckminster.Host.Desktop.HostDesktop)),
         ("Buckminster.Host.Ios", typeof(Buckminster.Host.Ios.HostIos)),
         ("Buckminster.Host.Web", typeof(Buckminster.Host.Web.HostWeb)),

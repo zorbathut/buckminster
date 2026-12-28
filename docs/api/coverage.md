@@ -43,6 +43,7 @@ Every `src/*/tests/cs/*.csproj` -- test fixtures, which nothing references as AP
 - `Buckminster.Tests.Format.Png.Read`
 - `Buckminster.Tests.Gamepad`
 - `Buckminster.Tests.General`
+- `Buckminster.Tests.Host.Android`
 - `Buckminster.Tests.Input`
 - `Buckminster.Tests.RefFilter`
 - `Buckminster.Tests.Rhl`

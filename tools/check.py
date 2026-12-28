@@ -7,6 +7,7 @@ import os
 import sys
 import unittest
 
+from lib import androidprocessor
 from lib import buildguard
 from lib import cli
 from lib import linkset
@@ -76,6 +77,8 @@ def run(arguments: cli.Arguments) -> None:
         util.run([cargo, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], cwd=src)
         # The code only iOS compiles, which no host's own lint sees: the app's two crates, and with them every engine crate they link.
         util.run([cargo, "clippy", "-p", notices.IOS_ROOT, "-p", notices.IOS_LAUNCHER, "--all-targets", "--target", notices.IOS_SIMULATOR_TRIPLE, "--", "-D", "warnings"], cwd=src)
+        # And only Android. The allowed lint asks for a const thread_local! where one is already const, which it takes for a fault only on Android, whose std gives the macro another shape.
+        util.run([cargo, "clippy", "-p", notices.ANDROID_ROOT, "--all-targets", "--target", androidprocessor.EMULATOR.triple, "--", "-D", "warnings", "-A", "clippy::missing-const-for-thread-local"], cwd=src)
 
 
 if __name__ == "__main__":

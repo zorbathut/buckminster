@@ -475,6 +475,7 @@ dependencies = [
  "buckminster-format-png-read",
  "buckminster-gamepad",
  "buckminster-general",
+ "buckminster-host-android",
  "buckminster-host-desktop",
  "buckminster-host-ios",
  "buckminster-host-web",
@@ -525,6 +526,26 @@ version = "0.0.2-dev"
 dependencies = [
  "buckminster-core",
  "buckminster-test-support",
+]
+
+[[package]]
+name = "buckminster-host-android"
+version = "0.0.2-dev"
+dependencies = [
+ "buckminster-core",
+ "buckminster-format-png-read",
+ "buckminster-gamepad",
+ "buckminster-general",
+ "buckminster-input",
+ "buckminster-rll",
+ "buckminster-test-support",
+ "buckminster-text",
+ "buckminster-webgpu-sys",
+ "buckminster-windowing",
+ "libc",
+ "log",
+ "ndk-sys",
+ "raw-window-handle",
 ]
 
 [[package]]

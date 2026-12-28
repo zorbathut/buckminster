@@ -33,6 +33,7 @@ _MODULES: dict[str, _ModuleInfo] = {
     "gamepad": _ModuleInfo(crate="buckminster-gamepad", assemblies=("Buckminster.Gamepad",)),
     "general": _ModuleInfo(crate="buckminster-general", assemblies=("Buckminster.General",)),
     "input": _ModuleInfo(crate="buckminster-input", assemblies=("Buckminster.Input",)),
+    "host-android": _ModuleInfo(crate="buckminster-host-android", assemblies=("Buckminster.Host.Android",)),
     "host-desktop": _ModuleInfo(crate="buckminster-host-desktop", assemblies=("Buckminster.Host.Desktop",)),
     "host-ios": _ModuleInfo(crate="buckminster-host-ios", assemblies=("Buckminster.Host.Ios",)),
     "host-web": _ModuleInfo(crate="buckminster-host-web", assemblies=("Buckminster.Host.Web",)),

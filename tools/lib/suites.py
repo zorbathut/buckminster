@@ -33,6 +33,7 @@ RUST_NATIVE = (
     CargoTest("buckminster-export-link", False, False),
     CargoTest("buckminster-host-desktop", False, False),
     CargoTest("buckminster-host-ios", True, True),
+    CargoTest("buckminster-host-android", True, False),
     CargoTest("buckminster-launcher-ios", False, True),
     CargoTest("buckminster-webgpu-sys", True, True),
     CargoTest("buckminster-rll", True, True),

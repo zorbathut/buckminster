@@ -51,6 +51,7 @@ _CRATES = {
     # The gamepad package's public types sit beside the vocabulary they use, in Buckminster.Input; its binding-facing namespace is its own, since input has one there already, and isn't Buckminster.Gamepad.Ffi, whose Buckminster.Gamepad would shadow the Gamepad class for code in any Buckminster namespace.
     "buckminster-gamepad": _CrateInfo(out_dir=("src", "gamepad", "cs", "Ffi", "Generated"), namespace="Buckminster.Input", tests_dir=("src", "gamepad", "tests", "cs", "Generated"), ffi_namespace_override="Buckminster.Input.Gamepads.Ffi"),
     "buckminster-general": _CrateInfo(out_dir=("src", "general", "cs", "Ffi", "Generated"), namespace="Buckminster", tests_dir=("src", "general", "tests", "cs", "Generated"), ffi_namespace_override="Buckminster.General.Ffi"),
+    "buckminster-host-android": _CrateInfo(out_dir=("src", "host-android", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Android", tests_dir=None),
     "buckminster-host-desktop": _CrateInfo(out_dir=("src", "host-desktop", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Desktop", tests_dir=None),
     "buckminster-host-ios": _CrateInfo(out_dir=("src", "host-ios", "cs", "Ffi", "Generated"), namespace="Buckminster.Host.Ios", tests_dir=None),
     # No test project: host-web's C# runs only in the browser, so its layout tests compile into the wasm test host alone (src/WasmHost.props).
@@ -67,6 +68,7 @@ _ASSEMBLY_REFS: dict[str, set[str]] = {
     "buckminster-format-png-read": {_CORE_CRATE},
     "buckminster-gamepad": {_CORE_CRATE, "buckminster-input"},
     "buckminster-general": {_CORE_CRATE},
+    "buckminster-host-android": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-host-desktop": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-host-ios": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},
     "buckminster-host-web": {_CORE_CRATE, "buckminster-input", "buckminster-rll", "buckminster-windowing"},

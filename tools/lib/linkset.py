@@ -13,7 +13,7 @@ from lib import projectgen
 from lib import rustc
 
 # The crates the tool builds native libraries from, each with the triple it builds for (None: the host's).
-EXECUTOR_ROOTS: tuple[tuple[str, str | None], ...] = ((notices.DESKTOP_ROOT, None), (notices.WEB_ROOT, notices.WEB_TRIPLE), (notices.IOS_ROOT, notices.IOS_SIMULATOR_TRIPLE))
+EXECUTOR_ROOTS: tuple[tuple[str, str | None], ...] = ((notices.DESKTOP_ROOT, None), (notices.WEB_ROOT, notices.WEB_TRIPLE), (notices.IOS_ROOT, notices.IOS_SIMULATOR_TRIPLE), *((notices.ANDROID_ROOT, triple) for triple in notices.ANDROID_TRIPLES))
 # A root's features that aren't packages: its own switches, which no default may turn on.
 _OWN_FEATURES = frozenset({"default", "ffi-dump"})
 

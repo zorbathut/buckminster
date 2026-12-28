@@ -174,6 +174,7 @@ Source is organized by module, not by language. A module that spans both languag
 | `src/general` | General-purpose managed code |
 | `src/wasm-root` | The Rust link root for the two wasm targets |
 | `src/host-desktop`, `src/host-web` | The desktop and web hosts, which a project's generated executables call |
+| `src/host-android` | The Android host |
 | `src/host-ios`, `src/launcher-ios` | The iOS host, for the iOS Simulator only so far, and the executable of its apps, which starts .NET |
 | `src/test-wasm`, `src/test-ios` | The test hosts `dotnet test` can't reach: the C# suite under Node and in the browser, and in the iOS Simulator |
 | `src/test-support`, `src/test-support-windowing`, `src/test-support-rll`, `src/api-dump` | Shared test infrastructure, the windowing and render test harnesses, and the extractor behind the `docs/api` dump |

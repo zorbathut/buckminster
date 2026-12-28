@@ -65,8 +65,8 @@ BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC, Need.EMDA
 RUN_DESKTOP = BUILD - {Need.EMDAWNWEBGPU}
 # An iOS Simulator run builds the native half for the simulator besides; the codegen still links the host's wgpu-native.
 RUN_IOS_SIMULATOR = RUN_DESKTOP | {Need.IOS_SIMULATOR_NATIVE, Need.SIMULATOR}
-# pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native, and lints for the iOS Simulator too.
-CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE, Need.IOS_SIMULATOR_NATIVE})
+# pyright runs on Node; clippy runs webgpu-sys's build script, which links wgpu-native, and lints for the iOS Simulator and Android too.
+CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE, Need.IOS_SIMULATOR_NATIVE, Need.ANDROID_LINT})
 # test's tail runs check and api; its suites render, validated unless --gpu-validation off says otherwise (lib/gpuvalidation.py needs), and on the software driver where the machine has no GPU.
 TEST = BUILD | CHECK | {Need.GPU_VALIDATION, Need.SOFTWARE_VULKAN}
 # Coverage builds the native half and the codegen, never the wasm link, and runs the native tests (GPU ones on a software driver).

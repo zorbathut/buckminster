@@ -778,6 +778,7 @@ WEB_TRIPLE = "wasm32-unknown-emscripten"
 IOS_ROOT = "buckminster-host-ios"
 # The iOS app's executable, which starts .NET.
 IOS_LAUNCHER = "buckminster-launcher-ios"
+ANDROID_ROOT = "buckminster-host-android"
 
 
 def gate(cargo: str, wgpu_native_tag: str) -> list[str]:
@@ -786,7 +787,7 @@ def gate(cargo: str, wgpu_native_tag: str) -> list[str]:
     overrides = load_overrides(overrides_dir())
     used = wgpu_native_used_overrides()
     problems: list[str] = []
-    for root, triple in [*[(DESKTOP_ROOT, triple) for triple in DESKTOP_TRIPLES], (WEB_ROOT, WEB_TRIPLE), (IOS_ROOT, IOS_SIMULATOR_TRIPLE), (IOS_LAUNCHER, IOS_SIMULATOR_TRIPLE)]:
+    for root, triple in [*[(DESKTOP_ROOT, triple) for triple in DESKTOP_TRIPLES], (WEB_ROOT, WEB_TRIPLE), (IOS_ROOT, IOS_SIMULATOR_TRIPLE), (IOS_LAUNCHER, IOS_SIMULATOR_TRIPLE), *[(ANDROID_ROOT, triple) for triple in ANDROID_TRIPLES]]:
         try:
             crates = shipped_crates(cargo, src, root, triple, None, cargo_metadata(cargo, src, triple))
         except NoticesError as error:
