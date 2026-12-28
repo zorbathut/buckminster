@@ -21,7 +21,7 @@ use crate::lock_class;
 pub trait LogSink {
     /// Delivers one serialized record. One buffer rather than flat parameters because Mono-wasm's trampolines reject the wide flat signature, and growing the record never changes this signature.
     ///
-    /// Wire format (native-endian, packed, decode by copy): `level: i32` (a validated LogLevel discriminant), `line: u32`, `tick: u64`, `time_micros: u64`, `thread: u64`, `call_id: u64`, `flags: u32` (bit 0: splice_managed -- the delivery-time managed stack was captured under the very call that emitted this record; capture and splice it), then four length-prefixed UTF-8 strings (`len: u32` + bytes each): category, file, trace ("" = none), message.
+    /// Wire format (native-endian, packed, decode by copy): `level: i32` (a validated LogLevel discriminant), `line: u32`, `tick: u64`, `time_micros: u64`, `thread: u64`, `call_id: u64`, `flags: u32` (bit 0: splice_managed -- the delivery-time managed stack was captured under the very call that emitted this record; capture and splice it; bit 1: background -- not logged by an engine call of the thread it is delivered on), then four length-prefixed UTF-8 strings (`len: u32` + bytes each): category, file, trace ("" = none), message.
     ///
     /// Returns whether the sink took the record. One it threw on is lost, the exception held for finish. Do not replace or clear the sink from inside Write: the drain holds a copied vtable, so the rest of that drain would fail against the dead key.
     fn write(&mut self, record: &[u8]) -> Result<bool, FfiError>;
@@ -30,11 +30,12 @@ pub trait LogSink {
     fn finish(&mut self) -> Result<(), FfiError>;
 }
 
-// Bit 0 of the wire flags word; the remaining bits are reserved (zero).
+// The wire flags word; the remaining bits are reserved (zero).
 const WIRE_FLAG_SPLICE_MANAGED: u32 = 1;
+const WIRE_FLAG_BACKGROUND: u32 = 2;
 
 // Per the format documented on LogSink::write. The trace comes separately: it exists only symbolized, at drain time.
-fn serialize_record(record: &BufferedRecord, splice_managed: bool, trace: &str, out: &mut Vec<u8>) {
+fn serialize_record(record: &BufferedRecord, flags: u32, trace: &str, out: &mut Vec<u8>) {
     fn push_str(out: &mut Vec<u8>, value: &str) {
         out.extend_from_slice(&(value.len() as u32).to_ne_bytes());
         out.extend_from_slice(value.as_bytes());
@@ -46,11 +47,6 @@ fn serialize_record(record: &BufferedRecord, splice_managed: bool, trace: &str, 
     out.extend_from_slice(&record.time_micros.to_ne_bytes());
     out.extend_from_slice(&record.thread.to_ne_bytes());
     out.extend_from_slice(&record.call_id.to_ne_bytes());
-    let flags = if splice_managed {
-        WIRE_FLAG_SPLICE_MANAGED
-    } else {
-        0
-    };
     out.extend_from_slice(&flags.to_ne_bytes());
     push_str(out, &record.category);
     push_str(out, &record.file);
@@ -630,9 +626,10 @@ pub(crate) fn shutdown() {
     background_other_threads();
 }
 
-// Hands one record to the sink, returning whether it took it (LogSink::write). `wire` is scratch, reused across a drain.
+// Hands one record, from `owner`'s queue, to the sink, returning whether it took it (LogSink::write). `wire` is scratch, reused across a drain.
 fn deliver(
     sink: &mut LogSinkVtable,
+    owner: u64,
     record: &BufferedRecord,
     wire: &mut Vec<u8>,
 ) -> Result<bool, FfiError> {
@@ -644,11 +641,18 @@ fn deliver(
         prune_trace(&trace.to_string(), trace.status())
     });
     // Splice only a record emitted on this thread under this guard at a traced level; a wrong managed stack is worse than none. C# holds no policy of its own.
-    let splice_managed = record.level <= LEVEL_STACKTRACE.load(Ordering::Relaxed)
+    let mut flags = 0;
+    if record.level <= LEVEL_STACKTRACE.load(Ordering::Relaxed)
         && record.call_id != 0
         && record.call_id == crate::ffi::current_call_token()
-        && record.thread == crate::thread::current_thread_id();
-    serialize_record(record, splice_managed, &trace_text, wire);
+        && record.thread == crate::thread::current_thread_id()
+    {
+        flags |= WIRE_FLAG_SPLICE_MANAGED;
+    }
+    if owner != crate::thread::current_thread_id() {
+        flags |= WIRE_FLAG_BACKGROUND;
+    }
+    serialize_record(record, flags, &trace_text, wire);
     sink.write(wire)
 }
 
@@ -681,10 +685,15 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
         if queue.dropped > 0 {
             reports.push((owner, queue.dropped));
         }
-        records.extend(queue.records);
+        records.extend(
+            queue
+                .records
+                .into_iter()
+                .map(|(sequence, record)| (sequence, owner, record)),
+        );
     }
     // Several queues' records in the order they were logged.
-    records.sort_by_key(|(sequence, _)| *sequence);
+    records.sort_by_key(|(sequence, _, _)| *sequence);
     let mut all_taken = true;
     let mut wire = Vec::new();
     for (owner, dropped) in reports {
@@ -703,7 +712,7 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
                 "{dropped} log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)"
             ),
         };
-        let taken = deliver(&mut sink, &report, &mut wire);
+        let taken = deliver(&mut sink, owner, &report, &mut wire);
         if !matches!(taken, Ok(true)) {
             all_taken = false;
             // The taken count goes back; drops accrued meanwhile accumulate on top.
@@ -717,8 +726,8 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
         }
         taken?;
     }
-    for (_, record) in records {
-        all_taken &= deliver(&mut sink, &record, &mut wire)?;
+    for (_, owner, record) in records {
+        all_taken &= deliver(&mut sink, owner, &record, &mut wire)?;
     }
     if !all_taken {
         sink.finish()?;
@@ -869,7 +878,7 @@ fn log_test_write_malformed(trailing_byte: bool) -> Result<(), FfiError> {
         message: "malformed record".to_string(),
     };
     let mut wire = Vec::new();
-    serialize_record(&record, false, "", &mut wire);
+    serialize_record(&record, 0, "", &mut wire);
     if trailing_byte {
         wire.push(0);
     } else {

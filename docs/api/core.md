@@ -1320,11 +1320,12 @@ public enum LogLevelFilter
     Trace = 5,
 }
 
-/// One delivered log record. Category is the log target (Rust module path or the C# caller's category); File is the source path in one form for both languages, such as ./src/core/cs/Engine.cs, ./src/core/rust/demesne.rs or a game project's ./File.cs (ARCHITECTURE.md "Logging"); Tick is the engine tick at emit. File and Line are ""/0 when unknown; TimeMicros is process-relative (wall-clock time is not recoverable); ThreadId is engine-assigned and comparable only to other Buckminster records; Trace is null unless captured.
+/// One delivered log record. Category is the log target (Rust module path or the C# caller's category); File is the source path in one form for both languages, such as ./src/core/cs/Engine.cs, ./src/core/rust/demesne.rs or a game project's ./File.cs (ARCHITECTURE.md "Logging"); Tick is the engine tick at emit. File and Line are ""/0 when unknown; TimeMicros is process-relative (wall-clock time is not recoverable); ThreadId is engine-assigned and comparable only to other Buckminster records; IsBackground is true for a record no engine call of the thread the sink runs on logged (a graphics driver's thread's, or another thread's leftovers at Initialize and Shutdown), so a parallel test harness can tell it isn't the current test's; Trace is null unless captured.
 public readonly struct LogRecord
 {
     public string Category { get; }
     public string File { get; }
+    public bool IsBackground { get; }
     public LogLevel Level { get; }
     public int Line { get; }
     public string Message { get; }

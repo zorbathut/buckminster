@@ -227,10 +227,10 @@ public class LogPipelineTests
     [RequiresMultithreading]
     public void BackgroundRecords_ArriveWithTheThreadsOwnInTheOrderLogged()
     {
-        List<string> received = new List<string>();
+        List<(string Message, bool IsBackground)> received = new List<(string, bool)>();
         using EngineScope engine = CreateEngine(record =>
         {
-            received.Add(record.Message);
+            received.Add((record.Message, record.IsBackground));
             if (record.Message == "outer")
             {
                 Log.Info("one");
@@ -240,19 +240,19 @@ public class LogPipelineTests
         });
         engine.Expect(LogLevel.Error, record => record.Message.StartsWith("two", StringComparison.Ordinal));
         Log.Info("outer");
-        Assert.That(received, Is.EqualTo(new[] { "outer" }));
+        Assert.That(received, Is.EqualTo(new[] { ("outer", false) }));
         Log.Info("next");
-        Assert.That(received, Is.EqualTo(new[] { "outer", "one", "two, from a Rust thread", "three", "next" }));
+        Assert.That(received, Is.EqualTo(new[] { ("outer", false), ("one", false), ("two, from a Rust thread", true), ("three", false), ("next", false) }));
     }
 
     [Test]
     [RequiresMultithreading]
     public void Dispose_DeliversWhatAFinishedThreadLeftWaiting()
     {
-        List<string> received = new List<string>();
+        List<(string Message, bool IsBackground)> received = new List<(string, bool)>();
         EngineScope engine = CreateEngine(record =>
         {
-            received.Add(record.Message);
+            received.Add((record.Message, record.IsBackground));
             if (record.Message == "outer")
             {
                 Log.Info("waiting");
@@ -260,9 +260,9 @@ public class LogPipelineTests
         });
         Task.Factory.StartNew(() => Log.Info("outer"), TaskCreationOptions.LongRunning).GetAwaiter().GetResult();
         Log.Info("next");
-        Assert.That(received, Is.EqualTo(new[] { "outer", "next" }));
+        Assert.That(received, Is.EqualTo(new[] { ("outer", false), ("next", false) }));
         engine.Dispose();
-        Assert.That(received, Is.EqualTo(new[] { "outer", "next", "waiting" }));
+        Assert.That(received, Is.EqualTo(new[] { ("outer", false), ("next", false), ("waiting", true) }));
     }
 
     [Test]

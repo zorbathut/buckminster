@@ -400,6 +400,7 @@ public static class Engine
     private sealed class SinkAdapter : ILogSink
     {
         private const uint FlagSpliceManaged = 1;
+        private const uint FlagBackground = 2;
 
         // Per-drain cache: every record of one drain sees the same live stack, and the call id names the drain uniquely because CALL_TOKEN (ffi.rs) never resets within a process. ThreadStatic because concurrent demesnes invoke the sink from multiple threads.
         [ThreadStatic]
@@ -494,7 +495,7 @@ public static class Engine
             {
                 full = null;
             }
-            sink(new LogRecord(level, category, msg, file, (int)line, tick, timeMicros, thread, full));
+            sink(new LogRecord(level, category, msg, file, (int)line, tick, timeMicros, thread, (flags & FlagBackground) != 0, full));
         }
 
         private static string ReadString(ReadOnlySpan<byte> record, ref int cursor)
