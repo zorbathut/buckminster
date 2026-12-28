@@ -266,10 +266,12 @@ fn scene_hidden() {
     let mut started = false;
     entry("hiding the app", || {
         set_paused(true);
-        with_phone(PhoneApp::suspend);
+        // Before the first frame there is no engine to tell, now or once it is up, and running one would only start it in the background.
         started = APP.with_borrow(|app| app.started);
+        if started {
+            with_phone(PhoneApp::suspend);
+        }
     });
-    // Before the first frame there is no engine to tell, and running one would only start it in the background.
     if !started {
         return;
     }
