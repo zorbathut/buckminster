@@ -1103,6 +1103,8 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("rust-ios-simulator", matrix.IOS_SIMULATOR, _rust_ios_simulator, holds=("cargo",), unsupported=_IOS_SIMULATOR_ONLY_MACOS),
         # Its publish builds the engine projects into their shared Debug outputs.
         matrix.Row("cs-ios-simulator", matrix.IOS_SIMULATOR, _cs_ios_simulator, holds=("shared-tree",), toolchains=toolchains.RUN_IOS_SIMULATOR, scons_targets=tuple(buildtargets.IOS_TEST_HOST_TARGETS), unsupported=_IOS_SIMULATOR_ONLY_MACOS),
+        # The build a phone gets (`./tool.bat run --target android-device`), which the emulator's Android translates to run.
+        matrix.Row("android-phone-app", matrix.ANDROID_EMULATOR, lambda context: _run_project_android(context, _DEMO_DIR, androidprocessor.PHONE, driven=False), holds=("cargo", "shared-tree"), toolchains=toolchains.RUN_ANDROID_EMULATOR, scons_targets=tuple(buildtargets.android_targets(androidprocessor.PHONE)), unsupported=_ANDROID_EMULATOR_ONLY_LINUX),
         matrix.Row("rust-android-emulator", matrix.ANDROID_EMULATOR, _rust_android_emulator, holds=("cargo",), unsupported=_ANDROID_EMULATOR_ONLY_LINUX),
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),

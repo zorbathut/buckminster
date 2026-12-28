@@ -1,6 +1,6 @@
 """Builds a project and runs it.
 
-It builds what the project's executable for --target needs (not its tests), generates and builds the Buckminster project in <project-dir>, and runs it with the remaining arguments, on this desktop, in the iOS Simulator or on an Android emulator. --configuration picks how much of it is debuggable (ARCHITECTURE.md "Build types") and --gpu-validation whether the graphics backend checks it (ARCHITECTURE.md "GPU validation"); all three go before <project-dir>, since everything after that goes to the game."""
+It builds what the project's executable for --target needs (not its tests), generates and builds the Buckminster project in <project-dir>, and runs it with the remaining arguments, on this desktop, in the iOS Simulator, on an Android emulator or on the Android phone plugged in. --configuration picks how much of it is debuggable (ARCHITECTURE.md "Build types") and --gpu-validation whether the graphics backend checks it (ARCHITECTURE.md "GPU validation"); all three go before <project-dir>, since everything after that goes to the game."""
 
 import enum
 import os
@@ -9,6 +9,7 @@ import sys
 
 from lib import androidapp
 from lib import androidemulator
+from lib import androidphone
 from lib import androidprocessor
 from lib import androidsdk
 from lib import buildguard
@@ -32,6 +33,7 @@ class Target(enum.Enum):
     DESKTOP = "desktop"
     IOS_SIMULATOR = "ios-simulator"
     ANDROID_EMULATOR = "android-emulator"
+    ANDROID_DEVICE = "android-device"
 
 
 def _target_entries(host: matrix.Host) -> list[vocabulary.Entry[Target]]:
@@ -39,6 +41,7 @@ def _target_entries(host: matrix.Host) -> list[vocabulary.Entry[Target]]:
         vocabulary.Entry(Target.DESKTOP.value, Target.DESKTOP),
         vocabulary.Entry(Target.IOS_SIMULATOR.value, Target.IOS_SIMULATOR, unavailable=None if host.platform is matrix.Platform.MACOS else "it runs only on a Mac, with Xcode"),
         vocabulary.Entry(Target.ANDROID_EMULATOR.value, Target.ANDROID_EMULATOR, unavailable=None if androidsdk.supported() else androidsdk.LINUX_ONLY),
+        vocabulary.Entry(Target.ANDROID_DEVICE.value, Target.ANDROID_DEVICE, unavailable=None if androidsdk.supported() else androidsdk.LINUX_ONLY),
     ]
 
 
@@ -46,6 +49,7 @@ _TARGET_NEEDS = {
     Target.DESKTOP: toolchains.RUN_DESKTOP | {toolchains.Need.GPU_VALIDATION},
     Target.IOS_SIMULATOR: toolchains.RUN_IOS_SIMULATOR,
     Target.ANDROID_EMULATOR: toolchains.RUN_ANDROID_EMULATOR,
+    Target.ANDROID_DEVICE: toolchains.RUN_ANDROID_DEVICE,
 }
 # What this command resolves before it starts (toolchains.ensure_toolchains), of which a run takes its target's; `./tool.bat provision --resolve run` reads it too.
 NEEDS = frozenset(need for needs in _TARGET_NEEDS.values() for need in needs)
@@ -72,7 +76,7 @@ def run(arguments: cli.Arguments) -> None:
         print(f"Error: --target {target.value} builds only {buildtype.DEFAULT.value} apps so far; leave --configuration out")
         sys.exit(1)
     validation = arguments[GPU_VALIDATION] or gpuvalidation.Level.OFF
-    if target is Target.ANDROID_EMULATOR and validation is not gpuvalidation.Level.OFF:
+    if target in (Target.ANDROID_EMULATOR, Target.ANDROID_DEVICE) and validation is not gpuvalidation.Level.OFF:
         print("Error: nothing puts the Vulkan validation layer into an Android app yet; leave --gpu-validation out (wgpu's own checks still run)")
         sys.exit(1)
     tc = toolchains.ensure_toolchains(gpuvalidation.needs(_TARGET_NEEDS[target], validation))
@@ -84,10 +88,10 @@ def run(arguments: cli.Arguments) -> None:
             print(f"Error: {error}")
             sys.exit(1)
         return
-    if target is Target.ANDROID_EMULATOR:
+    if target in (Target.ANDROID_EMULATOR, Target.ANDROID_DEVICE):
         try:
-            _run_android_emulator(project_dir, tc, arguments[GAME_ARGS])
-        except (androidemulator.DeviceError, androidapp.LaunchError) as error:
+            (_run_android_emulator if target is Target.ANDROID_EMULATOR else _run_android_device)(project_dir, tc, arguments[GAME_ARGS])
+        except (androidemulator.DeviceError, androidphone.PhoneError, androidapp.LaunchError) as error:
             print(f"Error: {error}")
             sys.exit(1)
         return
@@ -140,6 +144,16 @@ def _run_android_emulator(project_dir: str, tc: toolchains.Toolchains, game_args
         with androidemulator.turn() as device:
             device.install(androidapp.app_path(layout, androidprocessor.EMULATOR))
             _follow_android(device, layout, game_args, "the Android emulator")
+
+
+def _run_android_device(project_dir: str, tc: toolchains.Toolchains, game_args: list[str]) -> None:
+    """Builds the project's app and runs it on the phone plugged in, as on the emulator."""
+    # Asked for first, so a phone that isn't ready is told of before the build.
+    with androidphone.connected(tc.android_build_sdk) as phone:
+        layout = _build_android(project_dir, tc, androidprocessor.PHONE)
+        phone.install(androidapp.app_path(layout, androidprocessor.PHONE))
+        print(f"{layout.name} is on the phone, and stays there until you delete it")
+        _follow_android(phone, layout, game_args, f"the phone {phone.serial}")
 
 
 def _build_android(project_dir: str, tc: toolchains.Toolchains, processor: androidprocessor.Processor) -> projectgen.Layout:

@@ -85,7 +85,7 @@ There is one entry point, `tool.bat`, which runs under both sh and cmd:
 
 ```
 ./tool.bat build            # build everything: Rust, generated bindings, C#
-./tool.bat run <project>    # build a project and run it natively in a window, on a Mac in the iOS Simulator (--target ios-simulator), or on Linux on Android, on an emulator (--target android-emulator)
+./tool.bat run <project>    # build a project and run it natively in a window, on a Mac in the iOS Simulator (--target ios-simulator), or on Linux on Android, on an emulator or your phone (--target android-emulator, android-device)
 ./tool.bat serve <project>  # build a project for the web and serve it locally
 ./tool.bat export <project> <target> <out-dir>   # build a release for one of the targets above
 
