@@ -560,16 +560,17 @@ _GPU_VALIDATION_PREREQUISITES: list[provision.Prerequisite] = util.platformswitc
     mac=[],
 )
 
-# Khronos publishes no pinnable desktop build of the layer (only a moving nightly), so it comes out of a pinned LunarG SDK, pruned to the layer: on Linux the tarball's library and the manifest beside it (which names the library by a relative path), on Windows the installer run copy-only (no registry, no environment). Never the distro's package, since no tool prerequisite may need sudo (owner, 2026-12-20).
+# Khronos publishes no pinnable desktop build of the layer (only a moving nightly). On x64 Linux it comes out of LunarG's SDK tarball, pruned to the library and the manifest beside it, which names the library by a relative path. Everywhere else it's conda-forge's build of the same version, since LunarG has no SDK for ARM64 Linux, and on Windows only installers, which run unattended only by accepting their license. Never the distro's package, since no tool prerequisite may need sudo (owner, 2026-12-20). A bump waits until both have the version, and takes the packages and sha256s conda-forge lists for it.
 _VULKAN_SDK_VERSION = "1.4.370.0"
 _VULKAN_SDK_LINUX = f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/linux/vulkansdk-linux-x86_64-{_VULKAN_SDK_VERSION}.tar.xz"
-_VULKAN_SDK_WINDOWS = f"https://sdk.lunarg.com/sdk/download/{_VULKAN_SDK_VERSION}/windows/vulkansdk-windows-X64-{_VULKAN_SDK_VERSION}.exe"
-# On ARM64, conda-forge's build of the same version, a plain archive on Windows, and on Linux a lock of that one package, linked by the micromamba that links lavapipe's; it runs on the system's C++ runtime, which must be GCC 14's or newer. LunarG has no ARM64 SDK for Linux, and its SDK for ARM64 Windows is an installer whose unattended run accepts its license, as the x64 one's below does. The Windows layer needs the Visual C++ runtime, which comes with Visual Studio or its Build Tools. Bumped with the SDK, to the package conda-forge lists for the version, with the sha256 it lists.
-_VULKAN_LAYER_CONDA_WINDOWS_ARM64 = f"https://conda.anaconda.org/conda-forge/win-arm64/vulkan-validation-layers-{_VULKAN_SDK_VERSION}-h83097b7_0.conda"
+# conda-forge's x64 Linux build would need GCC 14's C++ runtime, as its ARM64 one does, which Ubuntu 22.04 lacks. The Windows ones need the Visual C++ runtime at 14.44 or newer, which comes with Visual Studio 2022 17.14 or its Build Tools.
+_VULKAN_LAYER_CONDA = "https://conda.anaconda.org/conda-forge"
+_VULKAN_LAYER_WINDOWS_X64 = f"{_VULKAN_LAYER_CONDA}/win-64/vulkan-validation-layers-{_VULKAN_SDK_VERSION}-h18f690b_0.conda"
+_VULKAN_LAYER_WINDOWS_ARM64 = f"{_VULKAN_LAYER_CONDA}/win-arm64/vulkan-validation-layers-{_VULKAN_SDK_VERSION}-h83097b7_0.conda"
 _VULKAN_LAYER_SHA256 = {
     _VULKAN_SDK_LINUX: "bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4",
-    _VULKAN_SDK_WINDOWS: "05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102",
-    _VULKAN_LAYER_CONDA_WINDOWS_ARM64: "f4495f8e0356eaa22c3779194dae514ca2fcdbec70a3ffe1a6d4e91c6a841307",
+    _VULKAN_LAYER_WINDOWS_X64: "38f487ac734fa86b0f0a3c2917e64dce16a19b7fb047dcbab39af990fad9fec1",
+    _VULKAN_LAYER_WINDOWS_ARM64: "f4495f8e0356eaa22c3779194dae514ca2fcdbec70a3ffe1a6d4e91c6a841307",
 }
 _VULKAN_LAYER_LINUX_MANIFEST_DIR = f"{_VULKAN_SDK_VERSION}/x86_64/share/vulkan/explicit_layer.d"
 
@@ -589,8 +590,13 @@ def _finish_conda_layer(install: str) -> None:
         json.dump(manifest, handle, indent=4)
 
 
+def _windows_layer(url: str) -> provision.Asset:
+    return provision.Asset(url=url, probe=os.path.join("Library", "bin", _VULKAN_LAYER_MANIFEST), keep=(f"Library/bin/{_VULKAN_LAYER_MANIFEST}", "Library/bin/VkLayer_khronos_validation.dll"))
+
+
 _VULKAN_LAYER = provision.Artifact(
-    name="vulkan-validation-layer",
+    # Its own folder on Windows, where older checkouts install LunarG's build of this version as vulkan-validation-layer: checkouts share the install root, so under one name each would keep replacing the other's. Only x64 has that conflict; ARM64 shares the name for one Windows layout. The next version bump can go back to one name for all.
+    name="vulkan-validation-layer-conda" if sys.platform.startswith("win") else "vulkan-validation-layer",
     version=_VULKAN_SDK_VERSION,
     assets={
         ("linux", Arch.X64): provision.Asset(
@@ -598,6 +604,7 @@ _VULKAN_LAYER = provision.Artifact(
             probe=os.path.join(*_VULKAN_LAYER_LINUX_MANIFEST_DIR.split("/"), _VULKAN_LAYER_MANIFEST),
             keep=(f"{_VULKAN_LAYER_LINUX_MANIFEST_DIR}/{_VULKAN_LAYER_MANIFEST}", f"{_VULKAN_SDK_VERSION}/x86_64/lib/libVkLayer_khronos_validation.so"),
         ),
+        # Its one package needs no linking, so an Asset with the same finish would do as well as micromamba.
         ("linux", Arch.ARM64): provision.CondaLock(
             lock=os.path.join(util.repo_root(), softvulkan.LOCK_DIR, "vulkan-layer-linux-aarch64.txt"),
             installer=softvulkan.MICROMAMBA,
@@ -605,17 +612,8 @@ _VULKAN_LAYER = provision.Artifact(
             finish=_finish_conda_layer,
             probe=os.path.join("share", "vulkan", "explicit_layer.d", _VULKAN_LAYER_MANIFEST),
         ),
-        ("windows", Arch.X64): provision.Installer(
-            url=_VULKAN_SDK_WINDOWS,
-            arguments=lambda into: ["--root", into, "--accept-licenses", "--default-answer", "--confirm-command", "install", "copy_only=1"],
-            keep=(os.path.join("Bin", _VULKAN_LAYER_MANIFEST), os.path.join("Bin", "VkLayer_khronos_validation.dll")),
-            probe=os.path.join("Bin", _VULKAN_LAYER_MANIFEST),
-        ),
-        ("windows", Arch.ARM64): provision.Asset(
-            url=_VULKAN_LAYER_CONDA_WINDOWS_ARM64,
-            probe=os.path.join("Library", "bin", _VULKAN_LAYER_MANIFEST),
-            keep=(f"Library/bin/{_VULKAN_LAYER_MANIFEST}", "Library/bin/VkLayer_khronos_validation.dll"),
-        ),
+        ("windows", Arch.X64): _windows_layer(_VULKAN_LAYER_WINDOWS_X64),
+        ("windows", Arch.ARM64): _windows_layer(_VULKAN_LAYER_WINDOWS_ARM64),
     },
     unsupported="Install a Vulkan SDK (https://vulkan.lunarg.com/sdk/home) and set VULKAN_SDK, or run with --gpu-validation off.",
     sha256=_VULKAN_LAYER_SHA256.__getitem__,
@@ -629,7 +627,7 @@ def _sdk_layer_loads_here(layer_dir: str) -> bool:
 
 
 def _ensure_vulkan_layer(session: provision.Session) -> str:
-    """The dir VK_ADD_LAYER_PATH points at, or "" where there's no Vulkan to validate (macOS): an installed Vulkan SDK's layer dir (VULKAN_SDK), else the pinned SDK's."""
+    """The dir VK_ADD_LAYER_PATH points at, or "" where there's no Vulkan to validate (macOS): an installed Vulkan SDK's layer dir (VULKAN_SDK), else the pinned one's."""
     if sys.platform.startswith("darwin"):
         return ""
     sdk_layer_dir = os.path.join("Bin") if sys.platform.startswith("win") else os.path.join("share", "vulkan", "explicit_layer.d")

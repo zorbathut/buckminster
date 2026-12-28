@@ -81,10 +81,10 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 ## LunarG: no ARM64 Vulkan SDK for Linux
 
 - **Since:** 2026-12-27 (ARM64 Linux).
-- **Waiting on:** LunarG publishing its Vulkan SDK for ARM64 Linux, where the validation layer comes from on x64.
+- **Waiting on:** LunarG publishing its Vulkan SDK for ARM64 Linux, where the validation layer comes from on x64 Linux.
 - **Check:** whether https://vulkan.lunarg.com/sdk/latest.json lists an ARM64 Linux platform, beside linux (x64), mac, windows and warm (ARM64 Windows).
 - **What we do meanwhile:** the layer comes from conda-forge, at the same version (`tools/lib/locks/vulkan-layer-linux-aarch64.txt`), whose build needs GCC 14's C++ runtime: Ubuntu 24.04 has it and 22.04 doesn't, so there `--gpu-validation off` is needed.
-- **Then:** take the layer from the SDK as x64 Linux does, unless x64 has moved to conda-forge by then, and drop the lock and `_finish_conda_layer`.
+- **Then:** take the layer from the SDK as x64 Linux does, unless x64 Linux has moved to conda-forge by then, and drop the lock and `_finish_conda_layer`.
 
 ## Chrome for Testing: no ARM64 Windows build
 

@@ -103,12 +103,14 @@ class DownloadTables(unittest.TestCase):
         self.assertEqual(set(artifact.assets), {key for key in _PLATFORMS if key[0] != "darwin"})
         assert artifact.sha256 is not None
         urls: list[str] = []
-        for asset in artifact.assets.values():
+        for (system, _), asset in artifact.assets.items():
             if isinstance(asset, provision.CondaLock):
                 (package,) = provision.read_conda_lock(asset.lock)
                 self.assertIn(f"/vulkan-validation-layers-{artifact.version}-", package.url)
                 continue
-            assert isinstance(asset, (provision.Asset, provision.Installer)), "the layer is downloaded, not built"
+            assert isinstance(asset, provision.Asset), "the layer is downloaded, neither built nor installed by a program whose license someone must accept"
+            if system == "windows":
+                self.assertTrue(asset.url.startswith("https://conda.anaconda.org/conda-forge/"), asset.url)
             self.assertIn(artifact.version, asset.url)
             self.assertRegex(artifact.sha256(asset.url), "^[0-9a-f]{64}$")
             urls.append(asset.url)
