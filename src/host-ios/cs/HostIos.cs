@@ -33,31 +33,9 @@ public static class HostIos
                 HostBoot.Start(projectName, usergame, packageModules, headless ? new HostHeadlessPlatform() : new HostIosPlatform());
                 started = true;
             }
-            return Frame(projectName, headless);
+            return HostPhone.Frame(projectName, headless ? null : Native.IosAppSuspend);
         });
         Native.IosAppRun();
         throw new InvalidOperationException("UIKit returned from running the app, which it never does");
-    }
-
-    // One engine iteration per display refresh. False stops the frames, and the process with them.
-    private static bool Frame(string projectName, bool headless)
-    {
-        MainLoop.Iterate();
-        if (!Engine.ExitQueued)
-        {
-            return true;
-        }
-        // A quit ends the run as the system would, through a suspension, which is where a game saves (ARCHITECTURE.md "What a phone's host must do"); one already suspended isn't told again. The headless platform has no events to tell it by.
-        if (!headless)
-        {
-            Native.IosAppSuspend();
-            MainLoop.Iterate();
-        }
-        ulong ticks = Engine.TickCount;
-        Console.WriteLine($"{projectName}: finished after {ticks} ticks, shutting down");
-        Engine.Shutdown();
-        // The smokes match this line exactly, as the desktop host's. Last, since an app's exit code reaches nobody: it alone says that the run ended well, the shutdown included.
-        Console.WriteLine($"BUCKMINSTER-EXIT ticks={ticks}");
-        return false;
     }
 }

@@ -1699,6 +1699,13 @@ public static class HostFrames
     public static void Register(Func<bool> frame);
 }
 
+/// What every phone host's run shares (ARCHITECTURE.md "What a phone's host must do"): its frames, and how it ends.
+public static class HostPhone
+{
+    /// One frame of a phone's app, what its host's frame callback does (HostFrames.Register): an engine iteration, and once a module queued exit, the end of the run, after which it returns false, for the host to end the process. A host whose app the system closed for good queues that exit itself.
+    public static bool Frame(string projectName, Action? suspend);
+}
+
 /// A host's platform as HostBoot.Start takes it: the modules the host constructed for it.
 public interface IHostPlatform
 {

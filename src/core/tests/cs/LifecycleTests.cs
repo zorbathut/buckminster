@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Buckminster.Ffi;
+using Buckminster.Host;
 using NUnit.Framework;
 
 namespace Buckminster.Tests;
@@ -193,5 +195,66 @@ public class LifecycleTests
         MainLoop.IterateWithElapsed(MainLoop.FixedStep);
         Assert.That(Engine.ExitQueued, Is.True);
         Assert.That(Engine.TickCount, Is.Zero);
+    }
+
+    // Where the console's lines land in the journal, so a test sees their place among what the module saw.
+    private sealed class JournalWriter : StringWriter
+    {
+        private readonly List<string> journal;
+
+        public JournalWriter(List<string> journal)
+        {
+            this.journal = journal;
+        }
+
+        public override void WriteLine(string? line)
+        {
+            journal.Add(line!);
+        }
+    }
+
+    private static bool PhoneFrame(App app, Action? suspend)
+    {
+        TextWriter console = Console.Out;
+        Console.SetOut(new JournalWriter(app.Module.Journal));
+        try
+        {
+            return HostPhone.Frame("Game", suspend);
+        }
+        finally
+        {
+            Console.SetOut(console);
+        }
+    }
+
+    // On a phone nobody sees an exit code, so the exit line must follow everything that could still fail.
+    [Test]
+    public void APhonesQuit_SuspendsThenShutsDownThenSaysSo()
+    {
+        using App app = App.Boot();
+        int suspensions = 0;
+        void Suspend()
+        {
+            suspensions++;
+            app.Push(LifecycleEvent.Suspended);
+        }
+        Assert.That(PhoneFrame(app, Suspend), Is.True);
+        Assert.That(suspensions, Is.Zero);
+        app.Module.Journal.Clear();
+        ulong ticks = Engine.TickCount;
+        Engine.QueueExit();
+        Assert.That(PhoneFrame(app, Suspend), Is.False);
+        Assert.That(app.Module.Journal.GetRange(app.Module.Journal.IndexOf(Suspended), 5), Is.EqualTo(new[] { Suspended, "pump", $"Game: finished after {ticks} ticks, shutting down", "shutdown", $"BUCKMINSTER-EXIT ticks={ticks}" }));
+        Assert.That(suspensions, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void APhonesQuitWithNothingToSuspend_OnlyShutsDown()
+    {
+        using App app = App.Boot();
+        Engine.QueueExit();
+        Assert.That(PhoneFrame(app, null), Is.False);
+        Assert.That(app.Module.Journal, Has.None.EqualTo(Suspended));
+        Assert.That(app.Module.Journal[^2], Is.EqualTo("shutdown"));
     }
 }

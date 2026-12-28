@@ -12,7 +12,7 @@ All notable changes to this project will be documented in this file.
 - Suspending and resuming the app (`Engine.IsSuspended`), which a web page does as it is hidden and shown.
 - Render surfaces outliving their native window (`render_surface_window_release`, `render_surface_window_return`).
 - Frames for a host whose platform calls it for each one (`HostFrames`, `buckminster_core::frames`).
-- What phone hosts share (`buckminster_windowing::phone`).
+- What phone hosts share (`HostPhone`, `buckminster_windowing::phone`).
 - The desktop host on macOS (Apple silicon).
 - ARM64 Linux and Windows: building, testing and exporting games (`linux-arm64`, `windows-arm64`).
 - Projects run in the iOS Simulator (`./tool.bat run --target ios-simulator`).
