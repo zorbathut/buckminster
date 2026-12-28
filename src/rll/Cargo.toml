@@ -31,6 +31,10 @@ raw-window-metal = "1.1"
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "objc2-core-graphics"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Whether the device is an emulator (wgpulog.rs), a system property.
+libc = "0.2"
+
 [dev-dependencies]
 # Every test runs under the strict test logger (#[buckminster_test_support::test]).
 buckminster-test-support = { path = "../test-support" }

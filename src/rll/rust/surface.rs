@@ -46,6 +46,9 @@ enum SurfaceSourceKind {
         hinstance: *mut c_void,
         hwnd: *mut c_void,
     },
+    AndroidNativeWindow {
+        window: *mut c_void,
+    },
     Offscreen,
     Windowless,
     // The CAMetalLayer the host made for its window, held until the surface is created from it: AppKit's and UIKit's handles name a view, which webgpu.h can't take.
@@ -172,6 +175,11 @@ fn surface_source_kind(window: &dyn SurfaceWindow) -> Option<SurfaceSourceKind> 
                     .hinstance
                     .map_or(ptr::null_mut(), |value| value.get() as *mut c_void),
                 hwnd: win32.hwnd.get() as *mut c_void,
+            })
+        }
+        (RawDisplayHandle::Android(_), RawWindowHandle::AndroidNdk(android)) => {
+            Some(SurfaceSourceKind::AndroidNativeWindow {
+                window: android.a_native_window.as_ptr(),
             })
         }
         #[cfg(target_os = "macos")]
@@ -511,6 +519,20 @@ fn backing_from_source(ctx: DeviceCtx, kind: SurfaceSourceKind, call: &str) -> O
                     },
                     hinstance,
                     hwnd,
+                };
+                let descriptor = wg::WGPUSurfaceDescriptor {
+                    nextInChain: &raw mut chained.chain,
+                    label: descriptor_label,
+                };
+                wg::wgpuInstanceCreateSurface(ctx.instance, &descriptor)
+            }
+            SurfaceSourceKind::AndroidNativeWindow { window } => {
+                let mut chained = wg::WGPUSurfaceSourceAndroidNativeWindow {
+                    chain: wg::WGPUChainedStruct {
+                        next: ptr::null_mut(),
+                        sType: wg::WGPUSType_WGPUSType_SurfaceSourceAndroidNativeWindow,
+                    },
+                    window,
                 };
                 let descriptor = wg::WGPUSurfaceDescriptor {
                     nextInChain: &raw mut chained.chain,

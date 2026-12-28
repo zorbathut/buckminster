@@ -616,6 +616,7 @@ dependencies = [
  "buckminster-general",
  "buckminster-test-support",
  "buckminster-webgpu-sys",
+ "libc",
  "libloading",
  "log",
  "objc2-core-graphics",

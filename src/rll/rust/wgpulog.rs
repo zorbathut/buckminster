@@ -42,16 +42,36 @@ const LOADER_NO_DRIVER: [&str; 3] = [
     "Registry lookup failed to get layer manifest files",
 ];
 
-// What wgpu-core reports of every adapter short of full WebGPU, as two records. The iOS Simulator's always is, whatever Mac it runs on (no comparison samplers, cube array textures, base vertices or indirect draws), so there it arrives at Info. A real device's stays a warning. Using what's missing is still refused, loudly.
+// What wgpu-core reports of every adapter short of full WebGPU, as two records. A phone made of software always is: the iOS Simulator, whatever Mac it runs on (no comparison samplers, cube array textures, base vertices or indirect draws), and the Android emulator (no 16-bit float packing in shaders), so there it arrives at Info. A real device's stays a warning. Using what's missing is still refused, loudly.
 const DOWNLEVEL_ADAPTER: [&str; 2] = ["Missing downlevel flags: ", "DownlevelCapabilities {"];
-const IOS_SIMULATOR: bool = cfg!(all(target_os = "ios", target_abi = "sim"));
+
+/// Whether this is a phone made of software, which the simulator's builds are for alone, and the emulator's Android says of itself.
+fn virtual_phone() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        // One of Android's system properties, so it never changes.
+        static EMULATOR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *EMULATOR.get_or_init(|| {
+            let mut value = [0u8; libc::PROP_VALUE_MAX as usize];
+            // SAFETY: the name is NUL-terminated and the buffer is as long as a value may be.
+            let length = unsafe {
+                libc::__system_property_get(c"ro.boot.qemu".as_ptr(), value.as_mut_ptr().cast())
+            };
+            length == 1 && value[0] == b'1'
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        cfg!(all(target_os = "ios", target_abi = "sim"))
+    }
+}
 
 thread_local! {
     // Whether the last message wgpu-hal logged on this thread was a downgraded one. On purpose, a value carried from one callback into the next: wgpu-hal logs one messenger message as several records in a row on the calling thread, the message and then its tab-led objects, queues and command buffers, and those follow it down.
     static FOLLOWING_DOWNGRADED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The level a wgpu-native record of `level` is forwarded at: its own, except the Vulkan loader's no-driver reports with the records that belong to them, and in the iOS Simulator its adapter's shortfall, at Info at most.
+/// The level a wgpu-native record of `level` is forwarded at: its own, except the Vulkan loader's no-driver reports with the records that belong to them, and on a virtual phone its adapter's shortfall, at Info at most.
 fn forwarded_level(level: log::Level, message: &str) -> log::Level {
     let downgraded = if message.starts_with('\t') {
         FOLLOWING_DOWNGRADED.get()
@@ -60,12 +80,12 @@ fn forwarded_level(level: log::Level, message: &str) -> log::Level {
             && LOADER_NO_DRIVER
                 .iter()
                 .any(|report| message.contains(report));
-        let simulator_adapter = IOS_SIMULATOR
+        let virtual_adapter = virtual_phone()
             && DOWNLEVEL_ADAPTER
                 .iter()
                 .any(|report| message.starts_with(report));
-        FOLLOWING_DOWNGRADED.set(loader_no_driver || simulator_adapter);
-        loader_no_driver || simulator_adapter
+        FOLLOWING_DOWNGRADED.set(loader_no_driver || virtual_adapter);
+        loader_no_driver || virtual_adapter
     };
     if downgraded {
         level.max(log::Level::Info)
@@ -129,9 +149,9 @@ mod tests {
     }
 
     #[buckminster_test_support::test]
-    fn an_adapter_short_of_webgpu_is_a_warning_except_the_ios_simulators() {
+    fn an_adapter_short_of_webgpu_is_a_warning_except_a_virtual_phones() {
         for report in DOWNLEVEL_ADAPTER {
-            if !IOS_SIMULATOR {
+            if !virtual_phone() {
                 log.expect(log::Level::Warn, move |record| {
                     record.message.starts_with(report)
                 });
