@@ -330,7 +330,7 @@ impl FfiError {
     pub fn new(code: FfiCode, message: impl Into<String>) -> FfiError;
 }
 
-/// Runs `f` with this thread's records unattributed to the export it runs inside, so the drain splices no managed stack into them. For records that report something an earlier call caused (a provider's deferred error report, delivered by a later pump): the stack of the call that happens to deliver it would point at the wrong code, and a wrong managed stack is worse than none.
+/// Runs `f` with this thread's records unattributed to the export it runs inside, so the drain splices no managed stack into them. For records that report something an earlier call caused (a provider's deferred error report, delivered by a later pump): the stack of the call that happens to deliver it would point at the wrong code, and a wrong managed stack is worse than none. The records are still this thread's, delivered by the export it runs inside.
 pub fn unattributed<R>(f: impl FnOnce() -> R) -> R;
 
 /// Runs an export body with the standard rails: panic containment, the exit-drain (see logging::drain_at_exit), error-to-code mapping and last-error storage. Success clears the stored error, so a null `buckminster_last_error_message` always means the last call on this thread succeeded.
@@ -951,7 +951,7 @@ impl<T: fmt::Debug> fmt::Debug for RwLockWriteGuard<'_, T>;
 
 ### `crate::logging`
 
-> The unified log pipeline: Rust logs via the `log` crate and C# via the `Log` facade over [`buckminster_log`], into one buffer. Records echo immediately to stderr and buffer for the C# sink, which the exit-drain (ffi::guard) delivers at the tail of every `buckminster_*` call, once every lock is released but while the causal C# call is still on the stack. Buffering keeps callback rule 4 honest: a `log::info!` inside borrowed engine state must not re-enter C#.
+> The unified log pipeline: Rust logs via the `log` crate and C# via the `Log` facade over [`buckminster_log`], down one path. Records echo immediately to stderr and buffer for the C# sink, which the exit-drain (ffi::guard) delivers at the tail of every `buckminster_*` call, on the thread that logged them, once every lock is released but while the causal C# call is still on the stack. Buffering keeps callback rule 4 honest: a `log::info!` inside borrowed engine state must not re-enter C#.
 
 ```rust
 /// The delivery target for buffered records, implemented by the engine's sink adapter. Internal: the public surface is the LogRecord delegate. The record span is valid only for the duration of the call.
@@ -1007,7 +1007,7 @@ pub fn configure(
     log_buffer_capacity: u32,
 ) -> Result<(), FfiError>;
 
-/// The exit-drain, called by ffi::guard at the tail of every export: delivers buffered records to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
+/// The exit-drain, called by ffi::guard at the tail of every export: delivers this thread's buffered records, and the background ones, to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
 pub fn drain_at_exit() -> Result<(), FfiError>;
 ```
 
@@ -1212,7 +1212,7 @@ public static class Engine
 /// Globals init config. The log fields feed logging::configure (process-scoped, last-wins across cycles).
 public struct EngineConfig
 {
-    /// Capacity of the log record buffer; oldest records drop (loudly reported) when a host never drains. Must be at least 1.
+    /// How many log records wait for delivery at most, for each thread that logs and for the records logged outside any engine call; beyond it the oldest drop (loudly reported). Must be at least 1.
     public uint LogBufferCapacity;
 
     /// Threshold for the buffered log channel delivered to the log sink: records at or below it are buffered (Off disables the channel).

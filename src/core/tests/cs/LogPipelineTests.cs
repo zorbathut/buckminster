@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Buckminster;
 using Buckminster.Ffi;
 using NUnit.Framework;
@@ -112,6 +115,217 @@ public class LogPipelineTests
         Log.Info("next");
         Assert.That(received, Is.EqualTo(new[] { "outer", "from inside the sink", "next" }));
     }
+
+#pragma warning disable CA1416 // The analyzer knows only single-threaded browser-wasm, where blocking throws; [RequiresMultithreading] keeps these tests off it.
+    // Bounded, so a thread that never gets to signal fails the test instead of hanging the run.
+    private static void AwaitSignal(ManualResetEventSlim signal)
+    {
+        if (!signal.Wait(TimeSpan.FromSeconds(10)))
+        {
+            throw new TimeoutException("the other thread never signaled");
+        }
+    }
+
+    [Test]
+    [RequiresMultithreading]
+    public void ConcurrentLoggers_EachReceiveTheirOwnRecordsWithinTheirOwnCalls()
+    {
+        const int Threads = 8;
+        const int RecordsEach = 2000;
+        ConcurrentQueue<string> strays = new ConcurrentQueue<string>();
+        using ThreadLocal<List<string>> received = new ThreadLocal<List<string>>(() => new List<string>());
+        using EngineScope engine = CreateEngine(record => received.Value!.Add(record.Message));
+        using Barrier start = new Barrier(Threads);
+        Task[] loggers = Enumerable.Range(0, Threads).Select(logger => Task.Factory.StartNew(() =>
+        {
+            start.SignalAndWait();
+            for (int index = 0; index < RecordsEach; ++index)
+            {
+                string message = $"logger {logger} record {index}";
+                received.Value!.Clear();
+                Log.Info(message);
+                if (received.Value.Count != 1 || received.Value[0] != message)
+                {
+                    strays.Enqueue($"[{message}] got [{string.Join(", ", received.Value)}]");
+                }
+            }
+        }, TaskCreationOptions.LongRunning)).ToArray();
+        Task.WaitAll(loggers);
+        Assert.That(strays, Is.Empty);
+    }
+
+    [Test]
+    [RequiresMultithreading]
+    public void ARecordWaitingOnOneThread_IsNotDeliveredByAnothersCall()
+    {
+        ConcurrentQueue<(string Message, int Thread)> received = new ConcurrentQueue<(string, int)>();
+        using ManualResetEventSlim waiting = new ManualResetEventSlim();
+        using ManualResetEventSlim otherLogged = new ManualResetEventSlim();
+        using EngineScope engine = CreateEngine(record =>
+        {
+            received.Enqueue((record.Message, Environment.CurrentManagedThreadId));
+            if (record.Message == "outer")
+            {
+                // Logged from inside the sink, so it waits for this thread's next call.
+                Log.Info("waiting");
+                waiting.Set();
+                AwaitSignal(otherLogged);
+            }
+        });
+        int owner = 0;
+        Task task = Task.Factory.StartNew(() =>
+        {
+            owner = Environment.CurrentManagedThreadId;
+            Log.Info("outer");
+            Log.Info("next");
+        }, TaskCreationOptions.LongRunning);
+        AwaitSignal(waiting);
+        Log.Info("other");
+        otherLogged.Set();
+        task.GetAwaiter().GetResult();
+        Assert.That(received, Is.EqualTo(new[] { ("outer", owner), ("other", Environment.CurrentManagedThreadId), ("waiting", owner), ("next", owner) }));
+    }
+
+    [Test]
+    [RequiresMultithreading]
+    public void AThrowingSink_FailsOnlyTheThreadThatLogged()
+    {
+        const int RecordsEach = 2000;
+        using EngineScope engine = CreateEngine(record =>
+        {
+            if (record.Message == "bad")
+            {
+                throw new InvalidOperationException("sink deliberately failing");
+            }
+        });
+        using Barrier start = new Barrier(2);
+        // Counts the calls that threw.
+        int Run(string message)
+        {
+            start.SignalAndWait();
+            int thrown = 0;
+            for (int index = 0; index < RecordsEach; ++index)
+            {
+                try
+                {
+                    Log.Info(message);
+                }
+                catch (InvalidOperationException)
+                {
+                    ++thrown;
+                }
+            }
+            return thrown;
+        }
+        // This way round because in a threaded AOT web build, catching on a new thread can abort the page. See WAITING.md ".NET's threaded wasm runtime: catching on a new thread can abort the page".
+        Task<int> good = Task.Factory.StartNew(() => Run("good"), TaskCreationOptions.LongRunning);
+        Assert.That(Run("bad"), Is.EqualTo(RecordsEach));
+        Assert.That(good.GetAwaiter().GetResult(), Is.Zero);
+    }
+
+    [Test]
+    [RequiresMultithreading]
+    public void BackgroundRecords_ArriveWithTheThreadsOwnInTheOrderLogged()
+    {
+        List<string> received = new List<string>();
+        using EngineScope engine = CreateEngine(record =>
+        {
+            received.Add(record.Message);
+            if (record.Message == "outer")
+            {
+                Log.Info("one");
+                Native.LogTestEmitOffThread("two, from a Rust thread");
+                Log.Info("three");
+            }
+        });
+        engine.Expect(LogLevel.Error, record => record.Message.StartsWith("two", StringComparison.Ordinal));
+        Log.Info("outer");
+        Assert.That(received, Is.EqualTo(new[] { "outer" }));
+        Log.Info("next");
+        Assert.That(received, Is.EqualTo(new[] { "outer", "one", "two, from a Rust thread", "three", "next" }));
+    }
+
+    [Test]
+    [RequiresMultithreading]
+    public void Dispose_DeliversWhatAFinishedThreadLeftWaiting()
+    {
+        List<string> received = new List<string>();
+        EngineScope engine = CreateEngine(record =>
+        {
+            received.Add(record.Message);
+            if (record.Message == "outer")
+            {
+                Log.Info("waiting");
+            }
+        });
+        Task.Factory.StartNew(() => Log.Info("outer"), TaskCreationOptions.LongRunning).GetAwaiter().GetResult();
+        Log.Info("next");
+        Assert.That(received, Is.EqualTo(new[] { "outer", "next" }));
+        engine.Dispose();
+        Assert.That(received, Is.EqualTo(new[] { "outer", "next", "waiting" }));
+    }
+
+    [Test]
+    [RequiresMultithreading]
+    public void Initialize_DeliversWhatAnotherThreadLoggedBetweenCycles()
+    {
+        new EngineScope().Dispose();
+        FfiCode[] codes = Task.Factory.StartNew(() => new[]
+        {
+            NativeMethods.buckminster_demesne_create(out ulong rawDemesne),
+            NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne),
+            NativeMethods.buckminster_demesne_destroy(rawDemesne),
+        }, TaskCreationOptions.LongRunning).GetAwaiter().GetResult();
+        Assert.That(codes, Is.EqualTo(new[] { FfiCode.Ok, FfiCode.Panic, FfiCode.Ok }));
+        List<string> received = new List<string>();
+        using EngineScope engine = EngineScope.CreateSinkRaw(record => received.Add(record.Message));
+        Assert.That(received, Is.EqualTo(new[] { "first record before the panic", "second record before the panic" }));
+    }
+
+    [Test]
+    [RequiresMultithreading]
+    public void AnOverflowingThread_NeitherDropsNorReportsAnothersRecords()
+    {
+        ConcurrentQueue<(string Message, int Thread)> received = new ConcurrentQueue<(string, int)>();
+        using ManualResetEventSlim waiting = new ManualResetEventSlim();
+        using ManualResetEventSlim overflowed = new ManualResetEventSlim();
+        using EngineScope engine = CreateEngine(record =>
+        {
+            received.Enqueue((record.Message, Environment.CurrentManagedThreadId));
+            if (record.Message == "quiet")
+            {
+                Log.Info("quiet waiting");
+                waiting.Set();
+                AwaitSignal(overflowed);
+            }
+            else if (record.Message == "chatty")
+            {
+                Log.Info("dropped");
+                Log.Info("chatty one");
+                Log.Info("chatty two");
+            }
+        }, capacity: 2);
+        engine.Expect(LogLevel.Warn, record => record.Category == "buckminster_core::logging");
+        int quiet = 0;
+        Task task = Task.Factory.StartNew(() =>
+        {
+            quiet = Environment.CurrentManagedThreadId;
+            Log.Info("quiet");
+            Log.Info("quiet next");
+        }, TaskCreationOptions.LongRunning);
+        AwaitSignal(waiting);
+        Log.Info("chatty");
+        overflowed.Set();
+        task.GetAwaiter().GetResult();
+        Assert.That(received.Where(record => record.Thread == quiet).Select(record => record.Message), Is.EqualTo(new[] { "quiet", "quiet waiting", "quiet next" }));
+        // The drop is still reported, on the thread that overflowed: "chatty next" evicts a second record.
+        Log.Info("chatty next");
+        List<string> chatty = received.Where(record => record.Thread != quiet).Select(record => record.Message).ToList();
+        Assert.That(chatty, Has.Count.EqualTo(4));
+        Assert.That(chatty[1], Does.StartWith("2 log record(s)"));
+        Assert.That(chatty.Skip(2), Is.EqualTo(new[] { "chatty two", "chatty next" }));
+    }
+#pragma warning restore CA1416
 
     [Test]
     public void LevelFilterDropsBelowThreshold()

@@ -14,7 +14,7 @@ use crate::logging::LogLevelFilter;
 pub struct EngineConfig {
     /// Threshold for the buffered log channel delivered to the log sink: records at or below it are buffered (Off disables the channel).
     pub log_level_max: LogLevelFilter,
-    /// Capacity of the log record buffer; oldest records drop (loudly reported) when a host never drains. Must be at least 1.
+    /// How many log records wait for delivery at most, for each thread that logs and for the records logged outside any engine call; beyond it the oldest drop (loudly reported). Must be at least 1.
     pub log_buffer_capacity: u32,
     /// Threshold for the immediate stderr echo, independent of log_level_max: records clearing it go to stderr at emit time, before buffering, so it survives crashes.
     pub log_stderr_level_max: LogLevelFilter,

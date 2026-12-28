@@ -14,6 +14,14 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
   2. Drop `ENGINE_HEAP_MAXIMUM_THREADED` and `engine_heap_maximum` from `tools/lib/wasmnative.py`, checking every publish against `ENGINE_HEAP_MAXIMUM`, and their tests.
   3. Drop the threads sentences from docs/wasm-toolchain.md "The heap's cap", and widen the CHANGELOG entry from single-threaded to all web builds.
 
+## .NET's threaded wasm runtime: catching on a new thread can abort the page
+
+- **Since:** 2026-12-27.
+- **Waiting on:** a .NET 11 release that fixes dotnet/runtime#138322. An AOT-compiled web build runs a method's catch block in Mono's interpreter, and `interp_set_resume_state` (`src/mono/mono/mini/interp/interp.c`) asserts that the thread has an interpreter context, which it gets only by running something interpreted first. On a thread that has run only AOT code, the first exception caught in AOT code aborts the whole page.
+- **What it costs:** any threaded AOT web game that catches on a thread it started. The engine has no workaround: the one the issue gives, calling a `DynamicMethod` on each thread first, has to run on the game's own threads. Our tests catch on the test's own thread, which has a context.
+- **Check:** whether dotnet/runtime#138322 is closed and the fix is in the .NET we pin; then, in `AThrowingSink_FailsOnlyTheThreadThatLogged` (`src/core/tests/cs/LogPipelineTests.cs`), run "bad" on the task and "good" on the test's thread, and run `./tool.bat test-all --row cs-wasm-browser-release-aot-threads`. Today the page aborts with an assertion at interp.c.
+- **Then:** run both loops in that test on tasks and drop its comment.
+
 ## wgpu Vulkan: validation-layer messages silenced
 
 - **Since:** 2026-12-19.

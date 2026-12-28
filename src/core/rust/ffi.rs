@@ -309,6 +309,8 @@ thread_local! {
     // Nonzero while a guard is live, unique per (thread, call); the drain uses it to tell which call emitted a record. Per-thread uniqueness suffices: the drain also compares the thread id, and the C# cache is ThreadStatic. INVARIANT the C# side relies on: the counter never resets for the process lifetime, because a cycle-scoped counter would let a stale cached stack pass as fresh.
     static CALL_TOKEN: Cell<u64> = const { Cell::new(0) };
     static CALL_COUNTER: Cell<u64> = const { Cell::new(0) };
+    // How many guards are live. Not derived from the token, which `unattributed` zeroes inside one.
+    static CALL_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
 // Restores rather than clears: guards nest, and clearing would zero the outer call's token for the rest of its drain.
@@ -322,12 +324,14 @@ impl CallTokenScope {
         let next = CALL_COUNTER.get() + 1;
         CALL_COUNTER.set(next);
         CALL_TOKEN.set(next);
+        CALL_DEPTH.set(CALL_DEPTH.get() + 1);
         CallTokenScope { previous }
     }
 }
 
 impl Drop for CallTokenScope {
     fn drop(&mut self) {
+        CALL_DEPTH.set(CALL_DEPTH.get() - 1);
         CALL_TOKEN.set(self.previous);
     }
 }
@@ -337,7 +341,12 @@ pub(crate) fn current_call_token() -> u64 {
     CALL_TOKEN.get()
 }
 
-/// Runs `f` with this thread's records unattributed to the export it runs inside, so the drain splices no managed stack into them. For records that report something an earlier call caused (a provider's deferred error report, delivered by a later pump): the stack of the call that happens to deliver it would point at the wrong code, and a wrong managed stack is worse than none.
+/// Whether this thread is inside an export, and so has a call whose exit-drain is to deliver what it logs here (or, for what a log sink logs, a later call's).
+pub(crate) fn inside_call() -> bool {
+    CALL_DEPTH.get() > 0
+}
+
+/// Runs `f` with this thread's records unattributed to the export it runs inside, so the drain splices no managed stack into them. For records that report something an earlier call caused (a provider's deferred error report, delivered by a later pump): the stack of the call that happens to deliver it would point at the wrong code, and a wrong managed stack is worse than none. The records are still this thread's, delivered by the export it runs inside.
 pub fn unattributed<R>(f: impl FnOnce() -> R) -> R {
     let previous = CALL_TOKEN.replace(0);
     let restore = CallTokenRestore { previous };

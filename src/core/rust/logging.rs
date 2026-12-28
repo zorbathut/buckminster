@@ -1,10 +1,10 @@
-//! The unified log pipeline: Rust logs via the `log` crate and C# via the `Log` facade over [`buckminster_log`], into one buffer. Records echo immediately to stderr and buffer for the C# sink, which the exit-drain (ffi::guard) delivers at the tail of every `buckminster_*` call, once every lock is released but while the causal C# call is still on the stack. Buffering keeps callback rule 4 honest: a `log::info!` inside borrowed engine state must not re-enter C#.
+//! The unified log pipeline: Rust logs via the `log` crate and C# via the `Log` facade over [`buckminster_log`], down one path. Records echo immediately to stderr and buffer for the C# sink, which the exit-drain (ffi::guard) delivers at the tail of every `buckminster_*` call, on the thread that logged them, once every lock is released but while the causal C# call is still on the stack. Buffering keeps callback rule 4 honest: a `log::info!` inside borrowed engine state must not re-enter C#.
 //!
 //! Logging is process-scoped, so config and sink registration are last-wins across globals-init cycles.
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
@@ -168,9 +168,75 @@ struct BufferedRecord {
     message: String,
 }
 
-struct LogBuffer {
-    records: VecDeque<BufferedRecord>,
+// The owner of records logged outside any engine call (a driver's callback, a gamepad library's thread): no call is there to deliver them, so any thread's next one does. current_thread_id never assigns 0.
+const OWNER_BACKGROUND: u64 = 0;
+
+#[derive(Default)]
+struct LogQueue {
+    // Each with its place in the emission order of all queues.
+    records: VecDeque<(u64, BufferedRecord)>,
     dropped: u64,
+}
+
+// A queue per owner: the thread whose engine call logged the record, or OWNER_BACKGROUND. Only the owner's calls deliver its queue, so a record reaches the sink, and a throwing sink its exception, in the code that logged it. One lock over all of them rather than thread-locals, so Initialize and Shutdown can reach a finished thread's.
+struct LogBuffer {
+    queues: BTreeMap<u64, LogQueue>,
+    sequence: u64,
+}
+
+impl LogBuffer {
+    // Capacity is per queue, so a thread that logs a lot can't push out a record another's call is about to deliver.
+    fn push(&mut self, owner: u64, record: BufferedRecord, capacity: usize) {
+        let queue = self.queues.entry(owner).or_default();
+        while queue.records.len() >= capacity {
+            // Drop oldest and count: the drain reports the loss loudly instead of the queue growing without bound under a thread that never calls in.
+            queue.records.pop_front();
+            queue.dropped += 1;
+        }
+        queue.records.push_back((self.sequence, record));
+        self.sequence += 1;
+    }
+
+    // What an exit on `thread` delivers, by owner: the background queue and its own.
+    fn take(&mut self, thread: u64) -> Vec<(u64, LogQueue)> {
+        [OWNER_BACKGROUND, thread]
+            .into_iter()
+            .filter_map(|owner| self.queues.remove_entry(&owner))
+            .collect()
+    }
+
+    // Capacity isn't applied here: this call's exit usually delivers these at once, and if there is no sink, the next background record trims them.
+    fn background_all_but(&mut self, thread: u64) {
+        let own = self.queues.remove_entry(&thread);
+        let mut background = LogQueue::default();
+        for queue in std::mem::take(&mut self.queues).into_values() {
+            background.records.extend(queue.records);
+            background.dropped += queue.dropped;
+        }
+        background
+            .records
+            .make_contiguous()
+            .sort_by_key(|(sequence, _)| *sequence);
+        self.queues.insert(OWNER_BACKGROUND, background);
+        self.queues.extend(own);
+    }
+}
+
+// Moves every other thread's records to the background queue, for this call's exit to deliver: a thread that is done calling never would, and this call is the first with a sink, or the last.
+fn background_other_threads() {
+    BUFFER
+        .lock()
+        .expect("log buffer mutex poisoned")
+        .background_all_but(crate::thread::current_thread_id());
+}
+
+// Whose queue a record logged here, now, goes to.
+fn record_owner() -> u64 {
+    if crate::ffi::inside_call() {
+        crate::thread::current_thread_id()
+    } else {
+        OWNER_BACKGROUND
+    }
 }
 
 // The log's locks are leaves: anything may log under any engine lock, and nothing is taken under these.
@@ -181,8 +247,8 @@ lock_class! { LOCK_LOG_CATEGORY_OVERRIDES: leaf }
 static BUFFER: Mutex<LogBuffer> = Mutex::new(
     &LOCK_LOG_BUFFER,
     LogBuffer {
-        records: VecDeque::new(),
-        dropped: 0,
+        queues: BTreeMap::new(),
+        sequence: 0,
     },
 );
 static LOG_SINK: Mutex<Option<LogSinkProxy>> = Mutex::new(&LOCK_LOG_SINK, None);
@@ -502,14 +568,7 @@ fn emit_record(
         } else {
             None
         };
-        let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
-        let capacity = CAPACITY.load(Ordering::Relaxed) as usize;
-        while buffer.records.len() >= capacity {
-            // Drop oldest and count: the drain reports the loss loudly instead of the buffer growing without bound under a host that never calls in.
-            buffer.records.pop_front();
-            buffer.dropped += 1;
-        }
-        buffer.records.push_back(BufferedRecord {
+        let record = BufferedRecord {
             level,
             category,
             file,
@@ -520,7 +579,12 @@ fn emit_record(
             call_id: crate::ffi::current_call_token(),
             trace,
             message,
-        });
+        };
+        let capacity = CAPACITY.load(Ordering::Relaxed) as usize;
+        BUFFER
+            .lock()
+            .expect("log buffer mutex poisoned")
+            .push(record_owner(), record, capacity);
     }
 }
 
@@ -560,12 +624,35 @@ pub fn configure(
     Ok(())
 }
 
-/// Called by globals_shutdown: from here until the next configure, the C#-facing logging exports fail loudly. The shutdown export's own exit-drain still delivers the buffered tail.
+/// Called by globals_shutdown: from here until the next configure, the C#-facing logging exports fail loudly. The shutdown export's own exit-drain still delivers what is buffered, whichever thread logged it.
 pub(crate) fn shutdown() {
     LIVE.store(false, Ordering::Relaxed);
+    background_other_threads();
 }
 
-/// The exit-drain, called by ffi::guard at the tail of every export: delivers buffered records to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
+// Hands one record to the sink, returning whether it took it (LogSink::write). `wire` is scratch, reused across a drain.
+fn deliver(
+    sink: &mut LogSinkVtable,
+    record: &BufferedRecord,
+    wire: &mut Vec<u8>,
+) -> Result<bool, FfiError> {
+    // Level validation stays on this side of the wire: the C# decoder casts the i32 straight to LogLevel on the strength of this check.
+    LogLevel::buckminster_from_raw(record.level)
+        .expect("buffered levels are log crate discriminants");
+    // Symbolize only here, outside every engine lock: capture may run under GLOBALS. The first trace builds the DWARF context (tens of ms); later ones take ~100us.
+    let trace_text = record.trace.as_ref().map_or_else(String::new, |trace| {
+        prune_trace(&trace.to_string(), trace.status())
+    });
+    // Splice only a record emitted on this thread under this guard at a traced level; a wrong managed stack is worse than none. C# holds no policy of its own.
+    let splice_managed = record.level <= LEVEL_STACKTRACE.load(Ordering::Relaxed)
+        && record.call_id != 0
+        && record.call_id == crate::ffi::current_call_token()
+        && record.thread == crate::thread::current_thread_id();
+    serialize_record(record, splice_managed, &trace_text, wire);
+    sink.write(wire)
+}
+
+/// The exit-drain, called by ffi::guard at the tail of every export: delivers this thread's buffered records, and the background ones, to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
 ///
 /// No lock is held across a sink call (callback rule 4), and records the sink itself logs wait for the next exit. A record the sink fails on is lost with the sink's error as its marker (redelivery would make a throwing sink a poison pill), and the sink still gets the rest: kept for a later call, they would surface in code that didn't log them. Everything it threw surfaces at the end, from LogSink::finish. The drop report's count stays buffered until delivered, so the loss is always reported.
 pub fn drain_at_exit() -> Result<(), FfiError> {
@@ -581,18 +668,28 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
     else {
         return Ok(());
     };
-    let (records, dropped) = {
-        let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
-        let records = std::mem::take(&mut buffer.records);
-        // Taken, not read, so concurrent drains cannot both subtract the same count.
-        (records, std::mem::take(&mut buffer.dropped))
-    };
-    if records.is_empty() && dropped == 0 {
+    let queues = BUFFER
+        .lock()
+        .expect("log buffer mutex poisoned")
+        .take(crate::thread::current_thread_id());
+    if queues.is_empty() {
         return Ok(());
     }
-    // Synthesized at drain time, so its tick and time are newer than the records it precedes, and its thread is the draining thread.
-    let report = (dropped > 0).then(|| {
-        BufferedRecord {
+    let mut reports = Vec::new();
+    let mut records = Vec::new();
+    for (owner, queue) in queues {
+        if queue.dropped > 0 {
+            reports.push((owner, queue.dropped));
+        }
+        records.extend(queue.records);
+    }
+    // Several queues' records in the order they were logged.
+    records.sort_by_key(|(sequence, _)| *sequence);
+    let mut all_taken = true;
+    let mut wire = Vec::new();
+    for (owner, dropped) in reports {
+        // Synthesized at drain time, so its tick and time are newer than the records it precedes, and its thread is the draining thread.
+        let report = BufferedRecord {
             level: log::Level::Warn as i32,
             category: "buckminster_core::logging".to_string(),
             file: Cow::Borrowed(""),
@@ -602,37 +699,26 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
             thread: crate::thread::current_thread_id(),
             call_id: 0,
             trace: None,
-            message: format!("{dropped} log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)"),
-        }
-    });
-    let mut report_pending = report.is_some();
-    let mut all_taken = true;
-    let mut wire = Vec::new();
-    for record in report.into_iter().chain(records) {
-        // Level validation stays on this side of the wire: the C# decoder casts the i32 straight to LogLevel on the strength of this check.
-        LogLevel::buckminster_from_raw(record.level)
-            .expect("buffered levels are log crate discriminants");
-        // Symbolize only here, outside every engine lock: capture may run under GLOBALS. The first trace builds the DWARF context (tens of ms); later ones take ~100us.
-        let trace_text = record.trace.as_ref().map_or_else(String::new, |trace| {
-            prune_trace(&trace.to_string(), trace.status())
-        });
-        // Splice only a record emitted on this thread under this guard at a traced level; a wrong managed stack is worse than none. C# holds no policy of its own.
-        let splice_managed = record.level <= LEVEL_STACKTRACE.load(Ordering::Relaxed)
-            && record.call_id != 0
-            && record.call_id == crate::ffi::current_call_token()
-            && record.thread == crate::thread::current_thread_id();
-        serialize_record(&record, splice_managed, &trace_text, &mut wire);
-        let taken = sink.write(&wire);
+            message: format!(
+                "{dropped} log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)"
+            ),
+        };
+        let taken = deliver(&mut sink, &report, &mut wire);
         if !matches!(taken, Ok(true)) {
             all_taken = false;
-            if report_pending {
-                // The taken count goes back; drops accrued meanwhile accumulate on top.
-                BUFFER.lock().expect("log buffer mutex poisoned").dropped += dropped;
-            }
+            // The taken count goes back; drops accrued meanwhile accumulate on top.
+            BUFFER
+                .lock()
+                .expect("log buffer mutex poisoned")
+                .queues
+                .entry(owner)
+                .or_default()
+                .dropped += dropped;
         }
         taken?;
-        // The report leads, so any later record is an ordinary one.
-        report_pending = false;
+    }
+    for (_, record) in records {
+        all_taken &= deliver(&mut sink, &record, &mut wire)?;
     }
     if !all_taken {
         sink.finish()?;
@@ -640,7 +726,7 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Registers the process-wide log sink, last-wins. Owning the vtable means replacing or clearing releases the previous registration deterministically.
+/// Registers the process-wide log sink, last-wins, and delivers everything buffered to it. Owning the vtable means replacing or clearing releases the previous registration deterministically.
 #[buckminster_export]
 fn log_sink_set(sink: &LogSinkVtable) -> Result<(), FfiError> {
     // replace(), not assignment, so the superseded proxy's release thunk (a C# callback) fires after the lock is gone (callback rule 4).
@@ -649,6 +735,8 @@ fn log_sink_set(sink: &LogSinkVtable) -> Result<(), FfiError> {
         .expect("log sink mutex poisoned")
         .replace(LogSinkProxy::from_vtable(*sink));
     drop(superseded);
+    // Records logged with no sink registered may be any thread's.
+    background_other_threads();
     Ok(())
 }
 
@@ -1141,6 +1229,98 @@ mod tests {
         assert!(
             take_panic_capture().is_none(),
             "a take leaves None -- no stale stash for the next panic_message"
+        );
+    }
+
+    // A deferred GPU report has no call token, but the pump that logs it is still the call that delivers it.
+    #[buckminster_test_support::test]
+    fn a_record_is_its_calls_threads_even_unattributed_and_background_outside_any_call() {
+        assert_eq!(record_owner(), OWNER_BACKGROUND);
+        let code = crate::ffi::guard(|| {
+            assert_eq!(record_owner(), crate::thread::current_thread_id());
+            crate::ffi::unattributed(|| {
+                assert_eq!(record_owner(), crate::thread::current_thread_id())
+            });
+            Ok(())
+        });
+        assert_eq!(code, FfiCode::Ok as i32);
+        assert_eq!(record_owner(), OWNER_BACKGROUND);
+    }
+
+    fn queued(message: &str) -> BufferedRecord {
+        BufferedRecord {
+            level: LogLevel::Info as i32,
+            category: String::new(),
+            file: Cow::Borrowed(""),
+            line: 0,
+            tick: 0,
+            time_micros: 0,
+            thread: 0,
+            call_id: 0,
+            trace: None,
+            message: message.to_string(),
+        }
+    }
+
+    // What a drain on `thread` would take: each owner's messages and drop count.
+    fn taken(buffer: &mut LogBuffer, thread: u64) -> Vec<(u64, Vec<String>, u64)> {
+        buffer
+            .take(thread)
+            .into_iter()
+            .map(|(owner, queue)| {
+                let messages = queue.records.into_iter().map(|(_, r)| r.message).collect();
+                (owner, messages, queue.dropped)
+            })
+            .collect()
+    }
+
+    fn strings(messages: &[&str]) -> Vec<String> {
+        messages.iter().map(|message| message.to_string()).collect()
+    }
+
+    #[buckminster_test_support::test]
+    fn a_threads_take_leaves_other_threads_records_and_capacity_is_per_owner() {
+        let mut buffer = LogBuffer {
+            queues: BTreeMap::new(),
+            sequence: 0,
+        };
+        buffer.push(1, queued("one"), 2);
+        for message in ["two a", "two b", "two c"] {
+            buffer.push(2, queued(message), 2);
+        }
+        buffer.push(OWNER_BACKGROUND, queued("driver"), 2);
+        assert_eq!(
+            taken(&mut buffer, 1),
+            [
+                (OWNER_BACKGROUND, strings(&["driver"]), 0),
+                (1, strings(&["one"]), 0)
+            ]
+        );
+        assert_eq!(
+            taken(&mut buffer, 2),
+            [(2, strings(&["two b", "two c"]), 1)]
+        );
+        assert!(taken(&mut buffer, 1).is_empty());
+    }
+
+    #[buckminster_test_support::test]
+    fn backgrounding_other_threads_merges_in_logging_order_and_keeps_ones_own() {
+        let mut buffer = LogBuffer {
+            queues: BTreeMap::new(),
+            sequence: 0,
+        };
+        buffer.push(3, queued("a"), 1);
+        buffer.push(1, queued("own"), 1);
+        buffer.push(2, queued("dropped"), 1);
+        buffer.push(OWNER_BACKGROUND, queued("b"), 1);
+        buffer.push(2, queued("c"), 1);
+        buffer.background_all_but(1);
+        assert_eq!(
+            taken(&mut buffer, 1),
+            [
+                (OWNER_BACKGROUND, strings(&["a", "b", "c"]), 1),
+                (1, strings(&["own"]), 0)
+            ]
         );
     }
 

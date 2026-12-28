@@ -13,6 +13,7 @@ CREATE_SINK_RAW_ALLOWED: frozenset[tuple[str, str]] = frozenset({
     ("src/core/tests/cs/LogPipelineTests.cs", "AThrowingSinkStillGetsTheRestOfTheCallsRecords"),
     ("src/core/tests/cs/LogPipelineTests.cs", "DropReportSurvivesAThrowingSink"),
     ("src/core/tests/cs/LogPipelineTests.cs", "InitializeFailureCleansUpTheSinkRegistration"),
+    ("src/core/tests/cs/LogPipelineTests.cs", "Initialize_DeliversWhatAnotherThreadLoggedBetweenCycles"),
     ("src/core/tests/cs/LogPipelineTests.cs", "ThrowingSinkSurfacesAtTheCausalCallAlone"),
 })
 

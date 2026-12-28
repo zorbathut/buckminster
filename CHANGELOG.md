@@ -65,6 +65,7 @@ All notable changes to this project will be documented in this file.
 - `./tool.bat export` builds an export's native library itself, so the `build-rust-export`, `build-rust-wasm-export` and `build-rust-wasm-export-threads` build targets are gone.
 - The `build-rust-wasm-threads` build target is `build-rust-wasm-threads-release`, since threaded web builds link release-profile Rust.
 - A key held while Meta (Command, the Windows key, Super) goes down and up comes up as Meta does, cancelled (`KeyEventData.Cancelled`), on every platform, and its later repeats and release are dropped.
+- `EngineConfig.LogBufferCapacity` counts the waiting log records of each thread separately, in place of all threads' together.
 - A log sink that throws still gets the rest of the call's records before the call throws, as an `AggregateException` if the sink threw several times.
 
 ### Improved
@@ -111,6 +112,7 @@ All notable changes to this project will be documented in this file.
 - Builds failing after the engine's checkout moved (`wgpu-native-version must exist next to Cargo.toml`).
 - `./tool.bat test-all` wrongly failing over Claude Code's session files in the checkout.
 - UI boxes, borders and images between whole pixels drawn slightly out of place on GPUs that position vertices coarsely, such as Chrome's software renderer.
+- Log records of one thread incorrectly delivered by another's engine call when several threads log at once, so that a throwing sink failed the wrong call.
 
 ## [0.0.1-dev] - 2026-12-12
 
