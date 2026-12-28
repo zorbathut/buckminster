@@ -129,8 +129,7 @@ def check_out_dir(out_dir: str, guarded: list[str]) -> None:
     if not os.path.isdir(parent):
         raise ExportError(f"{parent}, where the export would go, isn't a folder")
     for root in guarded:
-        root = os.path.abspath(root)
-        if os.path.normcase(out_dir) == os.path.normcase(root) or os.path.normcase(out_dir).startswith(os.path.normcase(root).rstrip(os.sep) + os.sep):
+        if util.is_under(out_dir, root):
             raise ExportError(f"{out_dir} lies in {root}, which the tool deletes to recover from a crashed build; export somewhere else")
 
 

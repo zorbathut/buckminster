@@ -9,6 +9,7 @@ from lib import export
 from lib import matrix
 from lib import pathleaks
 from lib import platforms
+from lib import provision
 from lib import util
 from lib import webvariant
 from lib.arch import Arch
@@ -118,6 +119,27 @@ class OutDir(unittest.TestCase):
                     export.check_out_dir(out, [guarded])
             # A sibling whose name merely starts the same isn't inside it.
             export.check_out_dir(guarded + "-exports", [guarded])
+
+    def test_links_are_followed_to_tell_whether_an_out_dir_is_in_a_guarded_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            guarded = os.path.join(temp, "target")
+            inside = os.path.join(guarded, "exports")
+            os.makedirs(inside)
+            link = os.path.join(temp, "link")
+            provision.link_dir(link, inside)
+            with self.assertRaises(export.ExportError):
+                export.check_out_dir(os.path.join(link, "game"), [guarded])
+            # A guarded folder named through a link is the same folder.
+            named = os.path.join(temp, "named")
+            provision.link_dir(named, temp)
+            with self.assertRaises(export.ExportError):
+                export.check_out_dir(os.path.join(guarded, "game"), [os.path.join(named, "target")])
+            # A link that leads out of one is deleted without what it leads to.
+            outside = os.path.join(temp, "outside")
+            os.makedirs(outside)
+            out = os.path.join(guarded, "out")
+            provision.link_dir(out, outside)
+            export.check_out_dir(os.path.join(out, "game"), [guarded])
 
     def test_a_failure_removes_the_partial_and_a_kill_leaves_it(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
