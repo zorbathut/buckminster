@@ -6,7 +6,7 @@ import os
 import subprocess
 import time
 from collections.abc import Callable, Generator, Mapping
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from lib import browsers
 from lib import desktopsmoke
@@ -64,8 +64,8 @@ def judge_headless(returncode: int | None, stdout: str, stderr: str, modules: li
     return exited + _modules_reasons(stdout.splitlines(), modules) + desktopsmoke.stderr_reasons(stderr)
 
 
-def judge_ios(ended: bool, headless: bool, stdout: str, stderr: str, modules: list[str]) -> list[str]:
-    """Why an iOS Simulator run failed, or an empty list for a pass. An app has no close request and its launcher can't see an exit code, so a run still going when the smoke ended it passes as a web run does, and one that `ended` by itself is judged by its exit sentinel. `modules` are the full type names of the project's package modules."""
+def judge_phone(ended: bool, headless: bool, stdout: str, stderr: str, modules: list[str]) -> list[str]:
+    """Why a run on a phone's simulator or emulator failed, or an empty list for a pass. An app has no close request, or not on every phone, and its launcher can't see an exit code, so a run still going when the smoke ended it passes as a web run does, and one that `ended` by itself is judged by its exit sentinel. `modules` are the full type names of the project's package modules."""
     lines = stdout.splitlines()
     return (desktopsmoke.sentinel_reasons(stdout, 1) if ended else []) + ([] if headless else _present_reasons(lines)) + _modules_reasons(lines, modules) + desktopsmoke.stderr_reasons(stderr)
 
@@ -196,23 +196,51 @@ def run_headless(dotnet: str, dll: str, cwd: str, modules: list[str]) -> windows
         xsession.stop(host)
 
 
+class PhoneApp(Protocol):
+    """An app launched on a phone's simulator or emulator."""
+
+    def running(self) -> bool: ...
+
+    def stdout(self) -> str: ...
+
+    def stderr(self) -> str: ...
+
+    def terminate(self) -> None:
+        """Ends the app, which may have ended by itself."""
+        ...
+
+    def crash_report(self) -> str | None:
+        """What the system says of how the app ended, or None when that is nothing."""
+        ...
+
+
+PhoneAppT = TypeVar("PhoneAppT", bound=PhoneApp)
+
+
 @timing.timed_judged("smoke")
 def run_ios(device: simulator.Simulator, layout: projectgen.Layout, headless: bool, drive: Callable[[simulator.RunningApp], list[str]] | None, variables: Mapping[str, str], output_dir: str) -> windowsmoke.Outcome:
-    """Runs a project's app, installed on `device`, with `variables` in its environment, and judges it once it has drawn, or headless initialized its modules, and run DWELL seconds more. `drive`, when given, then acts on the running app and returns why that failed it. The app's output goes to files in `output_dir`, with a screenshot of a run that draws. Raises simulator.SimulatorError when the device won't run it."""
-    arguments = ["--headless"] if headless else []
-    app = device.launch(iosapp.bundle_id(layout), arguments, variables, output_dir)
-    print(f"Launched {' '.join([layout.executable, *arguments])} on the simulator {device.udid}, pid {app.pid}")
+    """Runs a project's app, installed on `device`, with `variables` in its environment (_run_phone). The app's output goes to files in `output_dir`, with a screenshot of a run that draws. Raises simulator.SimulatorError when the device won't run it."""
+    app = device.launch(iosapp.bundle_id(layout), _phone_arguments(headless), variables, output_dir)
+    print(f"Launched {' '.join([layout.executable, *_phone_arguments(headless)])} on the simulator {device.udid}, pid {app.pid}")
+    return _run_phone(app, layout, headless, _IOS_START_TIMEOUT, drive, lambda: device.screenshot(os.path.join(output_dir, "screen.png")))
 
+
+def _phone_arguments(headless: bool) -> list[str]:
+    return ["--headless"] if headless else []
+
+
+def _run_phone(app: PhoneAppT, layout: projectgen.Layout, headless: bool, start_timeout: float, drive: Callable[[PhoneAppT], list[str]] | None, screenshot: Callable[[], None]) -> windowsmoke.Outcome:
+    """Judges an app just launched once it has drawn, or headless initialized its modules, and run DWELL seconds more. `drive`, when given, then acts on the running app and returns why that failed it."""
     def started() -> bool:
         stdout = app.stdout()
         return MODULES_INITIALIZED in stdout if headless else websmoke.presented(stdout.splitlines())
 
     broke_off: list[str] = []
     try:
-        deadline = time.monotonic() + _IOS_START_TIMEOUT
+        deadline = time.monotonic() + start_timeout
         while not started() and app.running():
             if time.monotonic() > deadline:
-                broke_off = [f"{'the modules never all initialized' if headless else 'no first frame'} within {_IOS_START_TIMEOUT}s"]
+                broke_off = [f"{'the modules never all initialized' if headless else 'no first frame'} within {start_timeout}s"]
                 break
             time.sleep(0.2)
         deadline = time.monotonic() + (0 if broke_off else DWELL)
@@ -221,14 +249,14 @@ def run_ios(device: simulator.Simulator, layout: projectgen.Layout, headless: bo
         # While it still runs, ending it is the smoke's doing, not a failure.
         ended = not app.running()
         if not headless and not ended:
-            device.screenshot(os.path.join(output_dir, "screen.png"))
+            screenshot()
         if drive is not None and not ended and not broke_off:
             broke_off = drive(app)
             ended = not app.running()
     finally:
         app.terminate()
     stdout, stderr = app.stdout(), app.stderr()
-    reasons = broke_off + judge_ios(ended, headless, stdout, stderr, list(layout.modules))
+    reasons = broke_off + judge_phone(ended, headless, stdout, stderr, list(layout.modules))
     if ended and desktopsmoke.sentinel_ticks(stdout) is None and (crash := app.crash_report()) is not None:
         reasons.append(f"the app crashed:\n{crash}")
     return windowsmoke.Outcome(stdout, stderr, reasons)
