@@ -92,6 +92,7 @@ There is one entry point, `tool.bat`, which runs under both sh and cmd:
 ./tool.bat test             # the native test suites, then the static checks
 ./tool.bat test-all         # the full matrix: tests and smokes on all targets
 ./tool.bat coverage         # code coverage of the engine's Rust and C# test suites (Linux only)
+./tool.bat placeholders     # list the draft text still waiting for its real words; fails if there is any
 ./tool.bat check            # rustfmt, clippy, pyright; never modifies anything
 ./tool.bat api              # regenerate the public API dump in docs/api
 ./tool.bat provision        # where missing toolchains install: local (.tools/, the default) or user-wide
