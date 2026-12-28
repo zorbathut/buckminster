@@ -545,6 +545,13 @@ impl SurfaceEntry {
         }
     }
 
+    // The entry of a surface presenting to `source`'s window, or None, with the reason logged, when the provider makes nothing of it.
+    fn from_source(ctx: DeviceCtx, source: SurfaceSource, call: &str) -> Option<SurfaceEntry> {
+        let SurfaceSource { kind, window } = source;
+        let backing = backing_from_source(ctx, kind, call)?;
+        Some(SurfaceEntry::new(backing, window))
+    }
+
     fn release_raw(&self) {
         if let Backing::Surface(surface) = self.backing
             && !surface.is_null()
@@ -592,8 +599,7 @@ impl SurfaceEntry {
                 ),
             ));
         }
-        let SurfaceSource { kind, window } = source;
-        let Some(backing) = backing_from_source(ctx, kind, CALL) else {
+        let Some(mut next) = SurfaceEntry::from_source(ctx, source, CALL) else {
             return Err(FfiError::new(
                 FfiCode::External,
                 format!(
@@ -602,7 +608,6 @@ impl SurfaceEntry {
                 ),
             ));
         };
-        let mut next = SurfaceEntry::new(backing, window);
         let (native, usages) = next.capabilities(gpu.adapter, CALL)?;
         if let SurfaceConfig::Configured {
             format,
@@ -1106,7 +1111,6 @@ impl SurfaceEntry {
     /// Creates a WGPUSurface on the demesne's instance for the source's window. Called Rust-to-Rust by the platform host, never over the FFI. Returns the null handle, with the reason logged, when the demesne has no ready render device: a window whose platform can't present is a domain outcome, not misuse. The window drops when the surface is released, or immediately on failure.
     #[object(create(rust_only))]
     pub fn create(ctx: DeviceCtx, source: SurfaceSource) -> Option<SurfaceEntry> {
-        let SurfaceSource { kind, window } = source;
         if ctx.ready("render_surface_create").is_err() {
             log::error!(
                 "render_surface_create: demesne {:#x} has no ready render device; returning the null handle",
@@ -1114,10 +1118,7 @@ impl SurfaceEntry {
             );
             return None;
         }
-        Some(SurfaceEntry::new(
-            backing_from_source(ctx, kind, "render_surface_create")?,
-            window,
-        ))
+        SurfaceEntry::from_source(ctx, source, "render_surface_create")
     }
 
     /// The format to configure this surface with: always an sRGB-encoding one, so shaders write linear color and the GPU encodes it for the display. The first such format the surface prefers, offered through a view format where the surface itself lists only the unorm one. Fails when the surface can present no sRGB-encoding format (one offering only float formats).
