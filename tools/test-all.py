@@ -21,8 +21,11 @@ from collections.abc import Callable, Generator, Mapping
 from types import MappingProxyType
 from typing import Any, cast
 
+from lib import androidapp
 from lib import androidemulator
+from lib import androidprocessor
 from lib import androidsdk
+from lib import androidsmoke
 from lib import binaryid
 from lib import browsers
 from lib import buildguard
@@ -591,6 +594,7 @@ _PROJECT_DESKTOP = MappingProxyType({matrix.Platform.WINDOWS: "finds the window 
 
 
 _ONLY_ON_A_MAC = "the iOS Simulator comes with Xcode, which only macOS runs"
+_ANDROID_EMULATOR_ONLY_LINUX = MappingProxyType({matrix.Platform.WINDOWS: androidsdk.LINUX_ONLY, matrix.Platform.MACOS: androidsdk.LINUX_ONLY})
 _IOS_SIMULATOR_ONLY_MACOS = MappingProxyType({matrix.Platform.LINUX: _ONLY_ON_A_MAC, matrix.Platform.WINDOWS: _ONLY_ON_A_MAC})
 
 
@@ -712,7 +716,7 @@ def _run_project_web(browser: browsers.Browser, executable: str, project_dir: st
 
 
 def _project_rows(project_dir: str) -> list[matrix.Row[Context]]:
-    """The rows every project of the engine's gets, whatever its code does: the generic desktop runs of its executable, windowed and headless, both of its iOS Simulator app, and the generic web run of its page in each browser, published in a row of its own. The desktop run reads the shared Debug tree's executable."""
+    """The rows every project of the engine's gets, whatever its code does: the generic desktop runs of its executable, windowed and headless, both of its iOS Simulator app and of its Android app, and the generic web run of its page in each browser, published in a row of its own. The desktop run reads the shared Debug tree's executable."""
     web = matrix.web_target(_PROJECT_WEB_VARIANT)
     publish = _project_page_publish_row(project_dir)
 
@@ -725,6 +729,8 @@ def _project_rows(project_dir: str) -> list[matrix.Row[Context]]:
     rows.append(matrix.Row(_project_row("headless", project_dir), matrix.DESKTOP, lambda context: _run_project_headless(context.tc.dotnet, project_dir), holds=("shared-tree",)))
     # Holds cargo for the shader compiler the build may run, and the shared tree for the engine's assemblies.
     rows.append(matrix.Row(_project_row("ios", project_dir), matrix.IOS_SIMULATOR, lambda context: _run_project_ios(context, project_dir), holds=("cargo", "shared-tree"), toolchains=toolchains.RUN_IOS_SIMULATOR, scons_targets=tuple(buildtargets.IOS_SIMULATOR_TARGETS), unsupported=_IOS_SIMULATOR_ONLY_MACOS))
+    # As the iOS row.
+    rows.append(matrix.Row(_project_row("android", project_dir), matrix.ANDROID_EMULATOR, lambda context: _run_project_android(context, project_dir, androidprocessor.EMULATOR, driven=True), holds=("cargo", "shared-tree"), toolchains=toolchains.RUN_ANDROID_EMULATOR, scons_targets=tuple(buildtargets.android_targets(androidprocessor.EMULATOR)), unsupported=_ANDROID_EMULATOR_ONLY_LINUX))
     if project_dir != _DEMO_DIR:
         rows.append(matrix.Row(publish, web, lambda context: _publish_web_page(context.tc.dotnet, project_dir, _PROJECT_WEB_VARIANT), scons_targets=tuple(buildtargets.executable_targets(_PROJECT_WEB_VARIANT, buildtargets.BuildKind.DEV))))
     for browser in browsers.ALL:
@@ -775,6 +781,8 @@ def _check_variant_backstop(dotnet: str) -> bool:
 # The projects that opt into core's experimental Probe feature, and into the host-facing API, and use what they opt into, which the gate rows build without the opt-in.
 _EXPERIMENTAL_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-experimental")
 _AUDIENCE_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-audience")
+# What the phone smokes put through what no demo is made for (androidsmoke.drive_fixture).
+_PHONE_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-phone")
 
 
 def _check_experimental_gate(context: "Context") -> bool:
@@ -890,6 +898,98 @@ def _rust_ios_simulator(context: Context) -> bool:
     return ok
 
 
+def _run_project_android(context: Context, project_dir: str, processor: androidprocessor.Processor, driven: bool) -> bool:
+    """One project's Android app for `processor`, built, then run headless and in its window (driver and verdict: projectsmoke), and when `driven`, the demo and the phone fixture put through more (androidsmoke)."""
+    try:
+        layout = androidapp.build(project_dir, util.repo_root(), androidapp.Tools(context.tc.dotnet, context.tc.android_build_sdk, context.tc.jdk), processor, shadergen.ShaderTools(cargo=context.tc.cargo, dxc=context.tc.dxc, engine_root=util.repo_root()))
+    except (projectgen.ProjectError, projectgen.ProjectBuildError, shadergen.ShaderError) as error:
+        print(f"FAIL: {error}")
+        return False
+    app = androidapp.app_path(layout, processor)
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(app)) as unpacked:
+        if problems := androidapp.notices_problems(layout, processor, unpacked):
+            for problem in problems:
+                print(f"FAIL: {problem}")
+            return False
+    # Uploaded from CI when a row fails (.github/workflows/ci.yml).
+    output_dir = os.path.join(os.path.dirname(layout.android_project), "smoke-failures", processor.arch)
+    _remove_tree(output_dir)
+    demo = driven and project_dir == _DEMO_DIR
+    window_dir = os.path.join(output_dir, "window")
+    try:
+        with androidemulator.turn() as device:
+            since = device.log_position()
+            device.install(app)
+            driver = androidsmoke.drive_demo if demo else androidsmoke.drive_fixture if driven and project_dir == _PHONE_PROJECT else None
+            drive = functools.partial(driver, device, window_dir) if driver is not None else None
+            passed = _report_window_smoke(lambda: projectsmoke.run_android(device, layout, True, androidsmoke.drive_demo_headless if demo else None, os.path.join(output_dir, "headless")))
+            passed = _report_window_smoke(lambda: projectsmoke.run_android(device, layout, False, drive, window_dir)) and passed
+            if not passed:
+                # What an app printed doesn't say what became of it, or of Android.
+                with open(os.path.join(output_dir, "android.log"), "w", encoding="utf-8") as handle:
+                    handle.write(device.shell(f"logcat -b all -d -T {since}", timeout=120))
+    except (androidemulator.DeviceError, androidapp.LaunchError) as error:
+        print(f"FAIL: {error}")
+        return False
+    # Gone again on passing: each app carries the whole .NET runtime.
+    if passed:
+        _remove_tree(os.path.dirname(app))
+        _remove_tree(output_dir)
+    return passed
+
+
+def _rust_android_emulator(context: Context) -> bool:
+    """The Rust suites on the run's Android device: each test binary, once all are built, put there and run in its shell, with wgpu-native beside it."""
+    processor = androidprocessor.EMULATOR
+    env = {**os.environ, **processor.cargo_env(toolchains.android_ndk(context.tc))}
+    binaries: list[str] = []
+    for suite in suites.RUST_ANDROID_EMULATOR:
+        built = _built_tests([context.tc.cargo, *suite.args(), "--target", processor.triple], context.src, env)
+        if built is None:
+            return False
+        # Not the macro crates' own tests, which cargo builds for this machine whatever the target.
+        binaries += [binary for binary in built if f"{os.sep}{processor.triple}{os.sep}" in binary]
+    ok = True
+    try:
+        with androidemulator.turn() as device:
+            device.adb(["push", os.path.join(toolchains.find_wgpu_native_android(processor), "lib", "libwgpu_native.so"), _DEVICE_TESTS_DIR + "/"])
+            for binary in binaries:
+                name = os.path.basename(binary)
+                print(f"Executing on the Android device: {name}")
+                device.adb(["push", binary, f"{_DEVICE_TESTS_DIR}/{name}"])
+                # Its exit code is printed, since the shell's would be a DeviceError without the output.
+                # One test at a time: the emulator's Vulkan deadlocks under several threads (WAITING.md "Android emulator: Vulkan from two threads").
+                printed = device.shell(f"cd {_DEVICE_TESTS_DIR} && LD_LIBRARY_PATH=. RUST_BACKTRACE=1 ./{name} --test-threads=1 2>&1; echo exit $?; rm {name}", timeout=300)
+                print(printed)
+                if "\nexit 0\n" not in f"\n{printed}":
+                    print(f"FAIL: {name}")
+                    ok = False
+    except androidemulator.DeviceError as error:
+        print(f"FAIL: {error}")
+        return False
+    return ok
+
+
+# Where the device keeps files its shell may run.
+_DEVICE_TESTS_DIR = "/data/local/tmp"
+
+
+def _built_tests(command: list[str], cwd: str, env: dict[str, str]) -> list[str] | None:
+    """Builds what `command`, a cargo test, would run, and returns the binaries; None when that fails, its errors printed."""
+    command = [*command, "--no-run", "--message-format=json-render-diagnostics"]
+    print("Executing: " + " ".join(command))
+    completed = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE, text=True)
+    if completed.returncode != 0:
+        print(f"FAIL: cargo exited with {completed.returncode}")
+        return None
+    messages = [json.loads(line) for line in completed.stdout.splitlines() if line.startswith("{")]
+    binaries = [message["executable"] for message in messages if message.get("reason") == "compiler-artifact" and message.get("executable") and message["profile"]["test"]]
+    if not binaries:
+        print("FAIL: cargo built no tests")
+        return None
+    return binaries
+
+
 def _cs_ios_simulator(context: Context) -> bool:
     """The engine's C# suite inside the run's simulator (src/test-ios), at the level of GPU validation the run does."""
     program = iosapp.build_test_host(util.repo_root(), context.tc.dotnet)
@@ -1003,6 +1103,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("rust-ios-simulator", matrix.IOS_SIMULATOR, _rust_ios_simulator, holds=("cargo",), unsupported=_IOS_SIMULATOR_ONLY_MACOS),
         # Its publish builds the engine projects into their shared Debug outputs.
         matrix.Row("cs-ios-simulator", matrix.IOS_SIMULATOR, _cs_ios_simulator, holds=("shared-tree",), toolchains=toolchains.RUN_IOS_SIMULATOR, scons_targets=tuple(buildtargets.IOS_TEST_HOST_TARGETS), unsupported=_IOS_SIMULATOR_ONLY_MACOS),
+        matrix.Row("rust-android-emulator", matrix.ANDROID_EMULATOR, _rust_android_emulator, holds=("cargo",), unsupported=_ANDROID_EMULATOR_ONLY_LINUX),
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
         matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
@@ -1087,7 +1188,7 @@ def _without_unusable_android(rows: list[matrix.Row[Context]]) -> list[matrix.Ro
     reason = androidsdk.unusable()
     if reason is None:
         return rows
-    return [dataclasses.replace(row, unsupported=_blockers(row.unsupported, {matrix.Platform.LINUX: reason})) if row.toolchains & toolchains.ANDROID_NEEDS else row for row in rows]
+    return [dataclasses.replace(row, unsupported=_blockers(row.unsupported, {matrix.Platform.LINUX: reason})) if matrix.toolchain_needs([row]) & toolchains.ANDROID_NEEDS else row for row in rows]
 
 
 def _run_child(name: str) -> None:

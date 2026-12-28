@@ -163,6 +163,14 @@ def _ci_macos_targets() -> list[str]:
     return [item.strip() for item in lines[0].removeprefix("target: [").removesuffix("]").split(",") if item.strip()]
 
 
+def _ci_android_targets() -> list[str]:
+    """The target of the job for the Android emulator, which only Linux runs: a job of its own, as nothing else its machine does leaves room for what it installs."""
+    lines = [line for line in _ci_lines() if f"test-all --target {matrix.ANDROID_EMULATOR.name}" in line]
+    if len(lines) != 1:
+        raise AssertionError(f"ci.yml should run test-all --target {matrix.ANDROID_EMULATOR.name} in exactly one job; found {len(lines)}")
+    return [matrix.ANDROID_EMULATOR.name]
+
+
 def _targets_on(platform: matrix.Platform) -> list[str]:
     """The targets with a row `platform` can run, as CI runs it (the desktop opt-in set), the gates aside: what its job must list."""
     with unittest.mock.patch.dict(os.environ, {matrix.DESKTOP_OPT_IN: "1"}):
@@ -180,7 +188,7 @@ def _ci_arm64_targets() -> tuple[list[str], list[str]]:
     return scheduled, pushed
 
 
-# The CI jobs as (platform, targets): Linux and Windows take one shared list, the ARM64 ones another, macOS its own.
+# The CI jobs whose target is a matrix's, as (platform, targets): Linux and Windows take one shared list, the ARM64 ones another, macOS its own.
 def _ci_jobs() -> list[tuple[matrix.Platform, list[str]]]:
     return [(matrix.Platform.LINUX, _ci_targets()), (matrix.Platform.WINDOWS, _ci_targets()), (matrix.Platform.WINDOWS, _ci_arm64_targets()[0]), (matrix.Platform.MACOS, _ci_macos_targets()), (matrix.Platform.LINUX, _ci_arm64_targets()[0])]
 
@@ -217,7 +225,7 @@ class RealRows(unittest.TestCase):
     def test_every_web_variant_has_a_target(self) -> None:
         variants = getattr(_test_all(), "WEB_VARIANTS")
         targets = {row.target for row in _real_rows()}
-        self.assertEqual(targets, {matrix.DESKTOP, matrix.IOS_SIMULATOR, matrix.GATE} | {matrix.web_target(variant) for variant in variants})
+        self.assertEqual(targets, {matrix.DESKTOP, matrix.IOS_SIMULATOR, matrix.ANDROID_EMULATOR, matrix.GATE} | {matrix.web_target(variant) for variant in variants})
 
     def test_needs_stay_in_their_target(self) -> None:
         # A need in another target would run in that target's CI job and again in this one's.
@@ -228,10 +236,10 @@ class RealRows(unittest.TestCase):
                 self.assertEqual(by_name[need].target, row.target, f"{row.name} needs {need}, which is in another target")
 
     def test_ci_runs_every_target(self) -> None:
-        # The gates ride in each host's desktop job (--target gate there), so the lists name the rest: Linux and Windows share one, and macOS has its own.
-        self.assertEqual(sorted(_ci_targets()), _targets_on(matrix.Platform.LINUX))
+        # The gates ride in each host's desktop job (--target gate there), so the lists name the rest: Linux and Windows share one, macOS has its own, and the Android emulator's job names its target itself.
+        self.assertEqual(sorted(_ci_targets() + _ci_android_targets()), _targets_on(matrix.Platform.LINUX))
         self.assertEqual(sorted(_ci_targets()), _targets_on(matrix.Platform.WINDOWS))
-        self.assertEqual({target for _, targets in _ci_jobs() for target in targets}, {row.target.name for row in _real_rows()} - {matrix.GATE.name})
+        self.assertEqual({target for _, targets in _ci_jobs() for target in targets} | set(_ci_android_targets()), {row.target.name for row in _real_rows()} - {matrix.GATE.name})
         target_lines = [line.strip() for line in _ci_lines() if line.strip().startswith("target:")]
         self.assertEqual(len(target_lines), len(_ci_jobs()))
         self.assertTrue(target_lines[0].startswith("target: &targets ["), target_lines[0])
@@ -301,7 +309,7 @@ class ProjectRows(unittest.TestCase):
     def test_each_project_gets_a_desktop_run_a_headless_run_and_a_published_web_run_per_browser(self) -> None:
         rows = _rows_for([os.path.join("engine", "demo", "zeta")])
         _validate(rows)
-        self.assertEqual([name for name in _names(rows) if name.startswith("project-")], ["project-desktop-zeta", "project-headless-zeta", "project-ios-zeta", "project-web-publish-zeta", "project-web-zeta", "project-web-zeta-firefox", "project-web-zeta-safari"])  # pyright: ignore[reportArgumentType]
+        self.assertEqual([name for name in _names(rows) if name.startswith("project-")], ["project-desktop-zeta", "project-headless-zeta", "project-ios-zeta", "project-android-zeta", "project-web-publish-zeta", "project-web-zeta", "project-web-zeta-firefox", "project-web-zeta-safari"])  # pyright: ignore[reportArgumentType]
         by_name = {row.name: row for row in rows}
         self.assertEqual(by_name["project-web-zeta-firefox"].needs, ("project-web-publish-zeta",))
 
@@ -324,7 +332,7 @@ class AndroidRows(unittest.TestCase):
             return matrix.unrunnable(without(_real_rows()), matrix.Platform.LINUX)
 
     def test_only_they_wait_for_the_license_and_say_so(self) -> None:
-        android = {row.name for row in _real_rows() if row.toolchains & toolchains.ANDROID_NEEDS}
+        android = {row.name for row in _real_rows() if matrix.toolchain_needs([row]) & toolchains.ANDROID_NEEDS}
         self.assertTrue(android)
         accepted = self._selected(None)
         self.assertFalse(android & set(accepted))
@@ -334,8 +342,8 @@ class AndroidRows(unittest.TestCase):
             self.assertIn("not accepted yet", refused[name])
 
     def test_ci_readies_the_job_that_runs_them(self) -> None:
-        # The steps that insist on the license and open /dev/kvm name the job's target, which a row moving to another would leave behind.
-        targets = {row.target.name for row in _real_rows() if row.toolchains & toolchains.ANDROID_NEEDS}
+        # The steps that insist on the license and open /dev/kvm name the job's target, which a row moving to another would leave behind. The android job runs nothing else, so it asks nothing.
+        targets = {row.target.name for row in _real_rows() if matrix.toolchain_needs([row]) & toolchains.ANDROID_NEEDS} & set(_ci_targets())
         conditions = [line for line in _ci_lines() if line.strip().startswith("if: ") and androidsdk.ACCEPT_ENV in line]
         self.assertEqual(len(conditions), 2)
         for line in conditions:

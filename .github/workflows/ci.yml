@@ -216,6 +216,26 @@ jobs:
         run: ./tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
       - *upload_failures
 
+  # The Android emulator's rows, on the one machine that runs it, Linux on x86-64 with KVM. A job of its own rather than a target of the Linux job's, whose list Windows shares, and without a cache: what it provisions unpacks to over 10 GB, all GitHub keeps for the whole repository. The timeout is a backstop, as the macOS job's.
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # The hash of the Android SDK license whoever runs this repository's CI has accepted (tools/lib/androidsdk.py), a repository variable rather than a line here so that a fork, which gets no variable of ours, never takes on somebody else's acceptance.
+      BUCKMINSTER_ANDROID_SDK_LICENSE: ${{ vars.BUCKMINSTER_ANDROID_SDK_LICENSE }}
+    # Not on a fork, nor for a pull request from one, which gets no variables: without the license every row is NOT RUN, which test-all fails a run for.
+    if: github.repository == 'zorbathut/buckminster' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    steps:
+      - uses: actions/checkout@v5
+      # The runner's account can't open it, and the emulator needs it.
+      - name: Open KVM to the Android emulator
+        run: sudo chmod 666 /dev/kvm
+      - name: Refresh the apt package index
+        run: sudo apt-get update
+      - name: Test matrix (android-emulator)
+        run: ./tool.bat test-all --target android-emulator
+      - *upload_failures
+
   # Code coverage of the native test suites (`./tool.bat coverage`): its own job, since it is a second, instrumented build of everything the desktop job builds. Not a required check: the numbers are a report, and the job fails only when a test fails under coverage or the report can't be made honestly. The tool writes the summary into the job's summary page and names the report's dir in its step outputs (--github-outputs); the report is the artifact. Not a matrix job, so it names its cache keys itself: coverage provisions toolchains no test-all target does (llvm-tools, ReportGenerator), so its caches are its own.
   coverage:
     runs-on: ubuntu-24.04

@@ -1,4 +1,4 @@
-"""The engine's native test suites, as data: what `./tool.bat test`, test-all's native and iOS Simulator rows and `./tool.bat coverage` run, so they agree by construction."""
+"""The engine's native test suites, as data: what `./tool.bat test`, test-all's native, iOS Simulator and Android emulator rows and `./tool.bat coverage` run, so they agree by construction."""
 
 import os
 import xml.etree.ElementTree as ElementTree
@@ -15,6 +15,8 @@ class CargoTest:
     wgpu_native_on_path: bool
     # Whether it runs in the iOS Simulator too: the crates a game links there, and the test support beside them in the default members. Not the other platforms' hosts, nor the tools of the machine that builds.
     ios_simulator: bool
+    # And on the Android emulator, likewise.
+    android_emulator: bool
     # Features the crate's own tests need beyond its defaults: an optional package a host's feature links, which only the executor roots turn on.
     features: tuple[str, ...] = ()
 
@@ -26,24 +28,25 @@ class CargoTest:
 
 
 RUST_NATIVE = (
-    CargoTest(None, False, True),
-    CargoTest("buckminster-ffi-dump", False, False),
-    CargoTest("buckminster-api-dump", False, False),
-    CargoTest("buckminster-shader-compile", False, False),
-    CargoTest("buckminster-export-link", False, False),
-    CargoTest("buckminster-host-desktop", False, False),
-    CargoTest("buckminster-host-ios", True, True),
-    CargoTest("buckminster-host-android", True, False),
-    CargoTest("buckminster-launcher-ios", False, True),
-    CargoTest("buckminster-webgpu-sys", True, True),
-    CargoTest("buckminster-rll", True, True),
-    CargoTest("buckminster-host-web", True, False, ("gamepad",)),
+    CargoTest(None, False, True, True),
+    CargoTest("buckminster-ffi-dump", False, False, False),
+    CargoTest("buckminster-api-dump", False, False, False),
+    CargoTest("buckminster-shader-compile", False, False, False),
+    CargoTest("buckminster-export-link", False, False, False),
+    CargoTest("buckminster-host-desktop", False, False, False),
+    CargoTest("buckminster-host-ios", True, True, False),
+    CargoTest("buckminster-host-android", True, False, True),
+    CargoTest("buckminster-launcher-ios", False, True, False),
+    CargoTest("buckminster-webgpu-sys", True, True, True),
+    CargoTest("buckminster-rll", True, True, True),
+    CargoTest("buckminster-host-web", True, False, False, ("gamepad",)),
     # Again without: a web export of a project without the gamepad package links host-web so, and its refusals are tested only here.
-    CargoTest("buckminster-host-web", True, False),
+    CargoTest("buckminster-host-web", True, False, False),
 )
 
 
 RUST_IOS_SIMULATOR = tuple(suite for suite in RUST_NATIVE if suite.ios_simulator)
+RUST_ANDROID_EMULATOR = tuple(suite for suite in RUST_NATIVE if suite.android_emulator)
 
 
 def wgpu_native_env(env: dict[str, str], wgpu_native: str) -> dict[str, str]:

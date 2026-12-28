@@ -18,23 +18,26 @@ ContextT = TypeVar("ContextT")
 
 
 class TargetFamily(enum.Enum):
-    """A kind of target: the native desktop build, a web build, the iOS Simulator build, or none, for the static gates. `--target <family>` selects every target of it."""
+    """A kind of target: the native desktop build, a web build, the iOS Simulator build, the Android emulator's, or none, for the static gates. `--target <family>` selects every target of it."""
     DESKTOP = "desktop"
     WEB = "web"
     # Not "ios": nothing here builds for a phone.
     IOS_SIMULATOR = "ios-simulator"
+    # Nor "android", which a phone would be too.
+    ANDROID_EMULATOR = "android-emulator"
     GATE = "gate"
 
 
 @dataclasses.dataclass(frozen=True)
 class Target:
-    """The axis CI's jobs split on, one job per host and target (.github/workflows/ci.yml): the native desktop build, each web build variant (its Node and browser cells alike), the iOS Simulator build, or none, for the static gates. A row's target is the build it exercises, except the web rows that belong to no variant, which test-all places in whichever web target keeps the jobs even. The targets are those the rows declare, not a list of their own. Not PLAN.md's run targets (linux, wasm-desktop, web), which say where code runs: the Node cells are a run target of their own there, but test a web build."""
+    """The axis CI's jobs split on, one job per host and target (.github/workflows/ci.yml): the native desktop build, each web build variant (its Node and browser cells alike), the iOS Simulator build, the Android emulator's, or none, for the static gates. A row's target is the build it exercises, except the web rows that belong to no variant, which test-all places in whichever web target keeps the jobs even. The targets are those the rows declare, not a list of their own. Not PLAN.md's run targets (linux, wasm-desktop, web), which say where code runs: the Node cells are a run target of their own there, but test a web build."""
     family: TargetFamily
     name: str
 
 
 DESKTOP = Target(TargetFamily.DESKTOP, "desktop")
 IOS_SIMULATOR = Target(TargetFamily.IOS_SIMULATOR, "ios-simulator")
+ANDROID_EMULATOR = Target(TargetFamily.ANDROID_EMULATOR, "android-emulator")
 GATE = Target(TargetFamily.GATE, "gate")
 
 
@@ -93,6 +96,8 @@ BASES: Mapping[TargetFamily, Base] = MappingProxyType({
     TargetFamily.WEB: _BASE_DEFAULT,
     # Nothing scons builds that every row needs: the Rust suites are cargo's alone, and the rows that run projects name what they need.
     TargetFamily.IOS_SIMULATOR: Base((), frozenset({Need.RUST, Need.IOS_SIMULATOR_NATIVE, Need.SIMULATOR})),
+    # As for the simulator.
+    TargetFamily.ANDROID_EMULATOR: Base((), frozenset({Need.RUST, Need.ANDROID_BUILD, Need.ANDROID_DEVICE})),
     TargetFamily.GATE: _BASE_DEFAULT,
 })
 

@@ -1,0 +1,11 @@
+<!-- Test-only (the fixture- prefix): what a phone does to a game that no demo is ready for, driven by the phone smokes (tools/lib/androidsmoke.py): a dialog open for Back to close, a start slow enough to be interrupted, and a save slower than the system waits for. -->
+<project format="2">
+    <name>Fixture Phone</name>
+    <packages>
+        <li>stage</li>
+        <li>ui</li>
+    </packages>
+    <entry>
+        <usergame>Buckminster.Usergame.FixturePhone.UsergameFixturePhone</usergame>
+    </entry>
+</project>

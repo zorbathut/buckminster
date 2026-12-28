@@ -171,9 +171,9 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 ## Android emulator: Vulkan from two threads
 
 - **Since:** 2026-12-28 (Android in test-all).
-- **Waiting on:** Google fixing a deadlock in the emulator's Vulkan driver (`vulkan.ranchu.so`, in the system image) when two threads of a process use it: one, in `vkQueueSubmit`, waits for the emulator to answer its `vkQueueWaitIdle`, while the other, destroying a framebuffer, buffer or image view, waits for a lock in the driver, and neither ever goes on. Chromium draws from two threads (DrDc), so `wasmbrowserandroid._FLAGS` turns the second off (`--disable-features=EnableDrDc`): with it on, the page stopped drawing for good in 7 of 180 loads on GitHub's runner, each stuck in just that way; off, in none of 180.
-- **Check:** when `androidsdk.SYSTEM_IMAGE` or the emulator is updated, 180 loads on GitHub's runner without the flag, each watched for 12 seconds, all go on drawing. 20 loads would miss it about half the time.
-- **Then:** drop the flag.
+- **Waiting on:** Google fixing a deadlock in the emulator's Vulkan driver (`vulkan.ranchu.so`, in the system image) when two threads of a process use it: one, in `vkQueueSubmit`, waits for the emulator to answer its `vkQueueWaitIdle`, while the other, destroying a framebuffer, buffer or image view, waits for a lock in the driver, and neither ever goes on. Chromium draws from two threads (DrDc), so `wasmbrowserandroid._FLAGS` turns the second off (`--disable-features=EnableDrDc`): with it on, the page stopped drawing for good in 7 of 180 loads on GitHub's runner, each stuck in just that way; off, in none of 180. The engine's Rust tests got stuck too, eight at a time, so `_rust_android_emulator` (`tools/test-all.py`) runs them one at a time.
+- **Check:** when `androidsdk.SYSTEM_IMAGE` or the emulator is updated, 180 loads on GitHub's runner without the flag, each watched for 12 seconds, all go on drawing. 20 loads would miss it about half the time. For the Rust tests, take `--test-threads=1` out of `_rust_android_emulator` and run `./tool.bat test-all --row project-android-usergame --row rust-android-emulator` there several times: without it they got stuck on the first or second try.
+- **Then:** drop both. Until then a game drawing from several demesnes on an emulator may hang where a phone wouldn't.
 
 ## safaridriver: Actions quirks
 

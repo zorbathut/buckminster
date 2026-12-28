@@ -8,6 +8,8 @@ import time
 from collections.abc import Callable, Generator, Mapping
 from typing import Protocol, TypeVar
 
+from lib import androidapp
+from lib import androidemulator
 from lib import browsers
 from lib import desktopsmoke
 from lib import iosapp
@@ -28,6 +30,8 @@ _START_TIMEOUT = 60.0
 _EXIT_TIMEOUT = 30.0
 # The same for an app in the iOS Simulator, whose C# is interpreted and whose first launch is slow.
 _IOS_START_TIMEOUT = 180.0
+# And on the Android emulator, whose first launch of an app takes seconds.
+_ANDROID_START_TIMEOUT = 120.0
 # The display scale the desktop run uses: the windowed smoke covers scaling.
 _DESKTOP_SCALE = 1.0
 # What the desktop run needs from the system: an Xvfb, the desktop host's keyboard library, a window search and the close request's libX11 (its software Vulkan driver comes from provisioning, softvulkan).
@@ -223,6 +227,26 @@ def run_ios(device: simulator.Simulator, layout: projectgen.Layout, headless: bo
     app = device.launch(iosapp.bundle_id(layout), _phone_arguments(headless), variables, output_dir)
     print(f"Launched {' '.join([layout.executable, *_phone_arguments(headless)])} on the simulator {device.udid}, pid {app.pid}")
     return _run_phone(app, layout, headless, _IOS_START_TIMEOUT, drive, lambda: device.screenshot(os.path.join(output_dir, "screen.png")))
+
+
+@timing.timed_judged("smoke")
+def run_android(device: androidemulator.Device, layout: projectgen.Layout, headless: bool, drive: Callable[[androidapp.RunningApp], list[str]] | None, output_dir: str) -> windowsmoke.Outcome:
+    """Runs a project's app, installed on `device` (_run_phone), and fails it too for an app Android found frozen, and for output Android's log lost. Raises androidemulator.DeviceError, or androidapp.LaunchError, when the device won't run it."""
+    os.makedirs(output_dir, exist_ok=True)
+    app = androidapp.launch(device, projectgen.app_id(layout.executable), _phone_arguments(headless))
+    print(f"Launched {' '.join([layout.executable, *_phone_arguments(headless)])} on the Android device, pid {app.pid}")
+
+    def screenshot() -> None:
+        with open(os.path.join(output_dir, "screen.png"), "wb") as handle:
+            handle.write(device.screenshot_png())
+
+    outcome = _run_phone(app, layout, headless, _ANDROID_START_TIMEOUT, drive, screenshot)
+    frozen = app.frozen()
+    outcome.reasons.extend([*([] if frozen is None else [f"Android found the app frozen:\n{frozen}"]), *app.log_problems()])
+    for name, text in (("stdout.log", outcome.stdout), ("stderr.log", outcome.stderr)):
+        with open(os.path.join(output_dir, name), "w", encoding="utf-8") as handle:
+            handle.write(text)
+    return outcome
 
 
 def _phone_arguments(headless: bool) -> list[str]:

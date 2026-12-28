@@ -24,7 +24,7 @@ from lib import timing
 
 # The screen of every device, in pixels, upright, and its density: a common phone's.
 SCREEN = (1080, 2400)
-_DENSITY = 420
+DENSITY = 420
 # Memory for Android itself, in MiB; the emulator's process takes about 1 GB more.
 _MEMORY_MIB = 3072
 _CORES = 4
@@ -93,7 +93,7 @@ def avd_config() -> str:
         "hw.ramSize": _MEMORY_MIB,
         "hw.lcd.width": SCREEN[0],
         "hw.lcd.height": SCREEN[1],
-        "hw.lcd.density": _DENSITY,
+        "hw.lcd.density": DENSITY,
         "hw.gpu.enabled": "yes",
         "hw.gpu.mode": "lavapipe",
         # None, as on a phone: with one, Android keeps its on-screen keyboard away.
@@ -301,7 +301,7 @@ class Device:
         return self.shell(f"logcat -d -T {since}", timeout=60)
 
     def reset(self) -> None:
-        """Undoes what an earlier turn did: root, its apps, the debug app and the files in /data/local/tmp, its ports, and the screen's size and turning. Clears away Android's "isn't responding" and "keeps stopping" dialogs and keeps new ones from showing, since any app's covers whatever a row runs, and the system's own apps are slow enough on a busy machine to raise them; an app that hangs or crashes says so in the log."""
+        """Undoes what an earlier turn did: root, its apps, the debug app and the files in /data/local/tmp, its ports, the font size, and the screen's size and turning. Keeps the screen on, which would else go off under a row. Has Android not explain how to leave an app that takes the whole screen, over the first one that does. Clears away Android's "isn't responding" and "keeps stopping" dialogs and keeps new ones from showing, since any app's covers whatever a row runs, and the system's own apps are slow enough on a busy machine to raise them; an app that hangs or crashes says so in the log."""
         self.shell("settings put global hide_error_dialogs 1")
         # The setting leaves a dialog already up, which goes with its app.
         for package in sorted(set(re.findall(r"(?:Application Not Responding|Application Error): ([\w.]+)", self.shell("dumpsys window windows")))):
@@ -314,7 +314,7 @@ class Device:
             self.uninstall(line.removeprefix("package:").strip())
         self.adb(["forward", "--remove-all"])
         self.adb(["reverse", "--remove-all"])
-        self.shell("settings put system accelerometer_rotation 0 && am clear-debug-app && wm size reset && wm density reset && rm -rf /data/local/tmp/* && settings put system user_rotation 0 && input keyevent KEYCODE_HOME")
+        self.shell("settings put system accelerometer_rotation 0 && am clear-debug-app && settings put secure immersive_mode_confirmations confirmed && wm size reset && wm density reset && rm -rf /data/local/tmp/* && settings put system font_scale 1.0 && settings put system user_rotation 0 && svc power stayon true && input keyevent KEYCODE_HOME")
 
     def _booted(self) -> bool:
         """Whether Android is up. Asked straight, not through adb(), since a device that isn't there yet is no failure."""
