@@ -141,7 +141,7 @@ TRYBUILD_DIR = ("tests", "trybuild")
 
 
 def trybuild_build_dirs(repo_root: str, cargo: str, env: dict[str, str]) -> list[str]:
-    """The build dirs cargo gives trybuild's workspaces under `env` that lie outside the engine's target dir (under {workspace-path-hash}, each its own; with no build dir configured, none), sorted. Each is asked through a fresh `[workspace]` manifest at the workspace's path, since cargo names a build dir by the manifest's path alone and a crash may have zeroed or lost the one trybuild wrote; for a crash recovery only, which deletes the target dir, those manifests with it, next. Raises MetadataError when cargo can't say."""
+    """The build dirs cargo gives trybuild's workspaces under `env` that lie outside the engine's target dir (under {workspace-path-hash}, each its own; with no build dir configured, none), sorted. Cargo names a build dir by the manifest's path alone, so each is asked of the manifest trybuild left there, or, where there is none that cargo can read (a crash may have zeroed it), of a bare `[workspace]` one written in its place: never over a good one, which a test run may be using. Raises MetadataError when cargo can't say."""
     report = _metadata(repo_root, cargo, env, None)
     names = sorted(package["name"] for package in report["packages"] if any(dependency["name"] == "trybuild" for dependency in package["dependencies"]))
     dirs: list[str] = []
@@ -149,9 +149,13 @@ def trybuild_build_dirs(repo_root: str, cargo: str, env: dict[str, str]) -> list
         workspace = os.path.join(target_dir(repo_root), *TRYBUILD_DIR, name)
         os.makedirs(workspace, exist_ok=True)
         manifest = os.path.join(workspace, "Cargo.toml")
-        with open(manifest, "w", encoding="utf-8") as handle:
-            handle.write("[workspace]\n")
-        built = _dirs(_metadata(repo_root, cargo, env, manifest))[1]
+        try:
+            report = _metadata(repo_root, cargo, env, manifest)
+        except MetadataError:
+            with open(manifest, "w", encoding="utf-8") as handle:
+                handle.write("[workspace]\n")
+            report = _metadata(repo_root, cargo, env, manifest)
+        built = _dirs(report)[1]
         if not util.is_under(built, target_dir(repo_root)):
             dirs.append(built)
     return sorted(set(dirs))

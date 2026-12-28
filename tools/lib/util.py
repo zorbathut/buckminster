@@ -40,7 +40,8 @@ class GitError(Exception):
 
 
 def is_under(path: str, root: str) -> bool:
-    """Whether `path` is `root` or lies inside it, links resolved and in the platform's letter case. Not by os.path.commonpath, which raises for paths on two drives, as Windows checkouts and per-user installs often are."""
+    """Whether `path` is `root` or lies inside it, links resolved and, on Windows, whatever the letter case. Not by os.path.commonpath, which raises for paths on two drives, as Windows checkouts and per-user installs often are."""
+    # Known limit: normcase leaves a path as it is on macOS, whose volumes mostly ignore case, so there a path typed in another case than the folder's own isn't recognized.
     path, root = (os.path.normcase(os.path.realpath(each)) for each in (path, root))
     return path == root or path.startswith(root.rstrip(os.path.sep) + os.path.sep)
 

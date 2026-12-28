@@ -350,6 +350,20 @@ def _recover(tree: str, marker: str, platform: Platform, build_dir: BuildDir, ca
         os.remove(torn)
 
 
+def roots_around(tree: str, project_dir: str, path: str, build_dir: str | None, cargo: str, env: dict[str, str]) -> list[Root]:
+    """What a recovery in this tree, whatever run it cleans up after, could delete that `path` lies in: for a command that builds `project_dir` and writes something meant to last to `path`. output_roots, as after a crash of a run that built that project and every one `path` is inside, since nothing knows which projects a later run will build. build_dir is cargodirs.resolve_build_dir's. Raises cargodirs.MetadataError when cargo can't say where trybuild's build dirs are."""
+    projects = [project_dir]
+    directory = os.path.dirname(os.path.realpath(path))
+    while True:
+        if os.path.isfile(os.path.join(directory, projectgen.PROJECT_FILE)):
+            projects.append(directory)
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            break
+        directory = parent
+    return output_roots(tree, projects, crashed=True, build_dir=build_dir, trybuild_build_dirs=cargodirs.trybuild_build_dirs(tree, cargo, env))
+
+
 def _same_dir(a: str, b: str) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 

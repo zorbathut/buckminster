@@ -119,7 +119,7 @@ def lane_kind(target: Target, symbols: str) -> str:
 
 
 def check_out_dir(out_dir: str, guarded: list[str]) -> None:
-    """Refuses an output folder the export can't create: one that exists, one a killed export left as .partial, one whose parent isn't a folder, or one under `guarded`, the folders the build guard's crash recovery deletes (buildguard.output_roots). The tool never deletes a folder the user named."""
+    """Refuses an output folder the export can't create: one that exists, one a killed export left as .partial, one whose parent isn't a folder, or one under `guarded`, the folders the build guard's crash recovery could delete (buildguard.roots_around). The tool never deletes a folder the user named."""
     out_dir = os.path.abspath(out_dir)
     partial = out_dir + _PARTIAL_SUFFIX
     if os.path.lexists(out_dir):
@@ -468,7 +468,7 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     if not os.path.isfile(os.path.join(project_dir, projectgen.PROJECT_FILE)):
         raise ExportError(f"{project_dir} is not a Buckminster project: it has no {projectgen.PROJECT_FILE}")
     build_dir = cargodirs.resolve_build_dir(util.repo_root(), cargo, env)
-    guarded = [root.path for root in buildguard.output_roots(util.repo_root(), [project_dir], crashed=True, build_dir=build_dir, trybuild_build_dirs=[])]
+    guarded = [root.path for root in buildguard.roots_around(util.repo_root(), project_dir, out_dir, build_dir, cargo, env)]
     export_build_dir = cargodirs.export_build_dir(build_dir, isinstance(target, WebTarget) and target.variant.threads) if build_dir is not None else None
     roots = pathleaks.machine_roots(util.repo_root(), provision.main_checkout(util.repo_root()), rustc.sysroot(cargo), export_build_dir, env)
     needles, notes = pathleaks.needles(roots, case_insensitive=matrix.Platform.current() in (matrix.Platform.WINDOWS, matrix.Platform.MACOS))

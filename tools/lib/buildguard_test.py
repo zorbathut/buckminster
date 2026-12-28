@@ -18,6 +18,7 @@ from unittest import mock
 
 from lib import buildguard
 from lib import cargodirs
+from lib import provision
 from lib import util
 
 _BOOT = "boot-a"
@@ -431,6 +432,50 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual(buildguard.uncovered_outputs(tree), [])
             roots = [root.path for root in buildguard.output_roots(tree, [], crashed=True, build_dir=None, trybuild_build_dirs=[])]
             self.assertEqual([root for root in roots if util.is_under(export_dir, root)], [])
+
+    def test_an_export_is_told_of_every_folder_a_recovery_deletes(self) -> None:
+        with _fixture() as tree:
+            beside = os.path.dirname(tree)
+            build_dir, trybuild = os.path.join(beside, "cache", "own"), os.path.join(beside, "cache", "trybuild")
+            other = os.path.join(beside, "other")
+            nested = os.path.join(other, "nested")
+            for directory in (other, nested):
+                for name in ("project.xml", "Game.csproj", "bin/x", ".buckminster/x", "exports/x"):
+                    _touch(os.path.join(directory, name))
+            for directory in (build_dir, *(cargodirs.separate_build_dir(build_dir, name) for name in cargodirs.SEPARATE), trybuild):
+                _touch(os.path.join(directory, "x"))
+            # A project of its own that only the outer one's recovery deletes.
+            for name in ("project.xml", "exports/x"):
+                _touch(os.path.join(other, "bin", "inner", name))
+
+            def told(directory: str) -> bool:
+                out = os.path.join(directory, "out")
+                with mock.patch.object(cargodirs, "trybuild_build_dirs", return_value=[trybuild]):
+                    return any(util.is_under(out, root.path) for root in buildguard.roots_around(tree, os.path.join(tree, "demo", "game"), out, build_dir, "cargo", {}))
+
+            # Asked first, as an export would, while everything is there.
+            before = {directory: told(directory) for directory, _, _ in os.walk(beside)}
+            _plant_marker(tree, "boot-before-the-crash", [other, nested])
+            cargo = buildguard.CargoQueries(resolve=lambda: buildguard.BuildDir(path=build_dir, problem=None), probe=lambda: _OWN_PROBES, trybuild=lambda: [trybuild])
+            with contextlib.redirect_stdout(io.StringIO()), _guard(tree, _FakePlatform(_BOOT), cargo):
+                pass
+            deleted = [directory for directory in before if not os.path.exists(directory)]
+            for directory in (trybuild, os.path.join(other, "bin"), os.path.join(nested, ".buckminster"), os.path.join(other, "bin", "inner", "exports")):
+                self.assertIn(directory, deleted)
+            self.assertEqual([directory for directory in deleted if not before[directory]], [])
+            self.assertEqual([directory for directory in (tree, other, os.path.join(other, "exports"), nested, beside) if before[directory]], [])
+
+    def test_an_export_is_told_of_the_projects_outputs_that_a_link_in_it_leads_to(self) -> None:
+        with _fixture() as tree:
+            tests = os.path.join(os.path.dirname(tree), "tests-elsewhere")
+            _touch(os.path.join(tests, "Unit", "Unit.csproj"))
+            # Outside the tree, whose own projects a recovery always covers.
+            project = os.path.join(os.path.dirname(tree), "other")
+            _touch(os.path.join(project, "project.xml"))
+            provision.link_dir(os.path.join(project, "tests"), tests)
+            out = os.path.join(tests, "Unit", "bin", "out")
+            with mock.patch.object(cargodirs, "trybuild_build_dirs", return_value=[]):
+                self.assertTrue(any(util.is_under(out, root.path) for root in buildguard.roots_around(tree, project, out, None, "cargo", {})))
 
 
 if __name__ == "__main__":

@@ -129,6 +129,14 @@ class ResolveBuildDir(unittest.TestCase):
             self.assertEqual(len(dirs), 1)
             self.assertTrue(dirs[0].startswith(os.path.join(self.cache, "")))
             self.assertNotEqual(dirs[0], cargodirs.resolve_build_dir(repo, "cargo", hashed))
+            # One cargo can read, trybuild's own, is left as it is: a test run may be using it.
+            with open(zeroed, "w", encoding="utf-8") as handle:
+                handle.write('[workspace]\n[package]\nname = "trybuilds-own"\nversion = "0.0.0"\n[[bin]]\nname = "case"\npath = "case.rs"\n')
+            with open(zeroed, encoding="utf-8") as handle:
+                own = handle.read()
+            self.assertEqual(cargodirs.trybuild_build_dirs(repo, "cargo", hashed), dirs)
+            with open(zeroed, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), own)
             # With the build dir in the target dir, trybuild's are too, where deleting the target dir covers them.
             self.assertEqual(cargodirs.trybuild_build_dirs(repo, "cargo", _env(CARGO_BUILD_BUILD_DIR=cargodirs.target_dir(repo))), [])
 
