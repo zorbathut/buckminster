@@ -1692,6 +1692,13 @@ public static class HostBoot
     public static void Start(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, IHostPlatform platform);
 }
 
+/// The console of a host whose platform's .NET writes it somewhere else than the process's own output streams, as a phone's writes the system log.
+public static class HostConsole
+{
+    /// Points Console's output at the process's own standard output and standard error, for the game's writes as much as the host's, so whoever reads those gets the two apart and what Rust writes there in its place. Those streams must lead somewhere: a host whose platform discards an app's sends them on first.
+    public static void UseProcessStreams();
+}
+
 /// The frames of a host that doesn't own its loop: one whose platform calls it for each frame (a browser's animation frames, a phone's display link). The host registers what one frame does, and its Rust half runs one whenever the platform wants it (buckminster_core::frames::run), on the thread that registered it. When frames run is the host's decision: it can leave them out, as while its app is suspended, and start again without registering again.
 public static class HostFrames
 {

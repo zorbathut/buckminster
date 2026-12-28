@@ -3,11 +3,6 @@
     <!-- The iOS host as a library: a project's generated iOS executable references it and calls HostIos.Run. -->
 
     <ItemGroup>
-        <!-- The iOS test host, for ConsoleStream. -->
-        <InternalsVisibleTo Include="Buckminster.Tests.Ios" />
-    </ItemGroup>
-
-    <ItemGroup>
         <ProjectReference Include="../../core/cs/Buckminster.Core.csproj" />
         <ProjectReference Include="../../input/cs/Buckminster.Input.csproj" />
         <ProjectReference Include="../../rll/cs/Buckminster.Rll.csproj" />

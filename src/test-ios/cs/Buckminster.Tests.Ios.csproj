@@ -18,8 +18,4 @@
         <SelfContained>true</SelfContained>
     </PropertyGroup>
 
-    <ItemGroup>
-        <ProjectReference Include="../../host-ios/cs/Buckminster.Host.Ios.csproj" />
-    </ItemGroup>
-
 </Project>

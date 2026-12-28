@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using Buckminster.Host.Ios;
+using Buckminster.Host;
 
 namespace Buckminster.Tests.Ios;
 
@@ -11,7 +11,7 @@ internal static class Program
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "published untrimmed; no fixture can be trimmed away")]
     private static int Main(string[] args)
     {
-        ConsoleStream.Install();
+        HostConsole.UseProcessStreams();
         (int failures, string report) = RunnerInProcess.Run(typeof(Program).Assembly, hasGpu: true, hasPage: false).GetAwaiter().GetResult();
         Console.Write(report);
         File.WriteAllText(args[0], report);

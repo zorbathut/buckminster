@@ -284,7 +284,7 @@ unsafe extern "C" {
 // Guards itself. Once the frames stop, the engine has shut down or failed, having said which, and an exit code reaches nobody.
 fn frame() {
     if !buckminster_core::frames::run() {
-        // At once, with nothing torn down: UIKit is up the stack, and exit() would release its objects under it. The streams have nothing left to flush (ios_console_write).
+        // At once, with nothing torn down: UIKit is up the stack, and exit() would release its objects under it. The streams have nothing left to flush (core's console_write).
         unsafe { _exit(0) };
     }
 }

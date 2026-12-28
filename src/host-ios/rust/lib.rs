@@ -21,9 +21,7 @@ mod app;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod layout;
 
-use std::io::Write;
-
-use buckminster_core::ffi::{FfiCode, FfiError, buckminster_export};
+use buckminster_core::ffi::{FfiError, buckminster_export};
 use buckminster_core::rid::Rid;
 use buckminster_windowing::handle::Window;
 
@@ -82,23 +80,4 @@ fn ios_app_suspend() -> Result<(), FfiError> {
 #[buckminster_export(ret_names(written, remaining))]
 fn ios_events_poll(buf: &mut [u8]) -> Result<(u32, u32), FfiError> {
     app::events_poll(buf)
-}
-
-/// Writes text to the process's standard output, or its standard error. .NET's own console on iOS writes to the system log instead, where whoever launched the app can't read it.
-#[buckminster_export]
-fn ios_console_write(error: bool, text: &[u8]) -> Result<(), FfiError> {
-    let written = if error {
-        std::io::stderr().write_all(text)
-    } else {
-        let mut stdout = std::io::stdout().lock();
-        stdout.write_all(text).and_then(|()| stdout.flush())
-    };
-    // Whoever launched the app may have closed its end, as a pipe's reader does, which leaves nowhere to say so and is no reason to fail the game.
-    match written {
-        Err(failure) if failure.kind() != std::io::ErrorKind::BrokenPipe => Err(FfiError::new(
-            FfiCode::External,
-            format!("ios console write: {failure}"),
-        )),
-        _ => Ok(()),
-    }
 }

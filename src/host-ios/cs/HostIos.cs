@@ -10,7 +10,7 @@ public static class HostIos
     /// <summary>Runs a project, on the process's main thread. Once the app is up this never returns: UIKit owns the loop, and the process ends when a module queues exit. Returns an exit code only for arguments it refuses. The package modules are those of the project's closure, constructed by its generated executable (HostBoot.Start), and a null usergame is a project with no code. Arguments: none for a run in the app's window, --headless for one on the headless platform (HostHeadlessPlatform).</summary>
     public static int Run(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules, string[] args)
     {
-        ConsoleStream.Install();
+        HostConsole.UseProcessStreams();
         bool headless = false;
         foreach (string arg in args)
         {

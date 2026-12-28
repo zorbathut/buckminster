@@ -3,6 +3,7 @@
 // The macros emit ::buckminster_core::ffi paths so they work from any crate; this alias makes them resolve here too.
 extern crate self as buckminster_core;
 
+mod console;
 pub mod demesne;
 pub mod event;
 pub mod ffi;
