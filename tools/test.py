@@ -1,6 +1,6 @@
 """Builds and runs the quick native test slice, the one a commit has to pass.
 
-It builds, runs the Rust and C# test suites natively, then the static gates (`./tool.bat check`, `./tool.bat api --check`): the quick slice, and the one command a commit has to pass. The suites run under GPU validation (ARCHITECTURE.md "GPU validation") unless --gpu-validation says otherwise. The full multi-target matrix is `./tool.bat test-all`."""
+It builds, runs the Rust and C# test suites natively, then the static gates (`./tool.bat check`, `./tool.bat api --check`), then that no placeholder text is left (`./tool.bat placeholders`): the quick slice, and the one command a commit has to pass. The suites run under GPU validation (ARCHITECTURE.md "GPU validation") unless --gpu-validation says otherwise. The full multi-target matrix is `./tool.bat test-all`."""
 
 import os
 import sys
@@ -50,6 +50,8 @@ def run(arguments: cli.Arguments) -> None:
         tools = os.path.join(util.repo_root(), "tools")
         util.run([sys.executable, "-u", os.path.join(tools, "check.py")], cwd=tools)
         util.run([sys.executable, "-u", os.path.join(tools, "api.py"), "--check"], cwd=tools)
+        # The very last, since a draft waiting for the owner's words is no fault in the code: failing only here says everything else passed.
+        util.run([sys.executable, "-u", os.path.join(tools, "placeholders.py")], cwd=tools)
 
 
 if __name__ == "__main__":

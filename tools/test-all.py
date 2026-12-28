@@ -1000,6 +1000,8 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
         matrix.Row("api-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "api.py"), "--check"], cwd=context.tools), holds=("cargo", "shared-tree")),
+        # A row of its own, since a draft waiting for the owner's words is no fault in the code: failing alone says everything else passed.
+        matrix.Row("placeholders", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "placeholders.py")], cwd=context.tools)),
     ]
 
 

@@ -89,7 +89,7 @@ There is one entry point, `tool.bat`, which runs under both sh and cmd:
 ./tool.bat serve <project>  # build a project for the web and serve it locally
 ./tool.bat export <project> <target> <out-dir>   # build a release for one of the targets above
 
-./tool.bat test             # the native test suites, then the static checks
+./tool.bat test             # the native test suites, then the static checks and the placeholder check
 ./tool.bat test-all         # the full matrix: tests and smokes on all targets
 ./tool.bat coverage         # code coverage of the engine's Rust and C# test suites (Linux only)
 ./tool.bat placeholders     # list the draft text still waiting for its real words; fails if there is any

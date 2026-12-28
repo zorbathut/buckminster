@@ -1,6 +1,6 @@
 """Lists the draft text still waiting for its real words, and fails if there is any.
 
-Draft text is marked `[PLACEHOLDER-COPY: …]`. It lists what the engine and this repository's projects hold, each with its file and line."""
+Draft text is marked `[PLACEHOLDER-COPY: …]`. It lists what the engine and this repository's projects hold, each with its file and line; `./tool.bat test` and test-all end with it, so a draft can't go unnoticed into a release."""
 
 import sys
 
