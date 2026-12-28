@@ -15,4 +15,5 @@ mod validation;
 pub mod vocab;
 #[cfg(not(target_os = "emscripten"))]
 mod wgpulog;
+pub mod windowsurfaces;
 mod workaround;

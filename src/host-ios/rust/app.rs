@@ -9,10 +9,9 @@ use buckminster_core::ffi::{FfiCode, FfiError, guard};
 use buckminster_core::handle::Demesne;
 use buckminster_core::rid::Rid;
 use buckminster_input::TouchPhase;
-use buckminster_rll::surface::{
-    SurfaceSource, render_surface_create, render_surface_window_release,
-    render_surface_window_return, render_wait_idle,
-};
+use buckminster_rll::handle::Surface;
+use buckminster_rll::surface::{SurfaceSource, render_wait_idle};
+use buckminster_rll::windowsurfaces::WindowSurfaces;
 use buckminster_windowing::handle::Window;
 use buckminster_windowing::phone::{Layout, PhoneApp, Touch};
 use objc2::rc::Retained;
@@ -35,8 +34,6 @@ struct App {
     frames: Option<Retained<CADisplayLink>>,
     // Made at the first use, which is on the main thread like every other.
     phone: Option<PhoneApp<usize>>,
-    // What the game presents to the window through: what the host tells when the window's view goes. One the game destroyed stays until then.
-    surfaces: Vec<(Rid<Demesne>, Rid<buckminster_rll::handle::Surface>)>,
     // The window's, for the next scene too.
     title: Option<String>,
     // Whether the engine is up, which the first frame brings about.
@@ -53,7 +50,8 @@ struct Shown {
 }
 
 thread_local! {
-    static APP: RefCell<App> = const { RefCell::new(App { shown: None, frames: None, phone: None, surfaces: Vec::new(), title: None, started: false }) };
+    static APP: RefCell<App> = const { RefCell::new(App { shown: None, frames: None, phone: None, title: None, started: false }) };
+    static SURFACES: WindowSurfaces = const { WindowSurfaces::new("ios app") };
 }
 
 fn main_thread(call: &str) -> Result<MainThreadMarker, FfiError> {
@@ -102,10 +100,8 @@ pub(crate) fn window_destroy(window: Rid<Window>) -> Result<(), FfiError> {
     const CALL: &str = "ios window destroy";
     main_thread(CALL)?;
     with_phone(|phone| phone.window_close(window, CALL))?;
-    APP.with_borrow_mut(|app| {
-        app.surfaces.clear();
-        app.title = None;
-    });
+    SURFACES.with(WindowSurfaces::forget);
+    APP.with_borrow_mut(|app| app.title = None);
     Ok(())
 }
 
@@ -131,17 +127,13 @@ fn apply_title() {
 pub(crate) fn window_render_surface_create(
     window: Rid<Window>,
     demesne: Rid<Demesne>,
-) -> Result<Rid<buckminster_rll::handle::Surface>, FfiError> {
+) -> Result<Rid<Surface>, FfiError> {
     const CALL: &str = "ios window render surface create";
     main_thread(CALL)?;
     with_phone(|phone| phone.window_check(window, CALL))?;
     // iOS may have taken the app's screen back meanwhile; the surface gets the next one's layer (scene_connected).
-    let source = layer().map_or_else(SurfaceSource::windowless, SurfaceSource::layer);
-    let surface = render_surface_create(demesne, source)?;
-    if !surface.is_null() {
-        APP.with_borrow_mut(|app| app.surfaces.push((demesne, surface)));
-    }
-    Ok(surface)
+    let window = layer().map(SurfaceSource::layer);
+    SURFACES.with(|surfaces| surfaces.create(demesne, window))
 }
 
 // The shown view's Metal layer.
@@ -213,8 +205,8 @@ fn scene_connected(scene: &UIScene, main_thread: MainThreadMarker) {
     drop(previous);
     apply_title();
     if let Some(layer) = layer() {
-        each_surface("draw on the app's new screen", |demesne, surface| {
-            render_surface_window_return(demesne, surface, SurfaceSource::layer(layer.clone()))
+        SURFACES.with(|surfaces| {
+            surfaces.window_return(|| Some(SurfaceSource::layer(layer.clone())));
         });
     }
 }
@@ -224,27 +216,7 @@ fn release_view() {
     if APP.with_borrow(|app| app.shown.is_none()) {
         return;
     }
-    each_surface("let go of the app's screen", render_surface_window_release);
-}
-
-// Tells each of the game's surfaces, forgetting those the game has destroyed, for which `tell` returns false.
-fn each_surface(
-    what: &str,
-    tell: impl Fn(Rid<Demesne>, Rid<buckminster_rll::handle::Surface>) -> Result<bool, FfiError>,
-) {
-    let mut surfaces = APP.with_borrow_mut(|app| std::mem::take(&mut app.surfaces));
-    surfaces.retain(|&(demesne, surface)| match tell(demesne, surface) {
-        Ok(alive) => alive,
-        Err(error) => {
-            log::error!(
-                "ios app: render surface {:#x} can't {what}: {}",
-                surface.raw(),
-                error.message
-            );
-            true
-        }
-    });
-    APP.with_borrow_mut(|app| app.surfaces = surfaces);
+    SURFACES.with(WindowSurfaces::window_release);
 }
 
 // iOS takes a hidden app's scene back when it wants the memory, and connects another when the app returns. The game keeps its window all the while.

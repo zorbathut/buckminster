@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Host-facing API for what a phone's game presents to its window through (`buckminster_rll::windowsurfaces`).
 - Tooling: the web build tested on a virtual Android device (`-android` rows, `./tool.bat provision --android-sdk`).
 
 ## [0.0.2-dev] - 2026-12-29

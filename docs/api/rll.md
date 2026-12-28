@@ -16,6 +16,8 @@ pub mod handle;
 pub mod surface;
 
 pub mod vocab;
+
+pub mod windowsurfaces;
 ```
 
 ### `crate::handle`
@@ -885,6 +887,38 @@ pub struct RenderSurfaceConfiguration<'a> {
     pub width: u32,
     pub height: u32,
     pub lifetime: PhantomData<&'a ()>,
+}
+```
+
+### `crate::windowsurfaces`
+
+> The render surfaces of a phone app's one window, whose native window the system takes back and gives again while the game keeps its own: a phone host presents through this, so every one takes them through that alike (ARCHITECTURE "A window without its native window").
+
+```rust
+/// Kept by the thread that has the window. No borrow is held over the host's `source`, which may call the system and so be called back by it.
+pub struct WindowSurfaces {
+    /* private fields */
+}
+
+impl WindowSurfaces {
+    pub const fn new(host: &'static str) -> WindowSurfaces;
+
+    /// Creates a render surface presenting to `window`, or, with None while the system has it back, to the next one given. The null handle, with the reason logged, when the demesne has no ready render device.
+    pub fn create(
+        &self,
+        demesne: Rid<Demesne>,
+        window: Option<SurfaceSource>,
+    ) -> Result<Rid<Surface>, FfiError>;
+    pub fn is_empty(&self) -> bool;
+
+    /// The game closed its window, so what it presents to no longer follows the app's.
+    pub fn forget(&self);
+
+    /// The system takes the native window back: once this returns nothing draws there.
+    pub fn window_release(&self);
+
+    /// The app has a native window again, which `source` gives each surface; None, which it reported, leaves that one without.
+    pub fn window_return(&self, source: impl Fn() -> Option<SurfaceSource>);
 }
 ```
 
