@@ -1176,7 +1176,7 @@ impl Default for ThreadOwner;
 /// Where the running game's own files are: its project's content/ directory, read with plain IO on every host. The engine names no files and resolves no paths: a game finds its files by its own paths under Directory.
 public static class Content
 {
-    /// The absolute path of the content directory. During development, the desktop executable and the game's tests read the project's content/ in place; an export copies it beside the executable; on web it is staged into the runtime's in-memory filesystem before the game starts, where writes don't persist. Needs no engine. Throws InvalidOperationException in a process the tooling didn't set one for, such as a project with no content/ directory.
+    /// The absolute path of the content directory. During development, the desktop executable and the game's tests read the project's content/ in place; an export copies it beside the executable; on web it is staged into the runtime's in-memory filesystem before the game starts, where writes don't persist; on Android it is unpacked from the app at the first start, and read-only. Needs no engine. Throws InvalidOperationException in a process the tooling didn't set one for, such as a project with no content/ directory.
     public static string Directory { get; }
 }
 
@@ -1702,6 +1702,13 @@ public static class HostConsole
 {
     /// Points Console's output at the process's own standard output and standard error, for the game's writes as much as the host's, so whoever reads those gets the two apart and what Rust writes there in its place. Those streams must lead somewhere: a host whose platform discards an app's sends them on first.
     public static void UseProcessStreams();
+}
+
+/// Where a host put the game's own files, for one that knows only once it runs, as an app whose package holds them in an archive. Every other build says so in the project's runtime options (tools/lib/projectgen.py).
+public static class HostContent
+{
+    /// Makes `directory` what Directory names, before the engine starts.
+    public static void SetDirectory(string directory);
 }
 
 /// The frames of a host that doesn't own its loop: one whose platform calls it for each frame (a browser's animation frames, a phone's display link). The host registers what one frame does, and its Rust half runs one whenever the platform wants it (buckminster_core::frames::run), on the thread that registered it. When frames run is the host's decision: it can leave them out, as while its app is suspended, and start again without registering again.
