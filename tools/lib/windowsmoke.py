@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from lib import desktopsmoke
@@ -291,25 +291,36 @@ def pixel_checker_reasons(image: Image) -> list[str]:
     return []
 
 
-def shot_reasons(image: Image, size: tuple[int, int], covered: tuple[int, int, int, int] | None = None) -> list[str]:
-    """Why a screenshot is not the demo's frame filling a window of `size`, or an empty list: clear color everywhere outside the content's box but the pixel checker, which shows single pixels, content (anything but the clear color) at the center where the cube is, and somewhere on the ring the quads are centered on. The whole margin is checked, so after a resize the area beyond the old size proves the surface was reconfigured, but for `covered` (left, top, right, bottom), where the display shows something of its own over the window."""
+def _content_box(image: Image) -> tuple[int, int, int, int]:
+    """The box (left, top, right, bottom) the demo's content keeps inside, in pixels, widened a pixel each way for edge coverage."""
+    margin_x = (1 - CONTENT_EXTENT) / 2 * image.width - 1
+    margin_y = (1 - CONTENT_EXTENT) / 2 * image.height - 1
+    return (math.ceil(margin_x), math.ceil(margin_y), math.ceil(image.width - margin_x), math.ceil(image.height - margin_y))
+
+
+def content(image: Image) -> bytes:
+    """The pixels inside the content's box of a screenshot of the demo. They differ between any two frames, since the content turns all the time."""
+    left, top, right, bottom = _content_box(image)
+    return b"".join(image.rgb[(y * image.width + left) * 3:(y * image.width + right) * 3] for y in range(top, bottom))
+
+
+def shot_reasons(image: Image, size: tuple[int, int], covered: Sequence[tuple[int, int, int, int]] = ()) -> list[str]:
+    """Why a screenshot is not the demo's frame filling a window of `size`, or an empty list: clear color everywhere outside the content's box but the pixel checker, which shows single pixels, content (anything but the clear color) at the center where the cube is, and somewhere on the ring the quads are centered on. The whole margin is checked, so after a resize the area beyond the old size proves the surface was reconfigured, but for the `covered` areas (left, top, right, bottom), where the display shows something of its own over the window."""
     if (image.width, image.height) != size:
         return [f"the window shows {image.width}x{image.height}, expected {size[0]}x{size[1]}"]
     expected = clear_color_srgb()
-    # The box in pixels, widened a pixel each way for edge coverage.
-    margin_x = (1 - CONTENT_EXTENT) / 2 * image.width - 1
-    margin_y = (1 - CONTENT_EXTENT) / 2 * image.height - 1
+    left, top, right, bottom = _content_box(image)
     reasons: list[str] = []
     checker_rows = _pixel_checker_rows(image.height)
     checker_columns = _pixel_checker_columns()
     stride = image.width * 3
     for y in range(image.height):
         row = image.rgb[y * stride:(y + 1) * stride]
-        inside_y = margin_y <= y < image.height - margin_y
+        inside_y = top <= y < bottom
         for x in range(image.width):
-            if (inside_y and margin_x <= x < image.width - margin_x) or (y in checker_rows and x in checker_columns):
+            if (inside_y and left <= x < right) or (y in checker_rows and x in checker_columns):
                 continue
-            if covered is not None and covered[0] <= x < covered[2] and covered[1] <= y < covered[3]:
+            if any(area[0] <= x < area[2] and area[1] <= y < area[3] for area in covered):
                 continue
             actual = (row[x * 3], row[x * 3 + 1], row[x * 3 + 2])
             if not color_matches(actual, expected):

@@ -55,6 +55,14 @@ def _framed(width: int, height: int, clear: tuple[int, int, int], ring: bool = T
     return windowsmoke.Image(width, height, bytes(rgb))
 
 
+def _painted(image: windowsmoke.Image, x: int, y: int) -> windowsmoke.Image:
+    """`image` with one pixel red."""
+    rgb = bytearray(image.rgb)
+    at = (y * image.width + x) * 3
+    rgb[at:at + 3] = bytes([255, 0, 0])
+    return windowsmoke.Image(image.width, image.height, bytes(rgb))
+
+
 class Judge(unittest.TestCase):
     def test_a_clean_run_passes_whatever_its_tick_count(self) -> None:
         for ticks in ("1", "190", "4000"):
@@ -192,8 +200,18 @@ class Shot(unittest.TestCase):
         rgb = bytearray(image.rgb)
         rgb[(5 * 300 + 100) * 3:(5 * 300 + 110) * 3] = bytes(30)
         cut = windowsmoke.Image(300, 200, bytes(rgb))
-        self.assertEqual(windowsmoke.shot_reasons(cut, (300, 200), (100, 5, 110, 6)), [])
-        self.assertEqual(len(windowsmoke.shot_reasons(cut, (300, 200), (100, 5, 109, 6))), 1)
+        self.assertEqual(windowsmoke.shot_reasons(cut, (300, 200), [(100, 5, 110, 6)]), [])
+        self.assertEqual(len(windowsmoke.shot_reasons(cut, (300, 200), [(100, 5, 109, 6)])), 1)
+        # Each area is passed over by itself.
+        self.assertEqual(windowsmoke.shot_reasons(cut, (300, 200), [(100, 5, 104, 6), (104, 5, 110, 6)]), [])
+
+    def test_the_content_is_what_two_shots_are_compared_by_and_not_the_margin(self) -> None:
+        image = _framed(300, 200, windowsmoke.clear_color_srgb())
+        # The content's box is a tenth in from each edge, less a pixel.
+        for x, y in ((27, 100), (273, 100), (150, 17), (150, 183)):
+            self.assertEqual(windowsmoke.content(_painted(image, x, y)), windowsmoke.content(image), f"({x}, {y}) is margin")
+        for x, y in ((30, 100), (269, 100), (150, 20), (150, 179)):
+            self.assertNotEqual(windowsmoke.content(_painted(image, x, y)), windowsmoke.content(image), f"({x}, {y}) is content")
 
     def test_a_wrong_size_fails(self) -> None:
         self.assertEqual(len(windowsmoke.shot_reasons(_framed(640, 360, windowsmoke.clear_color_srgb()), (800, 450))), 1)

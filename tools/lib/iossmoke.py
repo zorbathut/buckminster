@@ -32,9 +32,9 @@ def drive_window(device: simulator.Simulator, bundle_id: str, output_dir: str, a
     reasons += [f"back from the background, {reason}" for reason in _screen_reasons(device, returned)]
     later = os.path.join(output_dir, "demo-returned-later.png")
     device.screenshot(later)
-    # The demo's content turns all the time, while the frame it left the screen with would stay as it was.
-    if _read(returned) == _read(later):
-        reasons.append("back from the background, two screenshots in a row are the same: the demo draws no new frames")
+    # The demo's content turns all the time, while the frame it left the screen with would stay as it was. Only the content tells: iOS's home indicator fades over a frozen frame too.
+    if windowsmoke.content(_shot(returned)) == windowsmoke.content(_shot(later)):
+        reasons.append("back from the background, two screenshots in a row show the same content: the demo draws no new frames")
     return reasons
 
 
@@ -50,12 +50,12 @@ def drive_headless(app: simulator.RunningApp) -> list[str]:
 
 def _screen_reasons(device: simulator.Simulator, path: str) -> list[str]:
     device.screenshot(path)
-    return windowsmoke.shot_reasons(websmoke.decode_png(_read(path)), simulator.SCREEN, simulator.CUTOUT)
+    return windowsmoke.shot_reasons(_shot(path), simulator.SCREEN, [simulator.CUTOUT, simulator.HOME_INDICATOR])
 
 
-def _read(path: str) -> bytes:
+def _shot(path: str) -> windowsmoke.Image:
     with open(path, "rb") as handle:
-        return handle.read()
+        return websmoke.decode_png(handle.read())
 
 
 def _await_events(app: simulator.RunningApp, skipped: int, expected: list[str]) -> str | None:
