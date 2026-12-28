@@ -3,6 +3,8 @@ All notable changes to this project will be documented in this file.
 
 ## [unreleased]
 
+## [0.0.2-dev] - 2026-12-29
+
 ### Added
 
 - A scenegraph whose trees clone, save and checksum, with a random stream per tree, overlap-reporting areas, and 2D drawing: sprites, flat rects and a camera (`scene` and `scene-render` packages, `SceneTree`, `Buckminster.Scene.Node`, `Area2D`, `Sprite2D`, `ColorRect`, `Camera2D`).

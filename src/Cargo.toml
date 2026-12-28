@@ -10,7 +10,7 @@ winit = { path = "patches" }
 
 # The engine version, one for both languages: Directory.Build.props reads it from here for the C# assemblies.
 [workspace.package]
-version = "0.0.1-dev"
+version = "0.0.2-dev"
 
 # Third-party crates optimized in the dev build, which runs them 9-25x slower unoptimized (measured on text shaping and PNG decoding): the engine's own crates stay debuggable. Their debug-assertions are off (in a measured PNG decode they cost 13% optimized, all of it inside the png and zlib crates); overflow checks stay on. "*" also covers build scripts and proc-macros, and the threads builds' -Zbuild-std std, which then matches the prebuilt one. Line tables only, to keep their debug info small.
 [profile.dev.package."*"]
