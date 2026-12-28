@@ -545,6 +545,58 @@ class Artifacts(_TempCache):
             provision.resolve_artifact(_session(self.repo), self._artifact(archive, "probe"))
 
 
+def _conda_package(path: str, members: dict[str, bytes | None], prefix: str) -> None:
+    """A conda package of `members`, a None one as a symlink: a zip holding its metadata and, under `prefix`, a zstd-compressed tarball."""
+    tarball = io.BytesIO()
+    with tarfile.open(fileobj=tarball, mode="w") as bundle:
+        for name, contents in members.items():
+            info = tarfile.TarInfo(name)
+            if contents is None:
+                info.type, info.linkname = tarfile.SYMTYPE, "elsewhere"
+            else:
+                info.size = len(contents)
+            bundle.addfile(info, None if contents is None else io.BytesIO(contents))
+    with zipfile.ZipFile(path, "w") as package:
+        package.writestr("metadata.json", "{}")
+        package.writestr(f"{prefix}test-package-1.0-0.tar.zst", provision.zstd_module().compress(tarball.getvalue()))
+
+
+class CondaPackages(_TempCache):
+    def setUp(self) -> None:
+        super().setUp()
+        self.package = os.path.join(self.home, "test-package-1.0-0.conda")
+        self.into = os.path.join(self.home, "into")
+        os.makedirs(self.into)
+
+    def test_only_the_wanted_files_are_unpacked(self) -> None:
+        _conda_package(self.package, {"Library/bin/layer.json": b"kept", "Library/bin/layer.pdb": b"left"}, prefix="pkg-")
+        # Python 3.10.11, the last 3.10 with a Windows installer, has no data filter; newer ones have it hidden here.
+        if hasattr(tarfile, "data_filter"):
+            self.addCleanup(setattr, tarfile, "data_filter", tarfile.data_filter)
+            del tarfile.data_filter
+        provision.extract(self.package, self.into, ("Library/bin/layer.json",))
+        self.assertEqual([name for _, _, files in os.walk(self.into) for name in files], ["layer.json"])
+        with open(os.path.join(self.into, "Library", "bin", "layer.json"), "rb") as handle:
+            self.assertEqual(handle.read(), b"kept")
+
+    def test_a_package_without_its_tarball_is_refused(self) -> None:
+        _conda_package(self.package, {"layer.json": b"kept"}, prefix="info-")
+        with self.assertRaises(provision.Abort):
+            provision.extract(self.package, self.into, ("layer.json",))
+
+    def test_a_wanted_entry_that_is_no_regular_file_is_refused(self) -> None:
+        _conda_package(self.package, {"layer.json": None}, prefix="pkg-")
+        with self.assertRaises(provision.Abort):
+            provision.extract(self.package, self.into, ("layer.json",))
+
+    def test_an_install_missing_a_wanted_file_is_refused(self) -> None:
+        _conda_package(self.package, {"layer.json": b"kept"}, prefix="pkg-")
+        asset = provision.Asset(url=pathlib.Path(self.package).as_uri(), probe="layer.json", keep=("layer.json", "absent"))
+        artifact = provision.Artifact(name="thing", version="1.0", assets={provision.platform_key(): asset}, unsupported="[unsupported]")
+        with self.assertRaisesRegex(provision.Abort, "absent"):
+            provision.resolve_artifact(_session(self.repo), artifact)
+
+
 def _sharing_violation() -> PermissionError:
     """The error Windows raises deleting a file another process holds open, made on any platform."""
     error = PermissionError(13, "The process cannot access the file because it is being used by another process")

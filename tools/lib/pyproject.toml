@@ -6,6 +6,8 @@ python = ">=3.10"
 scons = "^4.8"
 pyright = "^1.1"
 truststore = "^0.10"
+# Unpacks conda packages (provision._extract_conda), as the compression.zstd that Python has from 3.14 on.
+"backports.zstd" = { version = "^1.9", python = "<3.14" }
 
 # Pyright config for `./tool.bat check`. Paths are relative to this file: ".." covers all of tools/, "../../build" the remote test runner (build/README.md), and extraPaths makes `from lib import ...` and build/'s own imports resolve as at runtime (each script's own directory is first on sys.path).
 [tool.pyright]

@@ -7,6 +7,7 @@ import enum
 import functools
 import hashlib
 import http.client
+import importlib
 import os
 import shutil
 import ssl
@@ -16,6 +17,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import types
 import urllib.request
 import zipfile
 from collections.abc import Callable, Generator
@@ -676,22 +678,34 @@ def remove_tree(path: str) -> None:
     shutil.rmtree(path, onerror=writable_then_again)  # pyright: ignore[reportDeprecated]
 
 
+def zstd_module() -> types.ModuleType:
+    """Python's own zstd module, or its backport before 3.14. Imported by name because each exists on one side of 3.14 only, and pyright checks for one version; and here because bootstrap.py imports this module under the system python, before the venv that holds the backport exists."""
+    return importlib.import_module("compression.zstd" if sys.version_info >= (3, 14) else "backports.zstd")
+
+
 def _extract_conda(archive: str, into: str, keep: tuple[str, ...]) -> None:
-    """Unpacks a .conda package's own files: a zip whose pkg- member is a tarball compressed with zstd, which Python reads only from 3.14 on and a current Windows 11's own tar reads. Elsewhere such a package takes a CondaLock, whose installer reads them itself."""
-    if not sys.platform.startswith("win"):
-        raise Abort(f"unpacking {os.path.basename(archive)} is only implemented on Windows, through its own tar")
-    with zipfile.ZipFile(archive) as bundle:
-        (inner,) = [name for name in bundle.namelist() if name.startswith("pkg-") and name.endswith(".tar.zst")]
-        tarball = bundle.extract(inner, into)
-    command = [os.path.join(os.environ["SystemRoot"], "System32", "tar.exe"), "-xf", tarball, "-C", into, *keep]
-    completed = subprocess.run(command, capture_output=True, text=True, errors="replace")
-    if completed.returncode != 0:
-        raise Abort(f"unpacking {os.path.basename(archive)} failed: `{' '.join(command)}` exited {completed.returncode}: {completed.stderr.strip()}\nIts contents are compressed with zstd, which the tar of an early Windows 11 may not read; update Windows.")
-    os.remove(tarball)
+    """Unpacks the files `keep` names from a .conda package: a zip whose pkg- member is a tarball compressed with zstd. Each is written to the path `keep` gives it, so this needs no tarfile data filter, which the last Python 3.10 with a Windows installer lacks."""
+    if not keep:
+        raise ValueError(f"unpacking {archive} needs the names of the files to keep")
+    with zipfile.ZipFile(archive) as package:
+        inner = [name for name in package.namelist() if name.startswith("pkg-") and name.endswith(".tar.zst")]
+        if len(inner) != 1:
+            raise Abort(f"{os.path.basename(archive)} isn't a conda package: it holds {len(inner)} pkg-*.tar.zst files where a package has one")
+        with package.open(inner[0]) as compressed, zstd_module().open(compressed) as tarball, tarfile.open(fileobj=tarball, mode="r|") as bundle:
+            for member in bundle:
+                if member.name not in keep:
+                    continue
+                contents = bundle.extractfile(member) if member.isreg() else None
+                if contents is None:
+                    raise Abort(f"{member.name} in {os.path.basename(archive)} isn't a regular file, the only kind unpacked from a conda package")
+                path = os.path.join(into, member.name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as out:
+                    shutil.copyfileobj(contents, out)
 
 
 def extract(archive: str, into: str, keep: tuple[str, ...] = ()) -> None:
-    """Unpacks a .zip, a tarball or a conda package, only the members `keep` names when it names any, keeping POSIX permission bits from zips (zipfile drops them, and Chrome's helpers must stay executable)."""
+    """Unpacks a .zip, a tarball or a conda package, only the members `keep` names when it names any (a conda package needs them named), keeping POSIX permission bits from zips (zipfile drops them, and Chrome's helpers must stay executable)."""
     wanted = set(keep)
     if archive.endswith(".zip"):
         with zipfile.ZipFile(archive) as bundle:
