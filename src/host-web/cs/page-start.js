@@ -3,33 +3,33 @@
 // The player's words per diagnosis, as host.js's renderFailureCopy.
 const startFailureCopy = {
     'browser-too-old': {
-        title: '[PLACEHOLDER-COPY: This browser is too old to run this game]',
-        paragraphs: ['[PLACEHOLDER-COPY: This game needs a feature this browser doesn\'t have. Updating the browser, or the system it came with, may let it run.]'],
+        title: 'This browser is too old to run this game',
+        paragraphs: ['This game needs a feature that this browser doesn\'t have. Updating the browser or the device may help.'],
         steps: [],
     },
     'wasm-off': {
-        title: '[PLACEHOLDER-COPY: WebAssembly is turned off in this browser]',
-        paragraphs: ['[PLACEHOLDER-COPY: This game runs on WebAssembly, which this browser has turned off. Lockdown Mode on Apple\'s devices does that, and so can a browser\'s settings or whoever manages this device.]'],
+        title: 'WebAssembly is turned off in this browser',
+        paragraphs: ['This game runs on WebAssembly, which this browser has turned off. Lockdown Mode on Apple\'s devices does that, and so can a browser\'s settings or whoever manages this device.'],
         steps: [],
     },
     'insecure-context': {
-        title: '[PLACEHOLDER-COPY: This game can\'t run on this page]',
-        paragraphs: ['[PLACEHOLDER-COPY: This game needs features browsers offer only to secure pages (https, or a page on this computer), and this page isn\'t one. Whoever hosts the game needs to serve it over https.]'],
+        title: 'This game can\'t run on this page',
+        paragraphs: ['This game needs features browsers offer only to secure pages (https, or a page on this computer), and this page isn\'t one. Whoever hosts the game needs to serve it over https.'],
         steps: [],
     },
     'not-isolated': {
-        title: '[PLACEHOLDER-COPY: This game can\'t run on this page]',
-        paragraphs: ['[PLACEHOLDER-COPY: This game uses threads, which browsers allow only on pages served with the headers Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp. Whoever hosts the game needs to add them.]'],
+        title: 'This game can\'t run on this page',
+        paragraphs: ['This game uses threads, which browsers allow only on pages served with the headers Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp. Whoever hosts the game needs to add them.'],
         steps: [],
     },
     'runtime': {
-        title: '[PLACEHOLDER-COPY: This game couldn\'t start]',
-        paragraphs: ['[PLACEHOLDER-COPY: Something kept the game from loading. Reloading the page may help. The details below are what went wrong; include them if you report this.]'],
+        title: 'This game couldn\'t start',
+        paragraphs: ['Something kept the game from loading. Reloading the page may help. The details below are what went wrong; include them if you report this.'],
         steps: [],
     },
     'project': {
-        title: '[PLACEHOLDER-COPY: This game stopped with an error]',
-        paragraphs: ['[PLACEHOLDER-COPY: Reloading the page may help. The details below are what went wrong; include them if you report this.]'],
+        title: 'This game stopped with an error',
+        paragraphs: ['The game broke in some way. Reloading the page may help. The details below are what went wrong; include them if you report this.'],
         steps: [],
     },
 };

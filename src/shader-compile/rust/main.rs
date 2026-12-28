@@ -482,7 +482,7 @@ fn vulkan_layout_warnings(module: &naga::Module, info: &ModuleInfo) -> Result<Ve
             );
         }
         warnings.push(format!(
-            "[PLACEHOLDER-COPY: entry point '{}' keeps a struct or array in a local or static variable, or indexes an array with a value known only at run time (naga's variables: {which}). On desktop Vulkan the provider compiles that to SPIR-V Vulkan forbids (explicit layout on a Function or Private variable's type, gfx-rs/wgpu#7696): drivers accept it today, but a stricter one could refuse the shader. A constant table can move into a cbuffer.]",
+            "entry point '{}' keeps a struct or array in a local or static variable, or indexes an array with a value known only at run time (naga's variables: {which}). On desktop Vulkan the provider compiles that to SPIR-V Vulkan forbids (explicit layout on a Function or Private variable's type, gfx-rs/wgpu#7696): drivers accept it today, but a stricter one could refuse the shader. A constant table can move into a cbuffer.",
             entry.name
         ));
     }

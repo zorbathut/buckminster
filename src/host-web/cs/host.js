@@ -933,8 +933,8 @@ const renderFailureCopy = {
         steps: [],
     },
     'apple-refused': {
-        title: '[PLACEHOLDER-COPY: The browser wouldn\'t give this game a graphics device]',
-        paragraphs: ['[PLACEHOLDER-COPY: This game draws with WebGPU, which this browser has but wouldn\'t start. Updating this device\'s system may help.]'],
+        title: 'The browser wouldn\'t give this game a graphics device',
+        paragraphs: ['This game draws with WebGPU, which this browser has but wouldn\'t start. Updating may help.'],
         steps: [],
     },
     'unknown': {
