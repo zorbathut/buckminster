@@ -105,8 +105,9 @@ class Follow(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             paths = [os.path.join(directory, name) for name in ("out", "err")]
             for path, text in zip(paths, ("né\n", "oops\n")):
-                with open(path, "w", encoding="utf-8") as handle:
-                    handle.write(text)
+                # As bytes, since Windows would write its own line ends.
+                with open(path, "wb") as handle:
+                    handle.write(text.encode("utf-8"))
             app = simulator.RunningApp("UDID", "id", 1, paths[0], paths[1], 0.0)
             out, err = io.StringIO(), io.StringIO()
             with unittest.mock.patch.object(simulator.RunningApp, "running", return_value=False):
