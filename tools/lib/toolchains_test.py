@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from lib import androidprocessor
 from lib import androidsdk
 from lib import provision
 from lib import softvulkan
@@ -109,6 +110,16 @@ class DownloadTables(unittest.TestCase):
             assert isinstance(asset, provision.Asset)
             self.assertIn(f"/{artifact.version}/", asset.url)
             self.assertIn("simulator", asset.url)
+
+    def test_androids_wgpu_natives_are_the_same_release_and_apart(self) -> None:
+        artifacts = [toolchains.wgpu_native_android_artifact(processor) for processor in androidprocessor.ALL]
+        self.assertEqual(len({artifact.name for artifact in artifacts}), len(artifacts))
+        for processor, artifact in zip(androidprocessor.ALL, artifacts, strict=True):
+            self.assertEqual(artifact.version, toolchains.wgpu_native_artifact().version)
+            for asset in artifact.assets.values():
+                assert isinstance(asset, provision.Asset)
+                self.assertIn(f"/{artifact.version}/", asset.url)
+                self.assertIn(processor.arch, asset.url)
 
     def test_the_vulkan_layer_is_pinned_for_linux_and_windows(self) -> None:
         # No sudo for the layer (owner, 2026-12-20): every platform with Vulkan provisions it, at the pinned SDK version.

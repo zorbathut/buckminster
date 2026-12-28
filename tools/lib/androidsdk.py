@@ -52,17 +52,28 @@ PLATFORM_TOOLS = _package("platform-tools", "platform-tools", "37.0.3", "platfor
 EMULATOR = _package("emulator", "emulator", "37.3.10", "emulator-linux_x64-16970787.zip", "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26", "emulator", "emulator")
 SYSTEM_IMAGE = _package("system-images/android-36/google_apis/x86_64", "system-image-36-google-apis", "7", "sys-img/google_apis/x86_64-36_r07.zip", "b1bb0769d0bed7698e61f203d7dc9bf6e7c37cd01a39d0d8788a11186bc78160", "x86_64", "system.img")
 
+PLATFORM = _package("platforms/android-37.0", "platform-37.0", "2", "platform-37.0_r02.zip", "840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d", "android-37.0", "android.jar")
+BUILD_TOOLS = _package("build-tools/36.1.0", "build-tools", "36.1.0", "build-tools_r36.1_linux.zip", "a7b5889e4a79fcf3b0976bef40d401f4240fb1eed891d9d91169da1111e11d78", "android-16", "zipalign")
+NDK = _package("ndk/28.2.13676358", "ndk", "28.2.13676358", "android-ndk-r28c-linux.zip", "dfb20d396df28ca02a8c708314b814a4d961dc9074f9a161932746f815aa552f", "android-ndk-r28c", "source.properties")
+
 # What a virtual device needs (lib/androidemulator.py).
 DEVICE_PACKAGES = (PLATFORM_TOOLS, EMULATOR, SYSTEM_IMAGE)
+# What building an app does: the platform src/host-android-app names as its TargetFramework, the tools .NET's android workload packages it with, and the NDK that links its native code. The workload's version decides which of the first two it takes.
+BUILD_PACKAGES = (PLATFORM_TOOLS, PLATFORM, BUILD_TOOLS, NDK)
 
 
 def _accepted_file() -> str:
     return os.path.join(provision.user_cache_root(), _ACCEPTED_FILE)
 
 
+def supported() -> bool:
+    """Whether there are packages for this kind of machine."""
+    return provision.platform_key() in EMULATOR.artifact.assets
+
+
 def unusable() -> str | None:
     """Why this machine can't run a virtual device, or None: there are no packages for it, the license isn't accepted (not_accepted), or the account can't use KVM. Where ACCEPT_ENV names the license, missing KVM is no reason to leave the device out: a build server set up for the Android tests must fail without it, not quietly stop running them, so what needs the device goes on to its provisioning, which refuses (toolchains)."""
-    if provision.platform_key() not in EMULATOR.artifact.assets:
+    if not supported():
         return LINUX_ONLY
     refused = not_accepted()
     if refused is None and not kvm_usable() and not os.environ.get(ACCEPT_ENV):

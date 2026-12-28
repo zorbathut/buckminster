@@ -12,6 +12,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 
+from lib import androidprocessor
 from lib import androidsdk
 from lib import binaryid
 from lib import dxc
@@ -38,6 +39,12 @@ class Need(enum.Enum):
     # The Android emulator and what a virtual device runs on (lib/androidsdk.py DEVICE_PACKAGES), under Google's license, which the user accepts first.
     ANDROID_DEVICE = "android-device"
     CHROMIUM_ANDROID = "chromium-android"
+    # What building an Android app takes beyond a desktop one, Google's part of it (lib/androidsdk.py BUILD_PACKAGES) under the same license: with it come .NET's android workload, where .NET is needed too, wgpu-native's builds for Android, and Rust's std for them.
+    ANDROID_BUILD = "android-build"
+    # The Java that Google's build tools run on.
+    JDK = "jdk"
+    # Rust's std for the emulator, which is all that linting for Android takes.
+    ANDROID_LINT = "android-lint"
     WINDOWED_SMOKE = "windowed-smoke"
     # A software Vulkan driver, for native rendering on machines with no GPU: lavapipe on Linux.
     SOFTWARE_VULKAN = "software-vulkan"
@@ -79,8 +86,8 @@ def command_needs(command: str) -> frozenset[Need] | None:
     return frozenset(need for need in needs if isinstance(need, Need))  # pyright: ignore[reportUnknownVariableType]
 
 
-# What every Android need waits on (androidsdk.unusable).
-ANDROID_NEEDS = frozenset({Need.ANDROID_DEVICE, Need.CHROMIUM_ANDROID})
+# What every Android need waits on (androidsdk.unusable), and the JDK, which only they have a use for.
+ANDROID_NEEDS = frozenset({Need.ANDROID_DEVICE, Need.ANDROID_BUILD, Need.JDK, Need.CHROMIUM_ANDROID})
 
 
 def without_unusable_android(needs: frozenset[Need]) -> frozenset[Need]:
@@ -156,6 +163,16 @@ class Toolchains:
         return self._get(Need.CHROMIUM_ANDROID)
 
     @property
+    def android_build_sdk(self) -> str:
+        """The root of the SDK packages that build an app, the NDK among them."""
+        return self._get(Need.ANDROID_BUILD)
+
+    @property
+    def jdk(self) -> str:
+        """The root of a JDK, as JAVA_HOME names one."""
+        return self._get(Need.JDK)
+
+    @property
     def vulkan_layer_dir(self) -> str | None:
         """The dir holding a Vulkan validation layer the loader wouldn't find by itself, for VK_ADD_LAYER_PATH; None where the system's is found without it."""
         return self._get(Need.GPU_VALIDATION) or None
@@ -226,6 +243,14 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.ANDROID_DEVICE] = androidsdk.ensure(session, androidsdk.DEVICE_PACKAGES)
         if Need.CHROMIUM_ANDROID in needs:
             resolved[Need.CHROMIUM_ANDROID] = os.path.join(provision.resolve_artifact(session, CHROMIUM_ANDROID), provision.artifact_asset(CHROMIUM_ANDROID).probe)
+        if Need.ANDROID_BUILD in needs:
+            resolved[Need.ANDROID_BUILD] = androidsdk.ensure(session, androidsdk.BUILD_PACKAGES)
+            for processor in androidprocessor.ALL:
+                _checked_wgpu_native(session, wgpu_native_android_artifact(processor))
+            if Need.DOTNET in needs:
+                _ensure_android_workload(session, resolved[Need.DOTNET])
+        if Need.JDK in needs:
+            resolved[Need.JDK] = os.path.join(provision.resolve_artifact(session, _JDK), _JDK_TOP)
         # The browsers' no-sync shim is built from source (lib/nosync.py), with the compiler Rust's linker needs.
         browsers_here = (Need.CHROME in needs or Need.FIREFOX in needs) and sys.platform.startswith("linux")
         if browsers_here and _COMPILER not in prerequisites and _CXX_COMPILER not in prerequisites:
@@ -256,6 +281,11 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
         # After the prerequisites too: installing it runs the developer tools.
         if Need.IOS_SIMULATOR_NATIVE in needs:
             _ensure_rust_target(session, resolved[Need.RUST], notices.IOS_SIMULATOR_TRIPLE)
+        if Need.ANDROID_LINT in needs:
+            _ensure_rust_target(session, resolved[Need.RUST], androidprocessor.EMULATOR.triple)
+        if Need.ANDROID_BUILD in needs and Need.RUST in needs:
+            for processor in androidprocessor.ALL:
+                _ensure_rust_target(session, resolved[Need.RUST], processor.triple)
         if Need.IOS_SIMULATOR_NATIVE in needs and sys.platform.startswith("darwin"):
             resolved[Need.IOS_SIMULATOR_NATIVE] = _checked_wgpu_native(session, wgpu_native_ios_simulator_artifact())
             if WGPU_NATIVE_OVERRIDE in os.environ:
@@ -276,7 +306,13 @@ def tool_env(tc: Toolchains) -> dict[str, str]:
     # Only builds that link wasm resolve it; a build step that reads it unset fails naming the variable (buildtargets._tool_env).
     if tc.has(Need.EMDAWNWEBGPU):
         env["BUCKMINSTER_EMDAWNWEBGPU"] = tc.emdawnwebgpu
+    if tc.has(Need.ANDROID_BUILD):
+        env["BUCKMINSTER_ANDROID_NDK"] = android_ndk(tc)
     return env
+
+
+def android_ndk(tc: Toolchains) -> str:
+    return os.path.join(tc.android_build_sdk, *androidsdk.NDK.path.split("/"))
 
 
 def _exe(name: str) -> str:
@@ -691,15 +727,19 @@ def _dotnet_satisfies(dotnet: str) -> bool:
     return result.returncode == 0
 
 
-def _has_wasm_workload(dotnet: str) -> bool:
+def _has_workload(dotnet: str, workload: str) -> bool:
     try:
         result = util.run_console_text([dotnet, "workload", "list"], cwd=util.repo_root(), timeout=120)
     except (subprocess.TimeoutExpired, OSError) as error:
-        raise provision.Abort(f"`{dotnet} workload list` failed ({error}); cannot verify the wasm-tools workload")
+        raise provision.Abort(f"`{dotnet} workload list` failed ({error}); cannot verify the {workload} workload")
     if result.returncode != 0:
-        raise provision.Abort(f"`{dotnet} workload list` failed; cannot verify the wasm-tools workload. Check the .NET SDK installation.")
+        raise provision.Abort(f"`{dotnet} workload list` failed; cannot verify the {workload} workload. Check the .NET SDK installation.")
     # Whole-token match: "wasm-tools-net8"/"-net9" are distinct down-level workload IDs and must not satisfy this check.
-    return re.search(r"^wasm-tools(\s|$)", result.stdout, re.MULTILINE) is not None
+    return re.search(rf"^{re.escape(workload)}(\s|$)", result.stdout, re.MULTILINE) is not None
+
+
+def _has_wasm_workload(dotnet: str) -> bool:
+    return _has_workload(dotnet, "wasm-tools")
 
 
 def _sdk_root(dotnet: str) -> str:
@@ -799,6 +839,21 @@ def _install_wasm_workload(session: provision.Session, dotnet: str) -> None:
             return
         print(f"wasm-tools workload not installed; installing it into the SDK at {root}.")
         util.run([dotnet, "workload", "install", "wasm-tools"], cwd=util.repo_root())
+
+
+def _ensure_android_workload(session: provision.Session, dotnet: str) -> None:
+    """.NET's android workload, in the SDK already chosen, beside the wasm one."""
+    if _has_workload(dotnet, "android"):
+        return
+    root = _sdk_root(dotnet)
+    if not provision.writable_dir(root):
+        raise provision.Abort(f"building for Android needs .NET's android workload, and installing it into the SDK at {root} needs admin rights; run `{dotnet} workload install android --skip-manifest-update` there as its owner")
+    with session.lock(_install_root_of(session, root)):
+        if _has_workload(dotnet, "android"):
+            return
+        print(f"android workload not installed; installing it into the SDK at {root}, about 3.3 GB.")
+        # Without the flag it may take newer manifests, and with them other versions of the wasm workload and its Emscripten.
+        util.run([dotnet, "workload", "install", "android", "--skip-manifest-update"], cwd=util.repo_root())
 
 
 def emsdk_env(dotnet: str) -> dict[str, str]:
@@ -922,6 +977,13 @@ def wgpu_native_ios_simulator_artifact() -> provision.Artifact:
     return provision.Artifact(name="wgpu-native-ios-simulator", version=tag, assets={("darwin", Arch.ARM64): asset}, unsupported="The iOS Simulator builds only on a Mac with Apple silicon.")
 
 
+def wgpu_native_android_artifact(processor: androidprocessor.Processor) -> provision.Artifact:
+    """The same release's build for Android on `processor`, an install of its own, as the simulator's is."""
+    tag = _wgpu_native_pin()
+    asset = provision.Asset(url=f"https://github.com/gfx-rs/wgpu-native/releases/download/{tag}/wgpu-android-{processor.arch}-release.zip", probe="lib")
+    return provision.Artifact(name=f"wgpu-native-android-{processor.arch}", version=tag, assets={("linux", Arch.X64): asset}, unsupported=androidsdk.LINUX_ONLY)
+
+
 def _relocatable_wgpu_native(install: str) -> None:
     """The release's library names itself by its path on the machine that built it, which everything linking it would then load it from; named by rpath instead, each says where it is. Changing a library breaks its signature, without which the simulator won't load it, so it is signed again, ad hoc."""
     library = os.path.join(install, "lib", "libwgpu_native.dylib")
@@ -992,11 +1054,36 @@ def find_wgpu_native_ios_simulator() -> str:
     return found
 
 
+def find_wgpu_native_android(processor: androidprocessor.Processor) -> str:
+    """find_wgpu_native for Android on `processor`."""
+    found = provision.find_artifact(wgpu_native_android_artifact(processor), [provision.local_root(util.repo_root()), provision.user_cache_root()])
+    if found is None:
+        raise RuntimeError(f"wgpu-native's Android build for {processor.arch} is not provisioned; run builds via ./tool.bat, which provisions it first")
+    return found
+
+
 def wgpu_native_notices(triple: str) -> notices.Component:
     """The committed notices of the pinned wgpu-native release for `triple`, the library a desktop build copies beside the game."""
     if os.environ.get(WGPU_NATIVE_OVERRIDE) is not None:
         print(f"Warning: {WGPU_NATIVE_OVERRIDE} points the build at a wgpu-native of your own; the notices describe the {_wgpu_native_pin()} release, not that build.")
     return notices.wgpu_native_component(_wgpu_native_pin(), triple)
+
+
+# --- The JDK (Android's build tools run on it) ---
+
+
+# Eclipse Temurin, OpenJDK's most used build: never the machine's own Java, whose version .NET's android workload may refuse. Bumping: the newest 21 at https://adoptium.net/temurin/releases, whose page lists the checksum, then rerun the Android rows.
+_JDK_VERSION = "21.0.13.1+2"
+_JDK_SHA256 = "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"
+_JDK_TOP = f"jdk-{_JDK_VERSION}"
+_JDK_ARCHIVE = f"OpenJDK21U-jdk_x64_linux_hotspot_{_JDK_VERSION.replace('+', '_')}.tar.gz"
+_JDK = provision.Artifact(
+    name="jdk",
+    version=_JDK_VERSION,
+    assets={("linux", Arch.X64): provision.Asset(url=f"https://github.com/adoptium/temurin21-binaries/releases/download/{_JDK_TOP.replace('+', '%2B')}/{_JDK_ARCHIVE}", probe=os.path.join(_JDK_TOP, "bin", "javac"))},
+    unsupported=androidsdk.LINUX_ONLY,
+    sha256=lambda url: _JDK_SHA256,
+)
 
 
 # --- The iOS Simulator (Xcode's) ---

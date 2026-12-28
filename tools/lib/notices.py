@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import cast
 
+from lib import androidprocessor
 from lib import patchedcrates
 from lib import rustc
 from lib import util
@@ -514,8 +515,10 @@ def native_notices(cargo: str, roots: tuple[str, ...], triple: str, features: li
 IOS_SIMULATOR_TRIPLE = "aarch64-apple-ios-sim"
 # The desktop triples the engine supports.
 DESKTOP_TRIPLES = ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", "aarch64-apple-darwin")
+# An Android phone's, and the emulator's.
+ANDROID_TRIPLES = tuple(processor.triple for processor in androidprocessor.ALL)
 # The release triples whose wgpu-native notices are committed (one file each), for each target that ships wgpu-native. The release CI builds each with `cargo build --release --target <triple>` and default features (wgpu-native's Makefile and .github/workflows/cd.yml), which is the resolution shipped_crates reproduces.
-WGPU_NATIVE_TRIPLES = (*DESKTOP_TRIPLES, IOS_SIMULATOR_TRIPLE)
+WGPU_NATIVE_TRIPLES = (*DESKTOP_TRIPLES, IOS_SIMULATOR_TRIPLE, *ANDROID_TRIPLES)
 _WGPU_NATIVE_HEADER = re.compile(r"^wgpu-native (?P<tag>\S+): third-party notices \((?P<triple>[^)]+)\)$")
 
 

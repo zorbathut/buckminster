@@ -15,6 +15,7 @@ import zipfile
 from collections.abc import Callable
 from unittest import mock
 
+from lib import androidprocessor
 from lib import provision
 from lib import toolchains
 from lib import util
@@ -699,6 +700,11 @@ class BuildScriptAgreement(unittest.TestCase):
         self.assertEqual(local.group(1), provision.LOCAL_DIRNAME)
         self.assertEqual(name.group(1), toolchains.wgpu_native_artifact().name)
         self.assertEqual(simulator.group(1), toolchains.wgpu_native_ios_simulator_artifact().name)
+        android = re.search(r'const ARTIFACT_NAME_ANDROID: &str = "([^"]+)";', source)
+        assert android is not None
+        for processor in androidprocessor.ALL:
+            # CARGO_CFG_TARGET_ARCH, which build.rs appends, is a triple's first part for both.
+            self.assertEqual(f"{android.group(1)}-{processor.triple.split('-')[0]}", toolchains.wgpu_native_android_artifact(processor).name)
         # The user cache root's last component; the platform dirs above it mirror user_cache_root's.
         self.assertEqual(os.path.basename(provision.user_cache_root()), "buckminster")
         self.assertIn('root.join("buckminster")', source)

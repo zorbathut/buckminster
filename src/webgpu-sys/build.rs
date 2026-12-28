@@ -1,7 +1,7 @@
 //! Links the provisioned wgpu-native shared library, the native WebGPU provider. Dynamic because the static archive bundles its own Rust std, which collides with any Rust consumer's (rust_eh_personality).
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() {
     // On emscripten the provider is emdawnwebgpu, linked into the .NET wasm publish (M7); there is nothing to resolve or link here.
@@ -34,6 +34,28 @@ fn main() {
         "macos" | "ios" => "libwgpu_native.dylib",
         _ => "libwgpu_native.so",
     };
+    // Android's builds are artifacts of their own, one per processor, which the tool provisions for whoever builds for Android. Elsewhere a build for it is a lint (tools/check.py), as for iOS above: without one this names nothing, and a link says what it lacks.
+    if target_os == "android" {
+        let name = format!(
+            "{ARTIFACT_NAME_ANDROID}-{}",
+            env::var("CARGO_CFG_TARGET_ARCH")
+                .expect("cargo always sets CARGO_CFG_TARGET_ARCH for build scripts")
+        );
+        let lib_dirs = artifact_dirs(&manifest_dir, &name, &tag).map(|dir| dir.join("lib"));
+        for dir in &lib_dirs {
+            // The missing too, or one installed later would go unseen.
+            println!("cargo:rerun-if-changed={}", dir.join(lib_file).display());
+        }
+        println!("cargo:rustc-link-lib=dylib=wgpu_native");
+        match lib_dirs.iter().find(|dir| dir.join(lib_file).exists()) {
+            Some(dir) => {
+                println!("cargo:rustc-link-search=native={}", dir.display());
+                println!("cargo:libdir={}", dir.display());
+            }
+            None => println!("cargo:libdir="),
+        }
+        return;
+    }
     // The simulator's build is an artifact of its own, and the override names a build for the host, which it can't stand in for.
     let (artifact_name, override_dir) = if target_os == "ios" {
         assert_eq!(
@@ -48,15 +70,7 @@ fn main() {
     // The tool's probe order (tools/lib/toolchains.py, provision.py): the override, then the checkout's .tools/ (in a worktree, a link to the main checkout's), then the user cache. The first holding the library wins.
     let candidates: Vec<PathBuf> = match override_dir {
         Some(dir) => vec![PathBuf::from(dir)],
-        None => vec![
-            manifest_dir
-                .join("..")
-                .join("..")
-                .join(LOCAL_DIRNAME)
-                .join(artifact_name)
-                .join(&tag),
-            user_cache_dir().join(artifact_name).join(&tag),
-        ],
+        None => artifact_dirs(&manifest_dir, artifact_name, &tag).to_vec(),
     };
     let Some(artifact_dir) = candidates
         .iter()
@@ -96,10 +110,17 @@ fn main() {
     }
 }
 
+// Where the tool installs an artifact: the checkout's root, then the user's.
+fn artifact_dirs(manifest_dir: &Path, name: &str, tag: &str) -> [PathBuf; 2] {
+    let local = manifest_dir.join("..").join("..").join(LOCAL_DIRNAME);
+    [local, user_cache_dir()].map(|root| root.join(name).join(tag))
+}
+
 // Must match tools/lib/provision.py's LOCAL_DIRNAME and the artifact names in tools/lib/toolchains.py (provision_test pins them).
 const LOCAL_DIRNAME: &str = ".tools";
 const ARTIFACT_NAME: &str = "wgpu-native";
 const ARTIFACT_NAME_IOS_SIMULATOR: &str = "wgpu-native-ios-simulator";
+const ARTIFACT_NAME_ANDROID: &str = "wgpu-native-android";
 
 // cfg!(target_os) in a build script reflects the build machine, which is right for locating its cache.
 fn user_cache_dir() -> PathBuf {
