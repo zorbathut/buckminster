@@ -107,7 +107,7 @@ def lavapipe_artifact(repo: str) -> provision.Artifact:
     for subdir in sorted(SUBDIRS.values()):
         with open(lock_path(repo, subdir), "rb") as handle:
             digest.update(handle.read())
-    assets: dict[tuple[str, Arch], provision.Asset | provision.SourceBuild | provision.Installer | provision.CondaLock] = {key: provision.CondaLock(lock=lock_path(repo, subdir), installer=MICROMAMBA, installer_executable=MICROMAMBA_EXECUTABLE, finish=finish_install, probe=_MANIFEST) for key, subdir in SUBDIRS.items()}
+    assets: dict[tuple[str, Arch], provision.Asset | provision.SourceBuild | provision.CondaLock] = {key: provision.CondaLock(lock=lock_path(repo, subdir), installer=MICROMAMBA, installer_executable=MICROMAMBA_EXECUTABLE, finish=finish_install, probe=_MANIFEST) for key, subdir in SUBDIRS.items()}
     return provision.Artifact(name="lavapipe", version=f"{MESA}-{digest.hexdigest()[:12]}-{_FINISH}", assets=assets, unsupported="install lavapipe with your package manager (mesa's Vulkan drivers).")
 
 
