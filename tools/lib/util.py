@@ -39,6 +39,12 @@ class GitError(Exception):
     """git failed to list a tree's files: no git, or a tree without git metadata (an extracted archive)."""
 
 
+def is_under(path: str, root: str) -> bool:
+    """Whether `path` is `root` or lies inside it, links resolved and in the platform's letter case. Not by os.path.commonpath, which raises for paths on two drives, as Windows checkouts and per-user installs often are."""
+    path, root = (os.path.normcase(os.path.realpath(each)) for each in (path, root))
+    return path == root or path.startswith(root.rstrip(os.path.sep) + os.path.sep)
+
+
 def git_ls_files(tree: str, args: list[str]) -> list[str]:
     """The paths `git ls-files <args>` lists in tree, relative to it and '/'-separated, in git's order. Every tool lists files through here (tools/lib/conventions.py refuses a direct call): NUL-separated, so a path with spaces or one git would quote comes through whole, and decoded as file names are (os.fsdecode), not in the locale's encoding, which is cp1252 on Windows where git writes UTF-8."""
     try:

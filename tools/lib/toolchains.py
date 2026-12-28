@@ -490,8 +490,7 @@ def _rustup_add(session: provision.Session, cargo: str, sysroot: str, arguments:
     """`rustup <arguments>` on the pinned toolchain, unless what it adds is `present`. rustup installs into the toolchain every checkout's cargo uses; the lock of the install root that holds the toolchain (a local rustup's, or the user-wide one for the user's rustup, which every worktree shares) keeps two tool runs from adding to it at once."""
     # The rustup beside the cargo proxy _ensure_cargo returned; cwd src/, so it lands in the rust-toolchain.toml pin.
     rustup = os.path.join(os.path.dirname(cargo), _exe("rustup"))
-    local = provision.local_root(session.repo)
-    with session.lock(local if os.path.commonpath([os.path.realpath(sysroot), os.path.realpath(local)]) == os.path.realpath(local) else provision.user_cache_root()):
+    with session.lock(_install_root_of(session, sysroot)):
         if not present():
             util.run([rustup, *arguments], cwd=os.path.join(session.repo, "src"))
 
@@ -676,11 +675,9 @@ def _sdk_root(dotnet: str) -> str:
 
 
 def _install_root_of(session: provision.Session, path: str) -> str:
-    """The install root whose lock guards installs into `path`: the local root for anything under it, the user cache root otherwise (~/.dotnet, a system SDK getting its workload), so lock files only ever land in directories the tool owns."""
-    local = os.path.normcase(os.path.realpath(provision.local_root(session.repo)))
-    if os.path.normcase(os.path.realpath(path)).startswith(local + os.sep):
-        return provision.local_root(session.repo)
-    return provision.user_cache_root()
+    """The install root whose lock guards installs into `path`: the local root for anything under it, the user cache root otherwise (~/.dotnet, a system SDK getting its workload, the user's rustup), so lock files only ever land in directories the tool owns."""
+    local = provision.local_root(session.repo)
+    return local if util.is_under(path, local) else provision.user_cache_root()
 
 
 def _ensure_dotnet(session: provision.Session) -> str:

@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from typing import Any
 
+from lib import util
+
 # Each kind of threaded wasm build, by the dir name its target and build dirs are named for: the staticlib the threaded web variants link, and test-all's Rust threads test cell (buildtargets.threads_cargo).
 THREADED = ("threads", "threads-tests")
 # Each kind of export build (buildtargets.export_cargo): the release-profile native libraries every export target builds, and the threaded web export's staticlib, whose std is rebuilt with atomics as THREADED's is.
@@ -142,7 +144,6 @@ def trybuild_build_dirs(repo_root: str, cargo: str, env: dict[str, str]) -> list
     """The build dirs cargo gives trybuild's workspaces under `env` that lie outside the engine's target dir (under {workspace-path-hash}, each its own; with no build dir configured, none), sorted. Each is asked through a fresh `[workspace]` manifest at the workspace's path, since cargo names a build dir by the manifest's path alone and a crash may have zeroed or lost the one trybuild wrote; for a crash recovery only, which deletes the target dir, those manifests with it, next. Raises MetadataError when cargo can't say."""
     report = _metadata(repo_root, cargo, env, None)
     names = sorted(package["name"] for package in report["packages"] if any(dependency["name"] == "trybuild" for dependency in package["dependencies"]))
-    target_real = os.path.normcase(os.path.realpath(target_dir(repo_root)))
     dirs: list[str] = []
     for name in names:
         workspace = os.path.join(target_dir(repo_root), *TRYBUILD_DIR, name)
@@ -151,8 +152,7 @@ def trybuild_build_dirs(repo_root: str, cargo: str, env: dict[str, str]) -> list
         with open(manifest, "w", encoding="utf-8") as handle:
             handle.write("[workspace]\n")
         built = _dirs(_metadata(repo_root, cargo, env, manifest))[1]
-        built_real = os.path.normcase(os.path.realpath(built))
-        if os.path.commonpath([built_real, target_real]) != target_real:
+        if not util.is_under(built, target_dir(repo_root)):
             dirs.append(built)
     return sorted(set(dirs))
 

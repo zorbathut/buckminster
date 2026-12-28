@@ -1,12 +1,30 @@
-"""Unit tests for util's git listing."""
+"""Unit tests for util's path test and git listing."""
 
+import ntpath
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from lib import util
+
+
+class IsUnder(unittest.TestCase):
+    def test_the_root_and_what_is_inside_it_are_and_a_sibling_sharing_its_name_is_not(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            self.assertTrue(util.is_under(root, root))
+            self.assertTrue(util.is_under(os.path.join(root, "a", "b"), root))
+            self.assertFalse(util.is_under(root + "-other", root))
+            self.assertFalse(util.is_under(os.path.dirname(root), root))
+
+    # With Windows' path rules on every platform, where paths may have no common root at all.
+    @mock.patch.object(os, "path", ntpath)
+    def test_a_path_on_another_drive_is_not(self) -> None:
+        self.assertFalse(util.is_under(r"C:\Users\someone\.rustup\toolchains\1.0", r"D:\checkout\.tools"))
+        self.assertTrue(util.is_under(r"d:\Checkout\.tools\rustup", r"D:\checkout\.tools"))
+        self.assertTrue(util.is_under(r"D:\checkout", "D:\\"))
 
 
 class GitLsFiles(unittest.TestCase):

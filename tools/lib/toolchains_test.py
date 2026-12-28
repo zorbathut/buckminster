@@ -2,8 +2,10 @@
 
 # pyright: reportPrivateUsage=false
 
+import contextlib
 import io
 import json
+import ntpath
 import os
 import re
 import stat
@@ -379,6 +381,17 @@ class Probes(unittest.TestCase):
 
         with mock.patch.object(toolchains, "_install_dotnet", side_effect=install):
             self.assertEqual(toolchains._ensure_dotnet(self.session), os.path.join(local_dir, "dotnet"))
+
+
+class RustupLock(unittest.TestCase):
+    # With Windows' path rules on every platform: a checkout on one drive and the user's rustup on another, as GitHub's Windows runner has them.
+    @mock.patch.object(os, "path", ntpath)
+    def test_a_toolchain_on_another_drive_is_added_to_under_the_user_wide_lock(self) -> None:
+        session = provision.Session(r"D:\checkout", interactive=False, assume_yes=False)
+        for sysroot, root in ((r"C:\Users\someone\.rustup\toolchains\1.0", provision.user_cache_root()), (r"D:\checkout\.tools\rustup\toolchains\1.0", provision.local_root(session.repo))):
+            with self.subTest(sysroot=sysroot), mock.patch.object(session, "lock", return_value=contextlib.nullcontext()) as lock:
+                toolchains._rustup_add(session, r"C:\Users\someone\.cargo\bin\cargo.exe", sysroot, [], present=lambda: True)
+                lock.assert_called_once_with(root)
 
 
 class RemoteTestImage(unittest.TestCase):
