@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 - Host-facing API for what a phone's game presents to its window through (`buckminster_rll::windowsurfaces`).
 - Tooling: the web build tested on a virtual Android device (`-android` rows, `./tool.bat provision --android-sdk`).
 
+### Breaking
+
+- Rust: `buckminster_windowing::phone::PhoneApp` takes the host's own ids for keys and mouse buttons as type parameters, beside a finger's.
+
 ### Fixed
 
 - In the iOS Simulator, a suspension and return incorrectly reported to a game whose app was hidden before its first frame.

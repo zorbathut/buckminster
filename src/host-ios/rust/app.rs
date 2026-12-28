@@ -13,7 +13,7 @@ use buckminster_rll::handle::Surface;
 use buckminster_rll::surface::{SurfaceSource, render_wait_idle};
 use buckminster_rll::windowsurfaces::WindowSurfaces;
 use buckminster_windowing::handle::Window;
-use buckminster_windowing::phone::{Layout, PhoneApp, Touch};
+use buckminster_windowing::phone::{Layout, Touch};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -27,13 +27,16 @@ use objc2_ui_kit::{
 
 use crate::layout::{PointInsets, layout_from_points};
 
+// Touch alone so far: no keys or mouse to identify.
+type PhoneApp = buckminster_windowing::phone::PhoneApp<(), (), usize>;
+
 struct App {
     // The connected scene's; a scene that connects again brings its own.
     shown: Option<Shown>,
     // Made when the app is first shown, once a process, whatever scenes come and go. Paused while the app isn't shown, since UIKit goes on firing it for a while after.
     frames: Option<Retained<CADisplayLink>>,
     // Made at the first use, which is on the main thread like every other.
-    phone: Option<PhoneApp<usize>>,
+    phone: Option<PhoneApp>,
     // The window's, for the next scene too.
     title: Option<String>,
     // Whether the engine is up, which the first frame brings about.
@@ -72,7 +75,7 @@ pub(crate) fn run() -> Result<(), FfiError> {
     )
 }
 
-fn with_phone<R>(body: impl FnOnce(&mut PhoneApp<usize>) -> R) -> R {
+fn with_phone<R>(body: impl FnOnce(&mut PhoneApp) -> R) -> R {
     APP.with_borrow_mut(|app| {
         body(
             app.phone

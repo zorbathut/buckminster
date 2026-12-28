@@ -580,14 +580,25 @@ pub struct Touch<C> {
     pub y: f32,
 }
 
-/// `C` is the platform's identity of a touch contact, as [`WindowInput`]'s is.
-pub struct PhoneApp<C> {
+/// A key a keyboard reported: what [`crate::keys::KeyTracker::key`] takes of it, `modifiers` as the platform says, before the key or after, and `modifier` the one the key sets.
+pub struct KeyReport<K> {
+    pub key: K,
+    pub keycode: KeyCode,
+    pub character: u32,
+    pub modifier: Option<KeyModifiers>,
+    pub pressed: bool,
+    pub repeat: bool,
+    pub modifiers: Flags<KeyModifiers>,
+}
+
+/// `K`, `B` and `C` are the platform's identities of a key, a mouse button and a touch contact, as [`WindowInput`]'s are.
+pub struct PhoneApp<K, B, C> {
     /* private fields */
 }
 
-impl<C: PartialEq> PhoneApp<C> {
+impl<K: PartialEq, B: PartialEq, C: PartialEq> PhoneApp<K, B, C> {
     /// `windows` names the host's window handles in error messages, as RidAllocator::new takes it.
-    pub fn new(windows: &'static str) -> PhoneApp<C>;
+    pub fn new(windows: &'static str) -> PhoneApp<K, B, C>;
 
     /// Opens the app's window, which fills what the system gives the app whatever size the game asked for. One at a time: a phone shows one. `call` names the host's call in the error.
     pub fn window_open(
@@ -606,6 +617,36 @@ impl<C: PartialEq> PhoneApp<C> {
 
     /// The app became the one in use, or something else did: another app, or the system over it.
     pub fn active(&mut self, active: bool);
+    pub fn key(&mut self, report: KeyReport<K>)
+    where
+        K: Clone,
+;
+
+    /// Where the mouse is, in physical pixels, and whether that is over the window or it just left.
+    pub fn mouse_moved(
+        &mut self,
+        over: bool,
+        x: f32,
+        y: f32,
+        modifiers: Flags<KeyModifiers>,
+    );
+
+    /// `button` changed where the mouse last was.
+    pub fn mouse_button(
+        &mut self,
+        button: B,
+        name: MouseButton,
+        pressed: bool,
+        modifiers: Flags<KeyModifiers>,
+    );
+
+    /// The wheel turned where the mouse last was, by notches signed as `EventMouseWheel`'s are.
+    pub fn mouse_wheel(
+        &mut self,
+        delta_x: f32,
+        delta_y: f32,
+        modifiers: Flags<KeyModifiers>,
+    );
 
     /// Contacts that the platform reports together. A platform may give them in no order, as UIKit does, so they are taken by where they are.
     pub fn touched(
@@ -614,6 +655,9 @@ impl<C: PartialEq> PhoneApp<C> {
         cancelled: bool,
         mut touches: Vec<Touch<C>>,
     );
+
+    /// The user asked to go back, by the system's own button or gesture.
+    pub fn back_requested(&mut self);
 
     /// The app leaves the screen, or the game quits: whatever is held is let go, and the engine told, last. Nothing when it already was.
     pub fn suspend(&mut self);

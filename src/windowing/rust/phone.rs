@@ -1,10 +1,12 @@
 //! A phone's app as the engine sees it, its one window, focus, touch and suspension: a phone host's reports, turned into the shared windowing vocabulary, so the phone hosts agree by construction (ARCHITECTURE "What a phone's host must do"). The native side, and what the window draws through, are each host's own.
 
 use buckminster_core::event::EventQueue;
-use buckminster_core::ffi::{FfiCode, FfiError};
+use buckminster_core::ffi::{FfiCode, FfiError, Flags};
 use buckminster_core::rid::{Rid, RidAllocator};
-use buckminster_input::TouchPhase;
+use buckminster_input::keycode::KeyCode;
+use buckminster_input::{KeyModifiers, MouseButton, TouchPhase};
 
+use crate::EventWindowBackRequested;
 use crate::handle::Window;
 use crate::input::WindowInput;
 use crate::metrics::{Insets, WindowMetrics};
@@ -26,23 +28,33 @@ pub struct Touch<C> {
     pub y: f32,
 }
 
-/// `C` is the platform's identity of a touch contact, as [`WindowInput`]'s is.
-pub struct PhoneApp<C> {
+/// A key a keyboard reported: what [`crate::keys::KeyTracker::key`] takes of it, `modifiers` as the platform says, before the key or after, and `modifier` the one the key sets.
+pub struct KeyReport<K> {
+    pub key: K,
+    pub keycode: KeyCode,
+    pub character: u32,
+    pub modifier: Option<KeyModifiers>,
+    pub pressed: bool,
+    pub repeat: bool,
+    pub modifiers: Flags<KeyModifiers>,
+}
+
+/// `K`, `B` and `C` are the platform's identities of a key, a mouse button and a touch contact, as [`WindowInput`]'s are.
+pub struct PhoneApp<K, B, C> {
     windows: RidAllocator<Window, ()>,
     open: Option<Rid<Window>>,
     events: EventQueue,
     metrics: WindowMetrics,
-    // Touch alone so far: no keys or mouse to identify.
-    input: WindowInput<(), (), C>,
+    input: WindowInput<K, B, C>,
     // The last one the platform gave, for a window opened while it shows none. None before the first.
     layout: Option<Layout>,
     // Whether the app is the one in use, which is its window's focus: a window opened later starts with it.
     active: bool,
 }
 
-impl<C: PartialEq> PhoneApp<C> {
+impl<K: PartialEq, B: PartialEq, C: PartialEq> PhoneApp<K, B, C> {
     /// `windows` names the host's window handles in error messages, as RidAllocator::new takes it.
-    pub fn new(windows: &'static str) -> PhoneApp<C> {
+    pub fn new(windows: &'static str) -> PhoneApp<K, B, C> {
         PhoneApp {
             windows: RidAllocator::new(windows),
             open: None,
@@ -131,15 +143,82 @@ impl<C: PartialEq> PhoneApp<C> {
         }
     }
 
-    /// Contacts that the platform reports together. A platform may give them in no order, as UIKit does, so they are taken by where they are.
-    pub fn touched(&mut self, phase: TouchPhase, cancelled: bool, mut touches: Vec<Touch<C>>) {
-        let Some(window) = self.open else {
+    // The window that gets the user's input: none while something else is the one in use, whose input a platform may still report. What was held went with the focus, and anything let in now would be held into its return.
+    fn window_in_use(&self) -> Option<Rid<Window>> {
+        self.open.filter(|_| self.active)
+    }
+
+    pub fn key(&mut self, report: KeyReport<K>)
+    where
+        K: Clone,
+    {
+        let Some(window) = self.window_in_use() else {
             return;
         };
-        // The platform may still report one after the app stopped being the one in use, which cancelled all there were: a contact let in now would be held into the return.
-        if !self.active {
+        let modifiers = self.input.modifier_keys_held.modifiers_for_event(
+            report.modifiers,
+            report.key.clone(),
+            report.modifier,
+            report.pressed,
+        );
+        self.input.keys.key(
+            &mut self.events,
+            window,
+            report.key,
+            report.keycode,
+            report.character,
+            report.modifier.is_some(),
+            report.pressed,
+            report.repeat,
+            modifiers,
+        );
+    }
+
+    /// Where the mouse is, in physical pixels, and whether that is over the window or it just left.
+    pub fn mouse_moved(&mut self, over: bool, x: f32, y: f32, modifiers: Flags<KeyModifiers>) {
+        let Some(window) = self.window_in_use() else {
             return;
+        };
+        if over {
+            self.input.mouse.crossed(&mut self.events, window, true);
         }
+        self.input
+            .mouse
+            .moved(&mut self.events, window, x, y, modifiers);
+        if !over {
+            self.input.mouse.crossed(&mut self.events, window, false);
+        }
+    }
+
+    /// `button` changed where the mouse last was.
+    pub fn mouse_button(
+        &mut self,
+        button: B,
+        name: MouseButton,
+        pressed: bool,
+        modifiers: Flags<KeyModifiers>,
+    ) {
+        if let Some(window) = self.window_in_use() {
+            self.input
+                .mouse
+                .button(&mut self.events, window, button, name, pressed, modifiers);
+        }
+    }
+
+    /// The wheel turned where the mouse last was, by notches signed as `EventMouseWheel`'s are.
+    pub fn mouse_wheel(&mut self, delta_x: f32, delta_y: f32, modifiers: Flags<KeyModifiers>) {
+        if let Some(window) = self.window_in_use() {
+            self.input
+                .mouse
+                .wheel(&mut self.events, window, delta_x, delta_y, None, modifiers);
+        }
+    }
+
+    /// Contacts that the platform reports together. A platform may give them in no order, as UIKit does, so they are taken by where they are.
+    pub fn touched(&mut self, phase: TouchPhase, cancelled: bool, mut touches: Vec<Touch<C>>) {
+        let Some(window) = self.window_in_use() else {
+            return;
+        };
         touches.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
         for Touch { id, x, y } in touches {
             let events = &mut self.events;
@@ -149,6 +228,13 @@ impl<C: PartialEq> PhoneApp<C> {
                 (TouchPhase::Up, false) => self.input.touch.up(events, window, &id, x, y),
                 (TouchPhase::Up, true) => self.input.touch.cancel(events, window, &id),
             }
+        }
+    }
+
+    /// The user asked to go back, by the system's own button or gesture.
+    pub fn back_requested(&mut self) {
+        if let Some(window) = self.open {
+            self.events.push(&EventWindowBackRequested { window });
         }
     }
 
@@ -174,13 +260,14 @@ mod tests {
     use buckminster_core::lifecycle::EventLifecycle;
 
     use crate::{
+        EventKey, EventMouseButton, EventMouseInsideChanged, EventMouseMoved, EventMouseWheel,
         EventTouch, EventWindowFocusChanged, EventWindowResized, EventWindowSafeAreaChanged,
         EventWindowScaleChanged,
     };
 
     use super::*;
 
-    type PhoneApp = super::PhoneApp<usize>;
+    type PhoneApp = super::PhoneApp<u32, u32, usize>;
 
     const CALL: &str = "test";
 
@@ -229,6 +316,26 @@ mod tests {
                 let e: EventTouch = read(payload);
                 let cancelled = if e.cancelled { " cancelled" } else { "" };
                 format!("#{} {:?} {} {}{cancelled}", e.contact, e.phase, e.x, e.y)
+            } else if type_id == EventKey::TYPE_ID.raw() {
+                let e: EventKey = read(payload);
+                let cancelled = if e.cancelled { " cancelled" } else { "" };
+                let (key, down, held) = (e.keycode, e.pressed, e.modifiers.bits());
+                format!("{key:?} {down} {held}{cancelled}")
+            } else if type_id == EventMouseMoved::TYPE_ID.raw() {
+                let e: EventMouseMoved = read(payload);
+                format!("mouse {} {}", e.x, e.y)
+            } else if type_id == EventMouseInsideChanged::TYPE_ID.raw() {
+                let e: EventMouseInsideChanged = read(payload);
+                format!("inside {}", e.inside)
+            } else if type_id == EventMouseButton::TYPE_ID.raw() {
+                let e: EventMouseButton = read(payload);
+                let cancelled = if e.cancelled { " cancelled" } else { "" };
+                format!("{:?} {} {} {}{cancelled}", e.button, e.pressed, e.x, e.y)
+            } else if type_id == EventMouseWheel::TYPE_ID.raw() {
+                let e: EventMouseWheel = read(payload);
+                format!("wheel {} {} {} {}", e.delta_x, e.delta_y, e.x, e.y)
+            } else if type_id == EventWindowBackRequested::TYPE_ID.raw() {
+                "back".to_owned()
             } else if type_id == EventLifecycle::TYPE_ID.raw() {
                 let e: EventLifecycle = read(payload);
                 format!("{:?}", e.event)
@@ -368,5 +475,80 @@ mod tests {
                 "#1 Up 10 50 cancelled"
             ]
         );
+    }
+
+    fn pressed(keycode: KeyCode, modifier: Option<KeyModifiers>) -> KeyReport<u32> {
+        KeyReport {
+            key: keycode as u32,
+            keycode,
+            character: 0,
+            modifier,
+            pressed: true,
+            repeat: false,
+            modifiers: Flags::empty(),
+        }
+    }
+
+    #[buckminster_test_support::test]
+    fn a_trip_to_the_background_releases_keys_and_buttons() {
+        let (mut app, _) = opened();
+        let none = Flags::empty();
+        app.mouse_moved(true, 5.0, 6.0, none);
+        app.mouse_button(1, MouseButton::Left, true, none);
+        app.key(pressed(KeyCode::ShiftLeft, Some(KeyModifiers::Shift)));
+        assert_eq!(
+            lines(&mut app),
+            [
+                "inside true",
+                "mouse 5 6",
+                "Left true 5 6",
+                "ShiftLeft true 1"
+            ]
+        );
+        app.active(false);
+        assert_eq!(
+            lines(&mut app),
+            [
+                "Left false 5 6 cancelled",
+                "ShiftLeft false 0 cancelled",
+                "focused false"
+            ]
+        );
+        // What still comes of the trip.
+        app.key(pressed(KeyCode::KeyA, None));
+        app.mouse_moved(true, 7.0, 8.0, none);
+        app.mouse_button(2, MouseButton::Right, true, none);
+        app.mouse_wheel(0.0, 1.0, none);
+        assert!(lines(&mut app).is_empty());
+        app.active(true);
+        // The Shift let go meanwhile isn't still held.
+        app.key(pressed(KeyCode::KeyA, None));
+        app.mouse_wheel(0.0, 1.0, none);
+        assert_eq!(
+            lines(&mut app),
+            ["focused true", "KeyA true 0", "wheel 0 1 5 6"]
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn a_mouse_that_leaves_moves_there_first() {
+        let (mut app, _) = opened();
+        app.mouse_moved(true, 5.0, 6.0, Flags::empty());
+        app.mouse_moved(false, 0.0, 6.0, Flags::empty());
+        assert_eq!(
+            lines(&mut app),
+            ["inside true", "mouse 5 6", "mouse 0 6", "inside false"]
+        );
+    }
+
+    #[buckminster_test_support::test]
+    fn back_goes_to_the_open_window() {
+        // With no window there is nobody to tell.
+        let mut app = PhoneApp::new("test::windows");
+        app.back_requested();
+        assert!(lines(&mut app).is_empty());
+        let (mut app, _) = opened();
+        app.back_requested();
+        assert_eq!(lines(&mut app), ["back"]);
     }
 }
