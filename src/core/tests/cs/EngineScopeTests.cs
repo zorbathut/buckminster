@@ -125,7 +125,7 @@ public class EngineScopeTests
     [Test]
     public void ErrorsWhoseThrowsARawCallDropsStillFailAtDispose()
     {
-        // A raw export call surfaces the sink's throw only as a return code, and the probe's panic wins that code, so nothing throws in the body. The sink's throw on the first record pushes the second back to the buffer, and destroy's exit-drain delivers it.
+        // A raw export call surfaces the sink's throw only as a return code, and the probe's panic wins that code, so nothing throws in the body.
         FfiCode logged = FfiCode.Ok;
         FfiCode destroyed = FfiCode.Ok;
         (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
@@ -139,12 +139,11 @@ public class EngineScopeTests
             logged = NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne);
             CallbackExceptionStash.Take();
             destroyed = NativeMethods.buckminster_demesne_destroy(rawDemesne);
-            CallbackExceptionStash.Take();
         });
         Assert.That(escaped, Is.Null);
         Assert.That(status, Is.EqualTo(TestStatus.Failed));
         Assert.That(logged, Is.EqualTo(FfiCode.Panic));
-        Assert.That(destroyed, Is.EqualTo(FfiCode.CallbackError));
+        Assert.That(destroyed, Is.EqualTo(FfiCode.Ok));
         Assert.That(recorded.Select(result => result.Message).ToList(), Has.Count.EqualTo(2).And.Some.Contains("first record before the panic").And.Some.Contains("second record before the panic"));
     }
 

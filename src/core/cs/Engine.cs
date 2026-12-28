@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using Buckminster.Ffi;
 
 namespace Buckminster;
@@ -405,6 +407,9 @@ public static class Engine
         [ThreadStatic]
         private static string? cachedManagedStack;
 
+        // What this thread's delivery under way has thrown. A sink's own engine calls never deliver, so none can add to it or take it.
+        private readonly ThreadLocal<List<Exception>> thrown = new ThreadLocal<List<Exception>>(() => new List<Exception>());
+
         private readonly Action<LogRecord> sink;
 
         public SinkAdapter(Action<LogRecord> sink)
@@ -412,7 +417,35 @@ public static class Engine
             this.sink = sink;
         }
 
-        public void Write(ReadOnlySpan<byte> record)
+        public bool Write(ReadOnlySpan<byte> record)
+        {
+            try
+            {
+                Deliver(record);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                thrown.Value!.Add(exception);
+                return false;
+            }
+        }
+
+        public void Finish()
+        {
+            List<Exception> all = thrown.Value!;
+            thrown.Value = new List<Exception>();
+            if (all.Count == 1)
+            {
+                ExceptionDispatchInfo.Throw(all[0]);
+            }
+            AggregateException aggregate = new AggregateException(all);
+            // An internal fault keeps its type, which is what latches the engine.
+            EngineInternalException? fault = all.OfType<EngineInternalException>().FirstOrDefault();
+            throw fault == null ? aggregate : new EngineInternalException(fault.Message, aggregate);
+        }
+
+        private void Deliver(ReadOnlySpan<byte> record)
         {
             int cursor = 0;
             // Safe: the drain validates every level before serializing.

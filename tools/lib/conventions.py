@@ -10,11 +10,10 @@ _ENGINE_INITIALIZE_HOME = "src/test-support/cs/EngineScope.cs"
 
 # (file, test method) pairs allowed to call EngineScope.CreateSinkRaw: tests whose subject is the sink itself (a throwing sink, residue rejection, records drained between cycles). Entries name the enclosing member, so listing a helper would exempt all its callers; list tests only.
 CREATE_SINK_RAW_ALLOWED: frozenset[tuple[str, str]] = frozenset({
-    ("src/core/tests/cs/LogPipelineTests.cs", "DisposeDeliversTheStrandedTail"),
+    ("src/core/tests/cs/LogPipelineTests.cs", "AThrowingSinkStillGetsTheRestOfTheCallsRecords"),
     ("src/core/tests/cs/LogPipelineTests.cs", "DropReportSurvivesAThrowingSink"),
     ("src/core/tests/cs/LogPipelineTests.cs", "InitializeFailureCleansUpTheSinkRegistration"),
-    ("src/core/tests/cs/LogPipelineTests.cs", "TailRedeliversAheadOfFreshRecords"),
-    ("src/core/tests/cs/LogPipelineTests.cs", "ThrowingSinkSurfacesAtTheCausalCallAndTheTailRedelivers"),
+    ("src/core/tests/cs/LogPipelineTests.cs", "ThrowingSinkSurfacesAtTheCausalCallAlone"),
 })
 
 # Files allowed a bare #[test]: the trybuild drivers (they spawn cargo and log nothing), test-support's own guard tests, which open guards by hand, and the attribute macro, whose expansion is the one sanctioned emission.

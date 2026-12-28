@@ -65,6 +65,7 @@ All notable changes to this project will be documented in this file.
 - `./tool.bat export` builds an export's native library itself, so the `build-rust-export`, `build-rust-wasm-export` and `build-rust-wasm-export-threads` build targets are gone.
 - The `build-rust-wasm-threads` build target is `build-rust-wasm-threads-release`, since threaded web builds link release-profile Rust.
 - A key held while Meta (Command, the Windows key, Super) goes down and up comes up as Meta does, cancelled (`KeyEventData.Cancelled`), on every platform, and its later repeats and release are dropped.
+- A log sink that throws still gets the rest of the call's records before the call throws, as an `AggregateException` if the sink threw several times.
 
 ### Improved
 

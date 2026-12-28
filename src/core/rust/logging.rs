@@ -23,8 +23,11 @@ pub trait LogSink {
     ///
     /// Wire format (native-endian, packed, decode by copy): `level: i32` (a validated LogLevel discriminant), `line: u32`, `tick: u64`, `time_micros: u64`, `thread: u64`, `call_id: u64`, `flags: u32` (bit 0: splice_managed -- the delivery-time managed stack was captured under the very call that emitted this record; capture and splice it), then four length-prefixed UTF-8 strings (`len: u32` + bytes each): category, file, trace ("" = none), message.
     ///
-    /// A throwing sink surfaces as CallbackError from the delivering call. Do not replace or clear the sink from inside Write: the drain holds a copied vtable, so the rest of that drain would fail against the dead key.
-    fn write(&mut self, record: &[u8]) -> Result<(), FfiError>;
+    /// Returns whether the sink took the record. One it threw on is lost, the exception held for finish. Do not replace or clear the sink from inside Write: the drain holds a copied vtable, so the rest of that drain would fail against the dead key.
+    fn write(&mut self, record: &[u8]) -> Result<bool, FfiError>;
+
+    /// Ends a delivery in which write returned false, throwing what the sink threw, which surfaces as CallbackError from the delivering call. Not thrown by write itself: engine calls the sink makes for the delivery's later records would find the exception in the callback stash and take it for their own.
+    fn finish(&mut self) -> Result<(), FfiError>;
 }
 
 // Bit 0 of the wire flags word; the remaining bits are reserved (zero).
@@ -564,7 +567,7 @@ pub(crate) fn shutdown() {
 
 /// The exit-drain, called by ffi::guard at the tail of every export: delivers buffered records to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
 ///
-/// No lock is held across a sink call (callback rule 4), and records the sink itself logs wait for the next exit. If the sink fails, the failed record is lost with the sink's error as its marker (redelivery would make a throwing sink a poison pill) and the rest goes back to the buffer front. The drop report's count stays buffered until delivered, so the loss is always reported.
+/// No lock is held across a sink call (callback rule 4), and records the sink itself logs wait for the next exit. A record the sink fails on is lost with the sink's error as its marker (redelivery would make a throwing sink a poison pill), and the sink still gets the rest: kept for a later call, they would surface in code that didn't log them. Everything it threw surfaces at the end, from LogSink::finish. The drop report's count stays buffered until delivered, so the loss is always reported.
 pub fn drain_at_exit() -> Result<(), FfiError> {
     let Some(_scope) = DrainScopeGuard::enter() else {
         return Ok(());
@@ -578,7 +581,7 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
     else {
         return Ok(());
     };
-    let (mut records, dropped) = {
+    let (records, dropped) = {
         let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
         let records = std::mem::take(&mut buffer.records);
         // Taken, not read, so concurrent drains cannot both subtract the same count.
@@ -587,9 +590,9 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
     if records.is_empty() && dropped == 0 {
         return Ok(());
     }
-    if dropped > 0 {
-        // Synthesized at drain time, so its tick and time are newer than the records it precedes, and its thread is the draining thread.
-        records.push_front(BufferedRecord {
+    // Synthesized at drain time, so its tick and time are newer than the records it precedes, and its thread is the draining thread.
+    let report = (dropped > 0).then(|| {
+        BufferedRecord {
             level: log::Level::Warn as i32,
             category: "buckminster_core::logging".to_string(),
             file: Cow::Borrowed(""),
@@ -600,11 +603,12 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
             call_id: 0,
             trace: None,
             message: format!("{dropped} log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)"),
-        });
-    }
-    let mut drop_report_pending = dropped > 0;
+        }
+    });
+    let mut report_pending = report.is_some();
+    let mut all_taken = true;
     let mut wire = Vec::new();
-    while let Some(record) = records.pop_front() {
+    for record in report.into_iter().chain(records) {
         // Level validation stays on this side of the wire: the C# decoder casts the i32 straight to LogLevel on the strength of this check.
         LogLevel::buckminster_from_raw(record.level)
             .expect("buffered levels are log crate discriminants");
@@ -618,19 +622,20 @@ pub fn drain_at_exit() -> Result<(), FfiError> {
             && record.call_id == crate::ffi::current_call_token()
             && record.thread == crate::thread::current_thread_id();
         serialize_record(&record, splice_managed, &trace_text, &mut wire);
-        if let Err(error) = sink.write(&wire) {
-            let mut buffer = BUFFER.lock().expect("log buffer mutex poisoned");
-            while let Some(record) = records.pop_back() {
-                buffer.records.push_front(record);
-            }
-            if drop_report_pending {
+        let taken = sink.write(&wire);
+        if !matches!(taken, Ok(true)) {
+            all_taken = false;
+            if report_pending {
                 // The taken count goes back; drops accrued meanwhile accumulate on top.
-                buffer.dropped += dropped;
+                BUFFER.lock().expect("log buffer mutex poisoned").dropped += dropped;
             }
-            return Err(error);
         }
-        // Once the report has landed nothing needs clearing: the count was taken at the snapshot.
-        drop_report_pending = false;
+        taken?;
+        // The report leads, so any later record is an ordinary one.
+        report_pending = false;
+    }
+    if !all_taken {
+        sink.finish()?;
     }
     Ok(())
 }
@@ -647,7 +652,7 @@ fn log_sink_set(sink: &LogSinkVtable) -> Result<(), FfiError> {
     Ok(())
 }
 
-/// Clears the log sink registration. Delivers nothing itself: the last delivery point is the preceding call's exit-drain. A stranded pushback tail stays buffered until a new registration; stderr already carried it.
+/// Clears the log sink registration. Delivers nothing itself: the last delivery point is the preceding call's exit-drain. Records still buffered stay so until a new registration.
 #[buckminster_export]
 fn log_sink_clear() -> Result<(), FfiError> {
     // take() for the same rule-4 reason as log_sink_set.
@@ -782,7 +787,10 @@ fn log_test_write_malformed(trailing_byte: bool) -> Result<(), FfiError> {
     } else {
         wire.pop();
     }
-    sink.write(&wire)
+    if !sink.write(&wire)? {
+        sink.finish()?;
+    }
+    Ok(())
 }
 
 /// The C# logging entry point behind the `Log` facade, converging on the same emit_record path as Rust records.

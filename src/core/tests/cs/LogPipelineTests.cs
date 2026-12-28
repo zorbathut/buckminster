@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using Buckminster;
@@ -155,7 +156,7 @@ public class LogPipelineTests
     }
 
     [Test]
-    public void ThrowingSinkSurfacesAtTheCausalCallAndTheTailRedelivers()
+    public void ThrowingSinkSurfacesAtTheCausalCallAlone()
     {
         List<string> received = new List<string>();
         bool sinkHealthy = true;
@@ -179,29 +180,22 @@ public class LogPipelineTests
     }
 
     [Test]
-    public void DisposeDeliversTheStrandedTail()
+    public void DisposeDeliversWhatIsStillWaiting()
     {
         List<string> received = new List<string>();
-        bool sinkHealthy = true;
-        EngineScope engine = EngineScope.CreateSinkRaw(record =>
+        EngineScope engine = CreateEngine(record =>
         {
-            if (!sinkHealthy)
-            {
-                throw new InvalidOperationException("sink down");
-            }
             received.Add(record.Message);
-        }, ConfigPipeline());
-        // Stranding needs a sink failing partway through a multi-record batch: the probe's record one is lost, record two pushed back.
-        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
-        sinkHealthy = false;
-        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
-        // The body's Panic won the return code, so the sink's exception is still stashed; take it so it can't misattribute to a later call.
-        Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
-        sinkHealthy = true;
-        // Disposing the scope runs Engine.Shutdown, whose GlobalsShutdown exit-drain delivers the stranded tail through the still-registered sink. The raw probe demesne is destroyed after (its exit sees a cleared sink and delivers nothing).
+            if (record.Message == "outer")
+            {
+                Log.Info("waiting");
+            }
+        });
+        Log.Info("outer");
+        Assert.That(received, Is.EqualTo(new[] { "outer" }));
+        // Engine.Shutdown's GlobalsShutdown exit-drain delivers through the still-registered sink.
         engine.Dispose();
-        Assert.That(received, Is.EqualTo(new[] { "second record before the panic" }));
-        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(received, Is.EqualTo(new[] { "outer", "waiting" }));
     }
 
     [Test]
@@ -217,7 +211,7 @@ public class LogPipelineTests
                 throw new InvalidOperationException("report rejected");
             }
             received.Add(record.Message);
-            if (record.Message == "outer")
+            if (record.Message == "outer" || record.Message == "mid")
             {
                 Log.Info("nested-one");
                 Log.Info("nested-two");
@@ -225,75 +219,113 @@ public class LogPipelineTests
             }
         }, ConfigPipeline(capacity: 2));
         Log.Info("outer");
-        // nested-one was dropped, "mid" evicts nested-two, and the sink rejects the leading report: its count persists and the tail goes back.
+        // nested-one was dropped, "mid" evicts nested-two, and the sink rejects the leading report of both: their count persists. "mid"'s own nested records then drop a third.
         Assert.Throws<InvalidOperationException>(() => Log.Info("mid"));
         reportBlocked = false;
-        // "post" evicts nested-three (count now 3); this drain's report must claim all three.
+        // "post" evicts nested-two again (count now 4); this drain's report must claim all four.
         Log.Info("post");
-        Assert.That(received, Is.EqualTo(new[] { "outer", "3 log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)", "mid", "post" }));
+        Assert.That(received, Is.EqualTo(new[] { "outer", "nested-three", "mid", "4 log record(s) never reached the log sink: buffer capacity exceeded (stderr may have carried them)", "nested-three", "post" }));
     }
 
     [Test]
-    public void TailRedeliversAheadOfFreshRecords()
+    public void AThrowingSinkStillGetsTheRestOfTheCallsRecords()
     {
         List<string> received = new List<string>();
-        bool sinkHealthy = true;
         using EngineScope engine = EngineScope.CreateSinkRaw(record =>
         {
-            if (!sinkHealthy)
-            {
-                throw new InvalidOperationException("sink down");
-            }
             received.Add(record.Message);
+            if (record.Message.StartsWith("first", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("sink deliberately failing");
+            }
         }, ConfigPipeline());
         Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
-        sinkHealthy = false;
-        // Probe batch of two: sink fails on record one (lost), record two is the pushed-back tail.
         Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
-        Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
-        sinkHealthy = true;
-        // The redelivered tail must precede the fresh record: it is chronologically older.
-        Log.Info("fresh");
-        Assert.That(received, Is.EqualTo(new[] { "second record before the panic", "fresh" }));
+        Assert.That(received, Is.EqualTo(new[] { "first record before the panic", "second record before the panic" }));
+        // The body's Panic won the return code, so the sink's exception is still stashed.
+        Assert.That(CallbackExceptionStash.Take(), Is.TypeOf<InvalidOperationException>());
+        // Nothing is left for a later call to trip over.
         Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(received, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void ASinkThrowingOnSeveralRecordsSurfacesEveryException()
+    {
+        using EngineScope engine = CreateEngine(record =>
+        {
+            if (record.Message == "outer")
+            {
+                // Waits for the next call, whose delivery then has two records.
+                Log.Info("waiting");
+                return;
+            }
+            throw new InvalidOperationException(record.Message);
+        });
+        Log.Info("outer");
+        AggregateException error = Assert.Throws<AggregateException>(() => Log.Info("next"))!;
+        Assert.That(error.InnerExceptions.Select(inner => inner.Message), Is.EqualTo(new[] { "waiting", "next" }));
+    }
+
+    [Test]
+    public void AThrowingSinksLaterEngineCalls_DontTakeItsEarlierExceptions()
+    {
+        List<Exception> nested = new List<Exception>();
+        using EngineScope engine = CreateEngine(record =>
+        {
+            if (record.Message == "outer")
+            {
+                Log.Info("bad");
+            }
+            else if (record.Message == "bad")
+            {
+                throw new FormatException("sink deliberately failing");
+            }
+            else
+            {
+                // Any engine call that fails: the level is undeclared.
+                nested.Add(Assert.Catch(() => Log.CategoryLevelSet("probe", (LogLevelFilter)99))!);
+            }
+        });
+        Log.Info("outer");
+        Assert.Throws<FormatException>(() => Log.Info("next"));
+        Assert.That(nested, Has.Count.EqualTo(1));
+        Assert.That(nested[0].InnerException, Is.Null);
+    }
+
+    [Test]
+    public void AnInternalFaultAmongSeveralExceptionsKeepsItsType()
+    {
+        using EngineScope engine = CreateEngine(record =>
+        {
+            if (record.Message == "outer")
+            {
+                Log.Info("waiting");
+                return;
+            }
+            throw record.Message == "waiting" ? new FormatException("ordinary") : new EngineInternalException("internal");
+        });
+        Log.Info("outer");
+        EngineInternalException error = Assert.Throws<EngineInternalException>(() => Log.Info("next"))!;
+        Assert.That(((AggregateException)error.InnerException!).InnerExceptions, Has.Count.EqualTo(2));
     }
 
     [Test]
     public void InitializeFailureCleansUpTheSinkRegistration()
     {
-        // A new sink that throws on buffered residue during registration must leave no dangling Rust-side registration, or every later Initialize in the process breaks against the dead key.
+        // Records logged with no engine alive buffer until the next Initialize.
+        EngineScope.CreateSinkRaw(record => { }).Dispose();
+        Assert.That(NativeMethods.buckminster_demesne_create(out ulong rawDemesne), Is.EqualTo(FfiCode.Ok));
+        Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
+        Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
+        // An Initialize whose sink rejects them must fail cleanly...
+        AggregateException error = Assert.Throws<AggregateException>(() => EngineScope.CreateSinkRaw(record => throw new InvalidOperationException("rejects residue")))!;
+        Assert.That(error.InnerExceptions, Has.Count.EqualTo(2));
+        // ...and the process must remain fully usable, with the rejected records gone.
         List<string> received = new List<string>();
-        bool sinkHealthy = true;
-        EngineScope first = EngineScope.CreateSinkRaw(record =>
-        {
-            if (!sinkHealthy)
-            {
-                throw new InvalidOperationException("first sink down");
-            }
-        }, ConfigPipeline());
-        // One raw demesne per round, since the probe poisons its demesne, created while the sink is healthy and the buffer empty.
-        ulong[] rawDemesnes = new ulong[3];
-        for (int i = 0; i < rawDemesnes.Length; i++)
-        {
-            Assert.That(NativeMethods.buckminster_demesne_create(out rawDemesnes[i]), Is.EqualTo(FfiCode.Ok));
-        }
-        sinkHealthy = false;
-        // Each round loses one record to the down sink and pushes the rest back, growing the tail to three. Shutdown loses one, leaving enough to survive the rejecting sink below (one more lost) and still prove delivery to the healthy Initialize.
-        foreach (ulong rawDemesne in rawDemesnes)
-        {
-            Assert.That(NativeMethods.buckminster_demesne_test_log_then_panic(rawDemesne), Is.EqualTo(FfiCode.Panic));
-            Assert.That(CallbackExceptionStash.Take(), Is.Not.Null);
-        }
-        Assert.Throws<InvalidOperationException>(first.Dispose);
-        // Residue is in the buffer, no sink registered. An Initialize whose sink rejects the residue must fail cleanly...
-        Assert.Throws<InvalidOperationException>(() => EngineScope.CreateSinkRaw(record => throw new InvalidOperationException("rejects residue"), EngineScope.ConfigTest with { LogBufferCapacity = 16 }));
-        // ...and the process must remain fully usable: a healthy Initialize succeeds and receives the residue at registration.
-        using EngineScope second = EngineScope.CreateSinkRaw(record => received.Add(record.Message), EngineScope.ConfigTest with { LogBufferCapacity = 16 });
-        Assert.That(received, Does.Contain("second record before the panic"));
-        foreach (ulong rawDemesne in rawDemesnes)
-        {
-            Assert.That(NativeMethods.buckminster_demesne_destroy(rawDemesne), Is.EqualTo(FfiCode.Ok));
-        }
+        using EngineScope second = EngineScope.CreateSinkRaw(record => received.Add(record.Message));
+        Log.Info("healthy");
+        Assert.That(received, Is.EqualTo(new[] { "healthy" }));
     }
 
     [Test]
@@ -670,7 +702,12 @@ public class LogPipelineTests
     // A deliberately discarding sink: silent log dropping is banned as a default, and writing the discard down is the sanctioned form.
     private sealed class SinkNull : ILogSink
     {
-        public void Write(ReadOnlySpan<byte> record)
+        public bool Write(ReadOnlySpan<byte> record)
+        {
+            return true;
+        }
+
+        public void Finish()
         {
         }
     }
