@@ -309,6 +309,11 @@ def assembly_name(project_name: str, source: str) -> str:
     return name
 
 
+def app_id(executable: str) -> str:
+    """A phone app's id, a placeholder made from the project's name: only a store needs one of the game's own."""
+    return f"buckminster.placeholder.{executable}"
+
+
 def _cs_string(value: str) -> str:
     escaped: list[str] = []
     for character in value:

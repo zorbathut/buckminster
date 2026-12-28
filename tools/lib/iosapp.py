@@ -18,8 +18,7 @@ _NATIVE_LIBRARIES = ("libbuckminster.dylib", "libwgpu_native.dylib")
 
 
 def bundle_id(layout: projectgen.Layout) -> str:
-    """The app's id, a placeholder made from the project's name: only a store needs one of the game's own."""
-    return f"buckminster.placeholder.{layout.executable}"
+    return projectgen.app_id(layout.executable)
 
 
 def info_plist(layout: projectgen.Layout) -> dict[str, object]:
