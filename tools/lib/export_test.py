@@ -1,13 +1,17 @@
 """Unit tests for the export's decisions: the target vocabulary, the output folder's lifecycle, the path remap, the lanes, and the record."""
 
+import contextlib
+import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 
 from lib import export
 from lib import matrix
 from lib import pathleaks
+from lib import placeholders
 from lib import platforms
 from lib import provision
 from lib import util
@@ -164,6 +168,35 @@ class OutDir(unittest.TestCase):
 def _touch(path: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "wb").close()
+
+
+class Placeholders(unittest.TestCase):
+    def _check(self, tracked: bool, allowed: bool) -> str:
+        """What checking a project prints, in an engine checkout whose own source holds a draft."""
+        with tempfile.TemporaryDirectory() as engine:
+            subprocess.run(["git", "init", "-q"], cwd=engine, check=True)
+            project = os.path.join(engine, "test-project")
+            os.mkdir(project)
+            for path, text in ((os.path.join(engine, "engine.js"), f"[{placeholders.TOKEN}: test draft]"), (os.path.join(project, "project.xml"), "<project/>")):
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            if tracked:
+                subprocess.run(["git", "add", "-A"], cwd=engine, check=True)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                export.check_placeholders(engine, project, allowed)
+            return output.getvalue()
+
+    def test_a_project_of_ours_is_refused_with_the_list(self) -> None:
+        with self.assertRaises(export.ExportError) as refused:
+            self._check(tracked=True, allowed=False)
+        self.assertIn("engine.js:1: ", str(refused.exception))
+
+    def test_allowed_it_exports_and_still_lists(self) -> None:
+        self.assertIn("engine.js:1: ", self._check(tracked=True, allowed=True))
+
+    def test_anyone_elses_project_exports_in_silence(self) -> None:
+        self.assertEqual(self._check(tracked=False, allowed=False), "")
 
 
 class DebugFiles(unittest.TestCase):

@@ -20,6 +20,7 @@ from lib import linkset
 from lib import matrix
 from lib import notices
 from lib import pathleaks
+from lib import placeholders
 from lib import platforms
 from lib import projectgen
 from lib import provision
@@ -131,6 +132,20 @@ def check_out_dir(out_dir: str, guarded: list[str]) -> None:
     for root in guarded:
         if util.is_under(out_dir, root):
             raise ExportError(f"{out_dir} lies in {root}, which the tool deletes to recover from a crashed build; export somewhere else")
+
+
+def check_placeholders(engine_root: str, project_dir: str, allowed: bool) -> None:
+    """Refuses to export one of the engine repository's own projects while it or the engine holds placeholder text (tools/lib/placeholders.py), or with `allowed` only lists it. Anyone else's project passes unsearched."""
+    try:
+        found = placeholders.find_for_project(engine_root, project_dir)
+    except util.GitError as error:
+        raise ExportError(f"can't check for placeholder text: {error}") from error
+    if not found:
+        return
+    listed = "\n".join(str(placeholder) for placeholder in found)
+    if not allowed:
+        raise ExportError(f"{project_dir} is one of the engine repository's own projects, and placeholder text is left in the engine or in it:\n{listed}\nWrite its real words first, or export it as it is with --allow-placeholders.")
+    print(f"Exporting with placeholder text left in the engine or this project:\n{listed}")
 
 
 def begin(out_dir: str, guarded: list[str]) -> str:
