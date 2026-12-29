@@ -86,6 +86,7 @@ All notable changes to this project will be documented in this file.
 - wgpu-native's own warnings and errors on desktop incorrectly dropped instead of logged.
 - Exact clears of 32-bit integer render targets to their largest value incorrectly issuing a draw whose instances overflow, which Metal's validation refuses.
 - Threaded web builds (`--threads`) intermittently hanging in Safari.
+- Threaded web builds (`--threads`) hanging when many threads or thread-pool tasks ran at once.
 - `./tool.bat test-all` incorrectly failing to start on Python 3.11.
 - Exports into another project's build output, or through a link into the tool's own, incorrectly allowed, where the recovery after a crashed run can delete them.
 - The tool's recovery after a crashed run incorrectly failing on Windows when cargo's build dir is on another drive than the checkout.

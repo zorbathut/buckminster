@@ -4,6 +4,8 @@ export function onRuntimeConfigLoaded(config) {
     if (config.pthreadPoolInitialSize === undefined) {
         return;
     }
-    // Workers can only be loaded while the UI thread is free, so every thread must find one already loaded: the runtime's own threads use the default 7 up, and a thread started with none left deadlocks silently. Room for the runtime's threads plus a game's worker threads and Rust's. The blocking mode stays the runtime's default, which refuses synchronous calls from JS into C#: nothing makes one, since managed code runs on a worker whose frames come from its own animation frames (src/host-web/rust/frames.rs), and blocking waits there are allowed.
+    // A thread that finds a loaded worker starts at once; one past the pool waits for its worker to load, as does the Thread.Start that starts it (src/host-web/js/library_buckminster_host_web.js holdMessagesUntilLoaded), and workers load only while the UI thread is free. Room for the runtime's threads, which use the default 7 up, plus a game's worker threads and Rust's. The blocking mode stays the runtime's default, which refuses synchronous calls from JS into C#: nothing makes one, since managed code runs on a worker whose frames come from its own animation frames (src/host-web/rust/frames.rs), and blocking waits there are allowed.
     config.pthreadPoolInitialSize = 16;
+    // How few free workers make the runtime load another, set to its own default. Never 0: a runtime out of free workers makes one, hands it out and leaves it in the pool, so a second thread can be given it too.
+    config.pthreadPoolUnusedSize = 1;
 }

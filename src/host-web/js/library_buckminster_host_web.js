@@ -1,6 +1,8 @@
-// The web host's code inside the emscripten module (src/WasmLink.props links it), for what needs emscripten's own state: handing a window's canvas from the page to the thread whose render device draws it. On a threaded build that thread is a worker (.NET runs managed code on one), and a canvas can only be drawn from the JS context that owns it, so the page transfers each window's canvas there as an OffscreenCanvas (host.js createCanvas calls transferCanvas). The worker registers it in specialHTMLTargets, the per-thread table emscripten's canvas lookup checks before the document, where emdawnwebgpu's surface creation finds it by its selector. The Rust half that drives this is src/host-web/rust/page.rs.
+// The web host's code inside the emscripten module (src/WasmLink.props links it), for what needs emscripten's own state: handing a window's canvas from the page to the thread whose render device draws it, and seeing that every thread of a threaded build starts (holdMessagesUntilLoaded).
 //
-// Pinned emscripten internals (docs/wasm-toolchain.md checklist): PThread.pthreads, the page's map from a thread to its Worker; specialHTMLTargets; and the link leaving the deprecated find-event-target behavior off, which would make the canvas lookup skip specialHTMLTargets for a selector.
+// On a threaded build that thread is a worker (.NET runs managed code on one), and a canvas can only be drawn from the JS context that owns it, so the page transfers each window's canvas there as an OffscreenCanvas (host.js createCanvas calls transferCanvas). The worker registers it in specialHTMLTargets, the per-thread table emscripten's canvas lookup checks before the document, where emdawnwebgpu's surface creation finds it by its selector. The Rust half that drives this is src/host-web/rust/page.rs.
+//
+// Pinned emscripten internals (docs/wasm-toolchain.md checklist): PThread.pthreads, the page's map from a thread to its Worker; PThread.loadWasmModuleToWorker, which .NET replaces and calls for every worker it makes; specialHTMLTargets; and the link leaving the deprecated find-event-target behavior off, which would make the canvas lookup skip specialHTMLTargets for a selector.
 
 // The page realm needs the install whether or not the worker side references anything.
 extraLibraryFuncs.push('$BuckminsterHostWeb');
@@ -16,6 +18,39 @@ addToLibrary({
   $BuckminsterHostWeb: {
     // The element ids of the canvases this thread expects (buckminster_host_web_canvas_want).
     wanted: new Set(),
+
+#if PTHREADS
+    // Makes a thread started on a worker that hasn't loaded yet start once it has, a workaround for dotnet/runtime#136492 and #133984 (WAITING.md ".NET's threaded wasm runtime: a thread given a booting worker never starts"). A worker drops what is posted to it before its script has installed its handler, the message that starts its thread included, and .NET hands out workers it has only just made. So here a worker's messages wait until it has loaded, and it is then marked `loaded`, by which .NET chooses a worker that has. Runs after .NET has replaced PThread's functions and before it loads the pool, so it covers every worker.
+    holdMessagesUntilLoaded() {
+      const load = PThread.loadWasmModuleToWorker;
+      if (typeof load !== 'function') {
+        throw new Error('buckminster: PThread.loadWasmModuleToWorker is missing from this .NET runtime, so threads could silently never start (src/host-web/js/library_buckminster_host_web.js)');
+      }
+      PThread.loadWasmModuleToWorker = (worker) => {
+        // Before the hold, so it isn't held itself: it posts the message to load, which a worker that has already loaded would obey by instantiating the module again.
+        const loaded = load(worker);
+        const held = [];
+        let stalled;
+        worker.postMessage = (message, transfer) => {
+          if (held.length === 0) {
+            stalled = setTimeout(() => console.error(`buckminster: a thread is still waiting for web worker ${worker.info?.workerNumber} to load, after 10 seconds`), 10000);
+          }
+          held.push([message, transfer]);
+        };
+        // Resolves just before the worker instantiates the module, which it does within the same task, so whatever is posted from here on finds it ready.
+        loaded.then(() => {
+          clearTimeout(stalled);
+          // Uncovers Worker's own.
+          delete worker.postMessage;
+          worker.loaded = true;
+          for (const [message, transfer] of held) {
+            worker.postMessage(message, transfer);
+          }
+        });
+        return loaded;
+      };
+    },
+#endif
 
     install() {
       globalThis.buckminsterHostWeb = {
@@ -49,6 +84,8 @@ addToLibrary({
           }
           specialHTMLTargets['#' + arrived.id] = arrived.canvas;
         });
+      } else {
+        BuckminsterHostWeb.holdMessagesUntilLoaded();
       }
 #endif
     },

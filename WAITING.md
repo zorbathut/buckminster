@@ -131,6 +131,14 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** the bug is fixed in the oldest Safari the web builds support; then, with the timer removed, `cs-wasm-browser-safari-release-aot-threads` passes 60 runs in a row on the runner (a loop over `./tool.bat test-all --row cs-wasm-browser-safari-release-aot-threads`).
 - **Then:** remove the timer and its comment from `install`.
 
+## .NET's threaded wasm runtime: a thread given a booting worker never starts
+
+- **Since:** 2026-12-28.
+- **Waiting on:** a .NET 11 release that fixes dotnet/runtime#136492 and the .NET 11 half of dotnet/runtime#133984, whose other half is a .NET 10 lock bug. Both are on the milestone "Future", and main no longer has Mono's browser runtime, so a fix ships only in .NET 11 servicing. Once at most one Web Worker of the pool is free, .NET makes another and gives the next thread to that one, though a loaded one is free, because it looks for `worker.loaded`, which emscripten no longer sets. A worker drops what is posted to it before its script has installed its handler, so the thread never starts, and whoever waits for it hangs with nothing logged. A `Parallel.For` or a burst of `Task.Run` did it on every try on machines with 12 cores or more.
+- **What we do meanwhile:** `holdMessagesUntilLoaded` in `src/host-web/js/library_buckminster_host_web.js` holds a worker's messages until it has loaded, then marks it `loaded`.
+- **Check:** with the call to `holdMessagesUntilLoaded` removed, `./tool.bat test-all --row cs-wasm-browser-release-aot-threads --row cs-wasm-browser-firefox-release-aot-threads` passes `WebThreadTests` on a newer .NET 11 SDK. Today both its tests fail every time. The issues being closed isn't enough: fixing only the choice of worker would close the first, and a thread past the pool would still hang.
+- **Then:** remove `holdMessagesUntilLoaded`, its call and its two mentions in that library's header, and the sentences about it in docs/wasm-toolchain.md ("The threaded runtime's settings" and checklist step 8) and in `Buckminster.Host.Web.lib.module.js`. Keep the tests. Keep `pthreadPoolUnusedSize` at 1 unless `getNewWorker` also stops leaving a worker it hands out in the pool.
+
 ## Safari: no WebDriver BiDi
 
 - **Since:** 2026-12-13 (Safari in test-all).
