@@ -84,7 +84,7 @@ public sealed class UiWindowInput : IDisposable
     /// <summary>A key the UI didn't use. A key-down the UI didn't take is the game's until its release, whatever takes focus meanwhile.</summary>
     public event Action<Window, KeyEventData>? UnusedKey;
 
-    /// <summary>The system's Back, when the UI had nothing to close: the game takes it with <see cref="BackRequest.Use"/>, or leaves it to become the window's <see cref="Window.CloseRequested"/>.</summary>
+    /// <summary>The system's Back, when the UI had nothing to close: the game takes it with <see cref="BackRequest.Use"/>, or leaves it to what <see cref="Window.BackRequested"/> says becomes of one nobody took.</summary>
     public event Action<Window, BackRequest>? UnusedBackRequested;
 
     /// <summary>Text the UI didn't use, because nothing was being edited: typed, committed by the IME or pasted, for a game's own text handling (a console opened by a key).</summary>

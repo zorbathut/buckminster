@@ -10,8 +10,8 @@ using Native = Buckminster.Host.Android.Ffi.Native;
 
 namespace Buckminster.Host.Android;
 
-// The managed face of this assembly's Rust half (src/host-android/rust), whose state is the process's one app, on the engine's thread. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow, the RLL's IPlatformRenderSurfaces capability, and gamepads, of which it reports none yet.
-internal sealed class ModulePlatformAndroid : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformRenderSurfaces, IPlatformGamepads
+// The managed face of this assembly's Rust half (src/host-android/rust), whose state is the process's one app, on the engine's thread. Implements core's IPlatformEventSource seam for ModuleEvents, windowing's IPlatformWindowing seam for ModuleWindow and its IPlatformBackground capability, the RLL's IPlatformRenderSurfaces capability, and gamepads, of which it reports none yet.
+internal sealed class ModulePlatformAndroid : IModule, IPlatformEventSource, IPlatformWindowing, IPlatformBackground, IPlatformRenderSurfaces, IPlatformGamepads
 {
     private readonly IAndroidApp app;
     private bool textInputRefused;
@@ -83,6 +83,11 @@ internal sealed class ModulePlatformAndroid : IModule, IPlatformEventSource, IPl
             textInputRefused = true;
             Log.Warn("a text field was focused, but the Android host has no text input yet, so no keyboard appears and nothing can be typed");
         }
+    }
+
+    void IPlatformBackground.EnterBackground()
+    {
+        app.EnterBackground();
     }
 
     RidSurface IPlatformRenderSurfaces.CreateRenderSurface(RidWindow window, RidDemesne demesne)

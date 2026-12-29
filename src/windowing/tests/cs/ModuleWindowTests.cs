@@ -295,6 +295,43 @@ public class ModuleWindowTests
     }
 
     [Test]
+    public void Back_PutsTheAppInTheBackground_WhereThePlatformCan()
+    {
+        PlatformWithBackground platform = new PlatformWithBackground();
+        WindowingHarness harness = new WindowingHarness(platform);
+        using EngineScope scope = harness.Boot();
+        Window window = harness.ModuleWindow.CreateWindow("w", 320, 240, WindowSizeUnit.Physical);
+        List<string> journal = new List<string>();
+        window.CloseRequested += w => journal.Add("close");
+        bool uses = true;
+        window.BackRequested += (w, back) =>
+        {
+            if (uses)
+            {
+                back.Use();
+            }
+        };
+        harness.PushBackRequested(window);
+        harness.PumpEvents();
+        Assert.That(platform.Entered, Is.EqualTo(0), "a Back the game took");
+        uses = false;
+        harness.PushBackRequested(window);
+        harness.PumpEvents();
+        Assert.That(platform.Entered, Is.EqualTo(1));
+        Assert.That(journal, Is.Empty);
+    }
+
+    private sealed class PlatformWithBackground : ModulePlatformFake, IPlatformBackground
+    {
+        public int Entered { get; private set; }
+
+        public void EnterBackground()
+        {
+            Entered += 1;
+        }
+    }
+
+    [Test]
     public void SafeArea_StartsAsCreationReportedIt_AndUpdatesBeforeItsEventFires()
     {
         WindowingHarness harness = new WindowingHarness();

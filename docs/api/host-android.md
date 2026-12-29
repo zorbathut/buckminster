@@ -80,6 +80,9 @@ public interface IAndroidApp
     /// The run is over, its output written: closes the app's activity, if one is left, and ends the process. An activity that missed the run (AndroidActivity.RunMissed) stays, for another process to run in.
     void End();
 
+    /// Puts the app in the background, where the user left it for another.
+    void EnterBackground();
+
     /// Opens a file the app's package carries, or null when it has none of the name.
     Stream? OpenPackaged(string name);
 

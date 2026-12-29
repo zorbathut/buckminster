@@ -80,7 +80,7 @@ pub struct EventWindowCloseRequested {
     pub window: Rid<handle::Window>,
 }
 
-/// The user asked to go back: the system's Back on a phone, a button or a gesture, which no other host has. The engine offers it to the window's UI, then the game, and turns it into a close request when neither takes it.
+/// The user asked to go back: the system's Back on a phone, a button or a gesture, which no other host has. The engine offers it to the window's UI, then the game, and when neither takes it, puts the app in the background where the platform can, or else turns it into a close request.
 #[buckminster_struct(event)]
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -836,7 +836,7 @@ public sealed class Window
     public string Title { get; }
     public uint Width { get; }
 
-    /// The system's Back on a phone (a button or a gesture): close what is open or go up a screen, and say so with Use. Handlers run in the order they were added, and one that finds it already used leaves it alone; when none took it, it becomes a CloseRequested. A game whose window is bridged to a UI listens to the bridge's instead (UiWindowInput.UnusedBackRequested), which the UI sees first.
+    /// The system's Back on a phone (a button or a gesture): close what is open or go up a screen, and say so with Use. Handlers run in the order they were added, and one that finds it already used leaves it alone; when none took it, the app goes to the background on Android, as apps there do, and the game hears of it only as of any suspension (IsSuspended); elsewhere it becomes a CloseRequested. A game whose window is bridged to a UI listens to the bridge's instead (UiWindowInput.UnusedBackRequested), which the UI sees first.
     public event Action<Window, BackRequest>? BackRequested;
 
     /// The user asked to close the window. Advisory: the window stays until Destroy, so a handler may decline, or destroy it, the usual reply. The exception is a window lost outside the engine (on X11, another client destroying it): its native window is already gone, so after the handlers return the window is destroyed whatever they did.
@@ -1109,7 +1109,7 @@ public struct EventTouch : IEventPayload
     public void BuckminsterValidate();
 }
 
-/// The user asked to go back: the system's Back on a phone, a button or a gesture, which no other host has. The engine offers it to the window's UI, then the game, and turns it into a close request when neither takes it.
+/// The user asked to go back: the system's Back on a phone, a button or a gesture, which no other host has. The engine offers it to the window's UI, then the game, and when neither takes it, puts the app in the background where the platform can, or else turns it into a close request.
 public struct EventWindowBackRequested : IEventPayload
 {
     public RidWindow Window;
@@ -1228,6 +1228,13 @@ public sealed class HostHeadlessPlatform : IHostPlatform
 
     /// Boot-list order, dependencies first.
     public IReadOnlyList<IModule> Modules { get; }
+}
+
+/// A platform on which leaving an app isn't ending it: it goes to the background, and coming back finds it as it was. A platform module implements it beside IPlatformWindowing when that is what the system's Back does there; elsewhere a Back that nothing used asks the window to close.
+public interface IPlatformBackground
+{
+    /// Puts the app in the background, as the user going to another one does. It is suspended by the platform's own word of it, later.
+    void EnterBackground();
 }
 
 /// A platform's clipboard, for text. A platform module implements it beside IPlatformWindowing when it has one; Window.Clipboard finds it.

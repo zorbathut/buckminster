@@ -76,6 +76,11 @@ public abstract class GameApplication : Application, IAndroidApp
         uiThread.Post(() => activity?.SetTaskDescription(new ActivityManager.TaskDescription.Builder().SetLabel(title).Build()));
     }
 
+    void IAndroidApp.EnterBackground()
+    {
+        uiThread.Post(() => activity?.MoveTaskToBack(true));
+    }
+
     void IAndroidApp.End()
     {
         uiThread.Post(() =>

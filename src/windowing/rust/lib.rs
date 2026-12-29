@@ -68,7 +68,7 @@ pub struct EventWindowCloseRequested {
     pub window: Rid<handle::Window>,
 }
 
-/// The user asked to go back: the system's Back on a phone, a button or a gesture, which no other host has. The engine offers it to the window's UI, then the game, and turns it into a close request when neither takes it.
+/// The user asked to go back: the system's Back on a phone, a button or a gesture, which no other host has. The engine offers it to the window's UI, then the game, and when neither takes it, puts the app in the background where the platform can, or else turns it into a close request.
 #[buckminster_struct(event)]
 #[repr(C)]
 #[derive(Clone, Copy)]

@@ -23,6 +23,9 @@ public interface IAndroidApp
     /// <summary>Names the app where Android lists those the user may switch to.</summary>
     void SetTitle(string title);
 
+    /// <summary>Puts the app in the background, where the user left it for another.</summary>
+    void EnterBackground();
+
     /// <summary>The run is over, its output written: closes the app's activity, if one is left, and ends the process. An activity that missed the run (AndroidActivity.RunMissed) stays, for another process to run in.</summary>
     void End();
 }

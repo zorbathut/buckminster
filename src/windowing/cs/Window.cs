@@ -44,7 +44,7 @@ public sealed class Window
     public event Action<Window>? SafeAreaChanged;
     /// <summary>The user asked to close the window. Advisory: the window stays until <see cref="Destroy"/>, so a handler may decline, or destroy it, the usual reply. The exception is a window lost outside the engine (on X11, another client destroying it): its native window is already gone, so after the handlers return the window is destroyed whatever they did.</summary>
     public event Action<Window>? CloseRequested;
-    /// <summary>The system's Back on a phone (a button or a gesture): close what is open or go up a screen, and say so with <see cref="BackRequest.Use"/>. Handlers run in the order they were added, and one that finds it already used leaves it alone; when none took it, it becomes a <see cref="CloseRequested"/>. A game whose window is bridged to a UI listens to the bridge's instead (<c>UiWindowInput.UnusedBackRequested</c>), which the UI sees first.</summary>
+    /// <summary>The system's Back on a phone (a button or a gesture): close what is open or go up a screen, and say so with <see cref="BackRequest.Use"/>. Handlers run in the order they were added, and one that finds it already used leaves it alone; when none took it, the app goes to the background on Android, as apps there do, and the game hears of it only as of any suspension (<see cref="Engine.IsSuspended"/>); elsewhere it becomes a <see cref="CloseRequested"/>. A game whose window is bridged to a UI listens to the bridge's instead (<c>UiWindowInput.UnusedBackRequested</c>), which the UI sees first.</summary>
     public event Action<Window, BackRequest>? BackRequested;
     public event Action<Window, KeyEventData>? Key;
     public event Action<Window, TextInsertEventData>? TextInserted;
@@ -299,7 +299,15 @@ public sealed class Window
         BackRequest request = new BackRequest();
         BackRequested?.Invoke(this, request);
         // A handler that destroyed the window has answered it, used or not.
-        if (!request.IsUsed && !IsDestroyed)
+        if (request.IsUsed || IsDestroyed)
+        {
+            return;
+        }
+        if (Platform is IPlatformBackground background)
+        {
+            background.EnterBackground();
+        }
+        else
         {
             RaiseCloseRequested();
         }

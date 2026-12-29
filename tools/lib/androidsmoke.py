@@ -35,6 +35,7 @@ _STARTING = "a slow start"
 _DIALOG_OPEN = "a dialog is open"
 _DIALOG_CLOSED = "Back closed the dialog"
 _CLOSE_REQUESTED = "close requested"
+_SUSPENDED = "ModuleFixturePhone: suspended"
 _SLOW_SAVE_NEXT = "the next save is slow"
 _SLOW_SAVE_DONE = "the slow save is done"
 _SLOW_SHUTDOWN_NEXT = "the shutdown will be slow"
@@ -50,7 +51,7 @@ class _Failed(Exception):
 
 
 def drive_demo(device: androidemulator.Device, output_dir: str, app: androidapp.RunningApp) -> list[str]:
-    """Why the demo running as `app` failed, or an empty list for a pass; its screenshots go into `output_dir`. The run ends by Back."""
+    """Why the demo running as `app` failed, or an empty list for a pass; its screenshots go into `output_dir`. The run ends by Escape, the demo's own way to quit."""
     try:
         _DemoDrive(device, output_dir, app).run()
     except _Failed as error:
@@ -104,6 +105,11 @@ class _DemoDrive:
         self._launch("")
         self._expect("coming back", RETURNING)
         self._drawing("returned", androidemulator.SCREEN)
+        # Which nothing in the demo takes.
+        self._device.shell("input keyevent KEYCODE_BACK")
+        self._expect("Back putting the app away", LEAVING)
+        self._launch("")
+        self._expect("coming back after Back", RETURNING)
         # The one setting the app has Android make its activity anew for (src/host-android-app/cs/GameActivity.cs).
         self._device.shell("settings put system font_scale 1.3")
         self._expect("Android making its activity anew", LEAVING + RETURNING)
@@ -142,8 +148,8 @@ class _DemoDrive:
     def _quit_and_relaunch(self) -> androidapp.RunningApp:
         """Launched again while its last activity closes, the app comes up as a new run, in a process of its own, which this returns."""
         position = self._device.log_position()
-        self._device.shell(f"input keyevent KEYCODE_BACK; {_AWAIT_EXIT_LINE}; {androidapp.start_command(self._app.package, [], fresh=False)}")
-        _await(lambda: not self._app.running(), "the demo to end after Back")
+        self._device.shell(f"input keyevent KEYCODE_ESCAPE; {_AWAIT_EXIT_LINE}; {androidapp.start_command(self._app.package, [], fresh=False)}")
+        _await(lambda: not self._app.running(), "the demo to end after Escape")
         after = _await(lambda: _successor(self._device, self._app, position), "the demo launched while quitting to start anew")
         _await(lambda: websmoke.presented(after.stdout().splitlines()), "the demo launched while quitting to draw")
         _clean(after)
@@ -218,7 +224,7 @@ class _DemoDrive:
 
 
 def drive_fixture(device: androidemulator.Device, output_dir: str, app: androidapp.RunningApp) -> list[str]:
-    """Why the phone fixture failed, or an empty list for a pass: Back in the run `app`, which ends it, then runs of its own."""
+    """Why the phone fixture failed, or an empty list for a pass: Back in the run `app`, then runs of its own."""
     del output_dir
     try:
         _back(device, app)
@@ -235,11 +241,16 @@ def _back(device: androidemulator.Device, app: androidapp.RunningApp) -> None:
     _await_line(app, _DIALOG_OPEN)
     device.shell("input keyevent KEYCODE_BACK")
     _await_line(app, _DIALOG_CLOSED)
-    if _CLOSE_REQUESTED in app.stdout():
-        raise _Failed("the Back that closed the dialog asked the window to close too")
+    time.sleep(_AWAY)
+    if _SUSPENDED in app.stdout():
+        raise _Failed("the Back that closed the dialog put the app away too")
     device.shell("input keyevent KEYCODE_BACK")
-    _await_line(app, _CLOSE_REQUESTED)
-    _await(lambda: not app.running(), "the fixture to end after Back")
+    _await_line(app, _SUSPENDED)
+    device.shell(androidapp.start_command(app.package, [], fresh=False))
+    device.shell("input keyevent KEYCODE_X")
+    _await(lambda: not app.running(), "the fixture, back after Back, to quit")
+    if _CLOSE_REQUESTED in app.stdout():
+        raise _Failed("a Back asked the fixture's window to close")
 
 
 def _start_cut_short(device: androidemulator.Device, package: str) -> None:
@@ -285,10 +296,8 @@ def _launched_as_it_shuts_down(device: androidemulator.Device, package: str) -> 
     _await(lambda: websmoke.presented(app.stdout().splitlines()), "the fixture to draw")
     device.shell("input keyevent KEYCODE_Q")
     _await_line(app, _SLOW_SHUTDOWN_NEXT)
-    device.shell("input keyevent KEYCODE_BACK")
-    _await_line(app, _DIALOG_CLOSED)
     position = device.log_position()
-    device.shell(f"input keyevent KEYCODE_BACK; logcat -T {position} -m 1 --regex='{_SLOW_SHUTDOWN}' -s {androidapp.STDOUT_TAG} > /dev/null; {androidapp.start_command(package, [], fresh=False)} {_REPLACING}")
+    device.shell(f"input keyevent KEYCODE_X; logcat -T {position} -m 1 --regex='{_SLOW_SHUTDOWN}' -s {androidapp.STDOUT_TAG} > /dev/null; {androidapp.start_command(package, [], fresh=False)} {_REPLACING}")
     after = _await(lambda: _successor(device, app, position), "the fixture, launched as it shut down, to start anew")
     _await_line(after, _DIALOG_OPEN)
     if desktopsmoke.sentinel_ticks(app.stdout()) is None:

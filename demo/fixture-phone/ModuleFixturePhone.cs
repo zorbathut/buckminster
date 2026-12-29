@@ -7,7 +7,7 @@ using Buckminster.Ui;
 
 namespace Buckminster.Usergame.FixturePhone;
 
-// A UI on the stage's window, never drawn, with a dialog open that Back closes. S makes the next time the app leaves the screen take SlowSave, and Q the shutdown SlowShutdown. The phone smokes read its log lines (tools/lib/androidsmoke.py).
+// A UI on the stage's window, never drawn, with a dialog open that Back closes. S makes the next time the app leaves the screen take SlowSave, Q the shutdown SlowShutdown, and X quits. The phone smokes read its log lines (tools/lib/androidsmoke.py).
 public sealed class ModuleFixturePhone : IModule
 {
     // Longer than an Android app is waited for as it leaves the screen (src/host-android/rust/app.rs).
@@ -70,6 +70,10 @@ public sealed class ModuleFixturePhone : IModule
                 shutsDownSlowly = true;
                 Log.Info("ModuleFixturePhone: the shutdown will be slow");
             }
+            if (key.Code == KeyCode.KeyX && key.Pressed)
+            {
+                Engine.QueueExit();
+            }
         };
         window.CloseRequested += _ => Log.Info("ModuleFixturePhone: close requested");
         Engine.Lifecycle += change =>
@@ -79,6 +83,10 @@ public sealed class ModuleFixturePhone : IModule
                 savesSlowly = false;
                 Thread.Sleep(SlowSave);
                 Log.Info("ModuleFixturePhone: the slow save is done");
+            }
+            if (change == LifecycleEvent.Suspended)
+            {
+                Log.Info("ModuleFixturePhone: suspended");
             }
         };
         Log.Info("ModuleFixturePhone: a dialog is open");
