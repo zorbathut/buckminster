@@ -1,0 +1,7 @@
+<Decs>
+    <Buckminster.Usergame.FixtureApp.FillDec decName="Fill">
+        <red>40</red>
+        <green>120</green>
+        <blue>200</blue>
+    </Buckminster.Usergame.FixtureApp.FillDec>
+</Decs>

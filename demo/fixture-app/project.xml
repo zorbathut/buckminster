@@ -1,0 +1,23 @@
+<!-- Test-only (the fixture- prefix): a game as a player installs it, for the Android exports' rows to export, run and update (tools/lib/androidsmoke.py). Its code is what trimming .NET's libraries could break: Dec reads its content and records its state by reflection. -->
+<project format="2">
+    <name>Fixture App</name>
+    <packages>
+        <li>dec</li>
+        <li>scene</li>
+        <li>scene-render</li>
+        <li>stage</li>
+    </packages>
+    <entry>
+        <usergame>Buckminster.Usergame.FixtureApp.UsergameFixtureApp</usergame>
+    </entry>
+    <app>
+        <id>com.example.buckminster.fixture</id>
+        <version>1.2.0</version>
+        <build>7</build>
+        <icon>
+            <foreground>art/icon-front.png</foreground>
+            <background>art/icon-back.png</background>
+        </icon>
+        <orientation>landscape</orientation>
+    </app>
+</project>

@@ -1,4 +1,4 @@
-"""What two of the engine's projects are put through on an Android device beyond any project's run (projectsmoke.run_android, which calls these). The demo: its pixels, real input, and everything Android does to an app's screen, through which one run must go on. The phone fixture: what the demo isn't made for, Back with a dialog open, a start cut short and a save that takes too long."""
+"""What three of the engine's projects are put through on an Android device beyond any project's run (projectsmoke.run_android, which calls these). The demo: its pixels, real input, and everything Android does to an app's screen, through which one run must go on. The phone fixture: what the demo isn't made for, Back with a dialog open, a start cut short and a save that takes too long. The app fixture: exported, as a player has it."""
 
 import os
 import re
@@ -326,6 +326,34 @@ def _successor(device: androidemulator.Device, app: androidapp.RunningApp, since
     """The app's next process, once it has one that goes by the app's name, which a new one doesn't at first."""
     found = androidapp.find(device, app.package, since)
     return found if found is not None and found.pid != app.pid and found.running() else None
+
+
+# --- An exported app ---
+
+
+# What the app fixture fills its window with (demo/fixture-app/content/decs/fill.xml).
+_FILL = (40, 120, 200)
+
+
+def drive_exported(device: androidemulator.Device, output_dir: str, run: int, app: androidapp.RunningApp) -> list[str]:
+    """Why the app fixture, as players get it, failed its `run`th run since it was first installed, or an empty list for a pass: what it saved is one run on, in every part, and it fills a screen that its project.xml turned on its side. X quits it."""
+    try:
+        _await_line(app, f"UsergameFixtureApp: run {run}, steps ({101 - run}, {2 * run})")
+        width, height = androidemulator.SCREEN
+
+        def filled() -> bool:
+            png = device.screenshot_png()
+            with open(os.path.join(output_dir, "filled.png"), "wb") as handle:
+                handle.write(png)
+            image = websmoke.decode_png(png)
+            return (image.width, image.height) == (height, width) and all(image.pixel(x, y) == _FILL for x in (0, height // 2, height - 1) for y in (0, width // 2, width - 1))
+
+        _await(filled, f"the app to fill a {height}x{width} screen with {_FILL}")
+        device.shell("input keyevent KEYCODE_X")
+        _await(lambda: not app.running(), "the app to end after X")
+    except _Failed as error:
+        return [str(error)]
+    return []
 
 
 # --- Waiting ---

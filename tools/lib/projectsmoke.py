@@ -230,10 +230,10 @@ def run_ios(device: simulator.Simulator, layout: projectgen.Layout, headless: bo
 
 
 @timing.timed_judged("smoke")
-def run_android(device: androidemulator.Device, layout: projectgen.Layout, headless: bool, drive: Callable[[androidapp.RunningApp], list[str]] | None, output_dir: str) -> windowsmoke.Outcome:
-    """Runs a project's app, installed on `device` (_run_phone), and fails it too for an app Android found frozen, and for output Android's log lost. Raises androidemulator.DeviceError, or androidapp.LaunchError, when the device won't run it."""
+def run_android(device: androidemulator.Device, layout: projectgen.Layout, package: str, headless: bool, drive: Callable[[androidapp.RunningApp], list[str]] | None, output_dir: str) -> windowsmoke.Outcome:
+    """Runs a project's app, installed on `device` under the id `package` (_run_phone), and fails it too for an app Android found frozen, and for output Android's log lost. Raises androidemulator.DeviceError, or androidapp.LaunchError, when the device won't run it."""
     os.makedirs(output_dir, exist_ok=True)
-    app = androidapp.launch(device, projectgen.app_id(layout.executable), _phone_arguments(headless))
+    app = androidapp.launch(device, package, _phone_arguments(headless))
     print(f"Launched {' '.join([layout.executable, *_phone_arguments(headless)])} on the Android device, pid {app.pid}")
 
     def screenshot() -> None:

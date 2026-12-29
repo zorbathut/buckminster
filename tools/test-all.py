@@ -23,8 +23,11 @@ from typing import Any, cast
 
 from lib import androidapp
 from lib import androidemulator
+from lib import androidexport
+from lib import androidexportcheck
 from lib import androidprocessor
 from lib import androidsdk
+from lib import androidsigning
 from lib import androidsmoke
 from lib import binaryid
 from lib import browsers
@@ -404,6 +407,8 @@ def _export_desktop(context: "Context") -> bool:
     return True
 
 
+# The row of both Android exports.
+_EXPORT_ANDROID_ROW = "export-android"
 # The desktop export's row.
 _EXPORT_DESKTOP_ROW = "export-desktop"
 # The web export's row, which its page rows need and read from, and the target it exports.
@@ -783,6 +788,8 @@ _EXPERIMENTAL_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-experime
 _AUDIENCE_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-audience")
 # What the phone smokes put through what no demo is made for (androidsmoke.drive_fixture).
 _PHONE_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-phone")
+# What the Android exports' row exports.
+_APP_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-app")
 
 
 def _check_experimental_gate(context: "Context") -> bool:
@@ -906,6 +913,7 @@ def _run_project_android(context: Context, project_dir: str, processor: androidp
         print(f"FAIL: {error}")
         return False
     app = androidapp.app_path(layout, processor)
+    package = projectgen.app_id(layout.executable)
     with tempfile.TemporaryDirectory(dir=os.path.dirname(app)) as unpacked:
         if problems := androidapp.notices_problems(layout, processor, unpacked):
             for problem in problems:
@@ -922,8 +930,8 @@ def _run_project_android(context: Context, project_dir: str, processor: androidp
             device.install(app)
             driver = androidsmoke.drive_demo if demo else androidsmoke.drive_fixture if driven and project_dir == _PHONE_PROJECT else None
             drive = functools.partial(driver, device, window_dir) if driver is not None else None
-            passed = _report_window_smoke(lambda: projectsmoke.run_android(device, layout, True, androidsmoke.drive_demo_headless if demo else None, os.path.join(output_dir, "headless")))
-            passed = _report_window_smoke(lambda: projectsmoke.run_android(device, layout, False, drive, window_dir)) and passed
+            passed = _report_window_smoke(lambda: projectsmoke.run_android(device, layout, package, True, androidsmoke.drive_demo_headless if demo else None, os.path.join(output_dir, "headless")))
+            passed = _report_window_smoke(lambda: projectsmoke.run_android(device, layout, package, False, drive, window_dir)) and passed
             if not passed:
                 # What an app printed doesn't say what became of it, or of Android.
                 with open(os.path.join(output_dir, "android.log"), "w", encoding="utf-8") as handle:
@@ -936,6 +944,76 @@ def _run_project_android(context: Context, project_dir: str, processor: androidp
         _remove_tree(os.path.dirname(app))
         _remove_tree(output_dir)
     return passed
+
+
+def _export_android(context: Context) -> bool:
+    """The app fixture exported for a player twice, signed with a throwaway key: the APK, which the emulator's Android installs, runs and runs again, and the app bundle of a copy with the next build number, which bundletool makes an APK of as Google Play does. That installs over the first and goes on with what it saved. Both packages are read back with Google's tools first (androidexportcheck), and every key that mustn't sign is refused."""
+    tools = androidapp.Tools(context.tc.dotnet, context.tc.android_build_sdk, context.tc.jdk)
+    root = _export_out(_EXPORT_ANDROID_ROW)
+    _remove_tree(root)
+    os.makedirs(root)
+    asked = androidexportcheck.make_key(tools.jdk, os.path.join(root, "keys.jks"), "throwaway", "Buckminster Tests")
+    key = androidsigning.open_key(tools.jdk, tools.build_tools, asked, androidexportcheck.PASSWORD)
+    problems = androidexportcheck.refusal_problems(tools, root, asked)
+    # In the project's generated dir, which its own build leaves out and the build guard cleans.
+    update = os.path.join(_APP_PROJECT, projectgen.GENERATED_DIR, "next-build")
+    _remove_tree(update)
+    shutil.copytree(_APP_PROJECT, update, ignore=shutil.ignore_patterns(projectgen.GENERATED_DIR, "bin", "obj"))
+    _raise_build_number(os.path.join(update, projectgen.PROJECT_FILE))
+    installed: list[tuple[str, projectgen.Layout]] = []
+    try:
+        for project_dir, format in ((_APP_PROJECT, androidexport.Format.APK), (update, androidexport.Format.BUNDLE)):
+            target = export.AndroidTarget(format)
+            out = export.export_project(context.tc.dotnet, context.tc.cargo, context.tc.dxc, toolchains.tool_env(context.tc), project_dir, target, export.SYMBOLS_KEEP, os.path.join(root, target.name), export.AndroidInputs(tools, key))
+            layout = projectgen.plan(project_dir, util.repo_root())
+            package = os.path.join(out, export.GAME_DIR, target.package(layout.executable))
+            apk = package
+            if format is androidexport.Format.BUNDLE:
+                problems += androidexportcheck.bundle_certificate_problems(tools.jdk, package, key)
+                apk = os.path.join(root, "from-bundle.apk")
+                androidexportcheck.apk_from_bundle(tools, package, key, apk)
+            problems += [f"{target.name}: {problem}" for problem in androidexportcheck.apk_problems(tools, apk, layout, key)]
+            installed.append((apk, layout))
+    except (export.ExportError, export.BuildError, projectgen.ProjectBuildError, projectgen.ProjectError, shadergen.ShaderError) as error:
+        problems.append(str(error))
+    finally:
+        _remove_tree(update)
+    for problem in problems:
+        print(f"FAIL: {problem}")
+    if len(installed) != 2:
+        return False
+    passed = not problems
+    output_dir = os.path.join(root, "smoke-failures")
+    try:
+        with androidemulator.turn() as device:
+            since = device.log_position()
+            # Its first run, its second, and one after the update.
+            for run, (apk, layout) in enumerate((installed[0], installed[0], installed[1]), start=1):
+                if run != 2:
+                    device.install(apk)
+                run_dir = os.path.join(output_dir, f"run-{run}")
+                assert layout.app.id is not None
+                app_id = layout.app.id
+                drive = functools.partial(androidsmoke.drive_exported, device, run_dir, run)
+                passed = _report_window_smoke(lambda layout=layout, app_id=app_id, drive=drive, run_dir=run_dir: projectsmoke.run_android(device, layout, app_id, False, drive, run_dir)) and passed
+            if not passed:
+                with open(os.path.join(output_dir, "android.log"), "w", encoding="utf-8") as handle:
+                    handle.write(device.shell(f"logcat -b all -d -T {since}", timeout=120))
+    except (androidemulator.DeviceError, androidapp.LaunchError) as error:
+        print(f"FAIL: {error}")
+        return False
+    if passed:
+        _remove_tree(root)
+    return passed
+
+
+def _raise_build_number(project_xml: str) -> None:
+    with open(project_xml, encoding="utf-8") as handle:
+        text = handle.read()
+    raised, count = re.subn(r"<build>(\d+)</build>", lambda found: f"<build>{int(found[1]) + 1}</build>", text)
+    assert count == 1
+    with open(project_xml, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(raised)
 
 
 def _rust_android_emulator(context: Context) -> bool:
@@ -1105,6 +1183,7 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("cs-ios-simulator", matrix.IOS_SIMULATOR, _cs_ios_simulator, holds=("shared-tree",), toolchains=toolchains.RUN_IOS_SIMULATOR, scons_targets=tuple(buildtargets.IOS_TEST_HOST_TARGETS), unsupported=_IOS_SIMULATOR_ONLY_MACOS),
         # The build a phone gets (`./tool.bat run --target android-device`), which the emulator's Android translates to run.
         matrix.Row("android-phone-app", matrix.ANDROID_EMULATOR, lambda context: _run_project_android(context, _DEMO_DIR, androidprocessor.PHONE, driven=False), holds=("cargo", "shared-tree"), toolchains=toolchains.RUN_ANDROID_EMULATOR, scons_targets=tuple(buildtargets.android_targets(androidprocessor.PHONE)), unsupported=_ANDROID_EMULATOR_ONLY_LINUX),
+        matrix.Row(_EXPORT_ANDROID_ROW, matrix.ANDROID_EMULATOR, _export_android, holds=("cargo",), toolchains=toolchains.RUN_ANDROID_EMULATOR, scons_targets=tuple(export.AndroidTarget(androidexport.Format.APK).scons_targets()), unsupported=_ANDROID_EMULATOR_ONLY_LINUX),
         matrix.Row("rust-android-emulator", matrix.ANDROID_EMULATOR, _rust_android_emulator, holds=("cargo",), unsupported=_ANDROID_EMULATOR_ONLY_LINUX),
         # Gates as matrix rows, so a full local run covers what CI's gates check. Last, so the behavior cells report first. api-check builds its dump tool in the shared Debug tree.
         matrix.Row("static-check", matrix.GATE, lambda context: _run_section([sys.executable, "-u", os.path.join(context.tools, "check.py")], cwd=context.tools), holds=("cargo",), toolchains=toolchains.CHECK),
