@@ -4,12 +4,14 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ElementTree
 
 from lib import features
 from lib import androidprocessor
 from lib import appinfo
+from lib import appinfo_test
 from lib import projectgen
 from lib import util
 
@@ -451,6 +453,54 @@ class Plan(unittest.TestCase):
             self.assertIn("return new global::Test.Game.Entry();", program)
             self.assertNotIn("android/", layout.files["Project.slnx"])
             self.assertEqual(layout.android_project, os.path.join(project, projectgen.GENERATED_DIR, "android", "Android.csproj"))
+
+    def test_a_development_android_app_is_the_projects_but_for_its_id_and_name(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = self._project(directory, _ANY_PACKAGES + "<app><id>com.mystudio.mygame</id><version>1.2.0</version><build>7</build><icon><foreground>art/front.png</foreground><background>art/back.png</background></icon><orientation>landscape</orientation></app>", library=False)
+            for name in ("front.png", "back.png"):
+                os.makedirs(os.path.join(project, "art"), exist_ok=True)
+                with open(os.path.join(project, "art", name), "wb") as handle:
+                    handle.write(appinfo_test.png(512, 512))
+            layout = projectgen.plan(project, _engine(directory))
+            android = ElementTree.fromstring(layout.files[os.path.join("android", "Android.csproj")])
+            self.assertEqual({tag: [element.text for element in android.iter(tag)] for tag in ("ApplicationId", "ApplicationTitle", "ApplicationVersion", "ApplicationDisplayVersion")}, {"ApplicationId": [projectgen.app_id(layout.executable)], "ApplicationTitle": ["Test Game (dev)"], "ApplicationVersion": ["7"], "ApplicationDisplayVersion": ["1.2.0"]})
+            self.assertEqual({item.get("Link") for item in android.iter("AndroidResource")}, {"Resources/mipmap-anydpi/icon.xml", "Resources/drawable-nodpi/icon_foreground.png", "Resources/drawable-nodpi/icon_background.png"})
+            projectgen.write(layout)
+            for item in android.iter("AndroidResource"):
+                self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(layout.android_project), item.get("Include", ""))))
+            manifest = ElementTree.fromstring(layout.files[os.path.join("android", "manifest.xml")])
+            application, activity = manifest.find("application"), manifest.find("application/activity")
+            assert application is not None and activity is not None
+            android_attribute = "{http://schemas.android.com/apk/res/android}"
+            self.assertEqual(application.get(android_attribute + "icon"), "@mipmap/icon")
+            self.assertEqual(activity.get(android_attribute + "screenOrientation"), "sensorLandscape")
+
+    def test_an_older_image_put_back_as_the_icon_is_new_to_the_build(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            engine = _engine(directory)
+            project = self._project(directory, _ANY_PACKAGES + "<app><icon><foreground>front.png</foreground><background>front.png</background></icon></app>", library=False)
+            source = os.path.join(project, "front.png")
+            copy = os.path.join(project, projectgen.GENERATED_DIR, projectgen.ANDROID_ICON_FOREGROUND)
+            for size, dated in ((512, 2_000_000_000), (600, 1_000_000_000)):
+                with open(source, "wb") as handle:
+                    handle.write(appinfo_test.png(size, size))
+                os.utime(source, (dated, dated))
+                before = time.time_ns()
+                projectgen.write(projectgen.plan(project, engine))
+                with open(copy, "rb") as handle:
+                    self.assertEqual(handle.read(), appinfo_test.png(size, size))
+                # Coarser than the clock on some filesystems.
+                self.assertGreater(os.stat(copy).st_mtime_ns, before - 5_000_000_000)
+            unchanged = os.stat(copy).st_mtime_ns
+            projectgen.write(projectgen.plan(project, engine))
+            self.assertEqual(os.stat(copy).st_mtime_ns, unchanged)
+
+    def test_a_project_without_an_app_group_leaves_the_icon_and_the_orientation_to_android(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=False), _engine(directory))
+            self.assertNotIn("AndroidResource", layout.files[os.path.join("android", "Android.csproj")])
+            for attribute in ("android:icon", "screenOrientation"):
+                self.assertNotIn(attribute, layout.files[os.path.join("android", "manifest.xml")])
 
     # A project's content/ reaches every executable that runs it: the desktop one reads it in place unless an export ships it, the game's tests read it in place, and the web one stages its mirror into the in-memory filesystem. The library compiles nothing from it.
     def test_content_reaches_each_executable(self) -> None:

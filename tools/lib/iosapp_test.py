@@ -13,6 +13,7 @@ from lib import util
 _PROJECT = """<project format="2">
     <name>My Game 2</name>
     <packages><li>stage</li></packages>
+    <app><id>com.mystudio.mygame</id><version>1.2</version><build>7</build><orientation>landscape</orientation></app>
 </project>
 """
 
@@ -43,9 +44,13 @@ class Assemble(unittest.TestCase):
             with open(os.path.join(app, "Info.plist"), "rb") as handle:
                 info = plistlib.load(handle)
             self.assertEqual(info["CFBundleExecutable"], "MyGame2")
-            self.assertEqual(info["CFBundleDisplayName"], "My Game 2")
+            self.assertEqual(info["CFBundleDisplayName"], "My Game 2 (dev)")
             self.assertEqual(info["CFBundleIdentifier"], iosapp.bundle_id(layout))
             self.assertRegex(info["CFBundleIdentifier"], r"^[A-Za-z0-9.-]+$")
+            # The game's own is its players' copy's.
+            self.assertNotEqual(info["CFBundleIdentifier"], "com.mystudio.mygame")
+            self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"]), ("1.2", "7"))
+            self.assertEqual(info["UISupportedInterfaceOrientations"], ["UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"])
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""An iOS Simulator app of a project (projectgen's generated iOS executable): built here whole, since Xcode's own build system has no part in it. The bundle is the launcher (src/launcher-ios), Info.plist, managed/, which is what `dotnet publish` made of the project with the engine's native libraries beside the assemblies, and the license notices. It is for this machine's simulator alone: unsigned beyond what the linker does, with a placeholder id and no icon. The engine's C# suite for the simulator is put together the same way, as a plain program (build_test_host)."""
+"""An iOS Simulator app of a project (projectgen's generated iOS executable): built here whole, since Xcode's own build system has no part in it. The bundle is the launcher (src/launcher-ios), Info.plist, managed/, which is what `dotnet publish` made of the project with the engine's native libraries beside the assemblies, and the license notices. It is for this machine's simulator alone: unsigned beyond what the linker does, with a placeholder id and without the project's icon. The engine's C# suite for the simulator is put together the same way, as a plain program (build_test_host)."""
 
 import glob
 import os
@@ -21,21 +21,29 @@ def bundle_id(layout: projectgen.Layout) -> str:
     return projectgen.app_id(layout.executable)
 
 
+# Either way up, which iPhones without a home button ignore for portrait.
+_ORIENTATIONS = {
+    "landscape": ["UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
+    "portrait": ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown"],
+}
+
+
 def info_plist(layout: projectgen.Layout) -> dict[str, object]:
     return {
         "CFBundleIdentifier": bundle_id(layout),
         "CFBundleExecutable": layout.executable,
         "CFBundleName": layout.name,
-        "CFBundleDisplayName": layout.name,
+        "CFBundleDisplayName": projectgen.development_name(layout.name),
         "CFBundlePackageType": "APPL",
-        "CFBundleVersion": "1",
-        "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": str(layout.app.build or 1),
+        "CFBundleShortVersionString": layout.app.version or "1.0",
         "LSRequiresIPhoneOS": True,
         "MinimumOSVersion": MINIMUM_IOS,
         # Without one iOS letterboxes the app as if it were made for the first iPhones.
         "UILaunchScreen": {},
         # iOS 27 refuses an app without scenes. One scene, since the engine has one window and starts once a process; its delegate is named in code (src/host-ios/rust/app.rs).
         "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
+        **({"UISupportedInterfaceOrientations": _ORIENTATIONS[layout.app.orientation]} if layout.app.orientation is not None else {}),
     }
 
 
