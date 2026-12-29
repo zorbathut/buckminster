@@ -1,6 +1,8 @@
 """Unit tests for which phone `run` takes, and which it turns down, from what adb says of them."""
 
+import subprocess
 import unittest
+from unittest import mock
 
 from lib import androidphone
 
@@ -26,6 +28,19 @@ class Unusable(unittest.TestCase):
         self.assertIsNone(androidphone.unusable("33", "arm64-v8a,armeabi-v7a,armeabi"))
         self.assertIsNotNone(androidphone.unusable("32", "arm64-v8a,armeabi-v7a,armeabi"))
         self.assertIsNotNone(androidphone.unusable("36", "armeabi-v7a,armeabi"))
+
+
+class Install(unittest.TestCase):
+    def test_an_app_goes_to_whoever_is_using_the_phone_alone(self) -> None:
+        requests: list[list[str]] = []
+
+        def adb(command: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+            requests.append(command[3:])
+            return subprocess.CompletedProcess(command, 0, b"10\n", b"")
+
+        with mock.patch.object(subprocess, "run", adb):
+            androidphone.Phone("adb", "PHONE").install("game.apk")
+        self.assertEqual(requests[-1], ["install", "-r", "--user", "10", "game.apk"])
 
 
 if __name__ == "__main__":

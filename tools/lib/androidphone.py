@@ -56,8 +56,9 @@ class Phone:
         return _run(self._adb, ["-s", self.serial, "shell", command], timeout)
 
     def install(self, apk: str) -> None:
-        """Installs the app at `apk`, over an earlier install of it, whose saves it keeps."""
-        _run(self._adb, ["-s", self.serial, "install", "-r", apk], _REQUEST_TIMEOUT)
+        """Installs the app at `apk`, over an earlier install of it, whose saves it keeps. For whoever is using the phone alone: by default adb installs for everyone with a profile on it."""
+        user = self.shell("am get-current-user").strip()
+        _run(self._adb, ["-s", self.serial, "install", "-r", "--user", user, apk], _REQUEST_TIMEOUT)
 
     def log_position(self) -> str:
         """The phone's log as it stands, for logcat to start from."""
