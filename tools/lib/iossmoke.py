@@ -15,6 +15,8 @@ RETURNING = ["app resumed", "focus gained"]
 # How long the app stays in the background, long enough that iOS has stopped it.
 _AWAY = 5.0
 _TIMEOUT = 60.0
+# Seconds iOS may take, once the demo has the focus again, to show nothing but the demo's frame. In 180 returns on GitHub's runners it took under three, but for one whose screenshot itself took longer.
+SETTLE = 10.0
 
 
 def drive_window(device: simulator.Simulator, bundle_id: str, output_dir: str, app: simulator.RunningApp) -> list[str]:
@@ -29,7 +31,7 @@ def drive_window(device: simulator.Simulator, bundle_id: str, output_dir: str, a
     if missing := _await_events(app, before, LEAVING + RETURNING):
         return [*reasons, missing]
     returned = os.path.join(output_dir, "demo-returned.png")
-    reasons += [f"back from the background, {reason}" for reason in _screen_reasons(device, returned)]
+    reasons += [f"back from the background, {reason}" for reason in _settled_reasons(device, returned)]
     later = os.path.join(output_dir, "demo-returned-later.png")
     device.screenshot(later)
     # The demo's content turns all the time, while the frame it left the screen with would stay as it was. Only the content tells: iOS's home indicator fades over a frozen frame too.
@@ -51,6 +53,22 @@ def drive_headless(app: simulator.RunningApp) -> list[str]:
 def _screen_reasons(device: simulator.Simulator, path: str) -> list[str]:
     device.screenshot(path)
     return windowsmoke.shot_reasons(_shot(path), simulator.SCREEN, [simulator.CUTOUT, simulator.HOME_INDICATOR])
+
+
+def _settled_reasons(device: simulator.Simulator, path: str) -> list[str]:
+    """As _screen_reasons, of the first screenshot that passes, or of the first one begun SETTLE seconds in or later. Each one passed over is printed with its reasons.
+
+    The demo has the focus before iOS has finished showing it. Until then the screen can hold the other app, the demo's frame resampled by the zoom's last steps, or iOS's own still picture of the demo, whose colors are off (#76C69D for the clear color). No line of iOS's log marks the end of all three, so any frame that fails is waited out, whatever its reasons: one the demo itself drew wrong passes too, if it is right again in time."""
+    back = time.monotonic()
+    while True:
+        # When the screenshot was asked for, not when it had been judged, which can take ten seconds by itself on GitHub's runners.
+        waited = time.monotonic() - back
+        reasons = _screen_reasons(device, path)
+        if not reasons:
+            return []
+        if waited >= SETTLE:
+            return [f"{waited:.1f}s after it came back, {reason}" for reason in reasons]
+        print(f"{waited:.1f}s after the demo came back its frame wasn't as it should be yet, so another screenshot is taken: {'; '.join(reasons)}")
 
 
 def _shot(path: str) -> windowsmoke.Image:
