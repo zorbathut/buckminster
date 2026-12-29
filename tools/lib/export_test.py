@@ -7,12 +7,17 @@ import os
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Generator
 
+from lib import androidexport
+from lib import androidsigning
+from lib import appinfo_test
 from lib import export
 from lib import matrix
 from lib import pathleaks
 from lib import placeholders
 from lib import platforms
+from lib import projectgen
 from lib import provision
 from lib import util
 from lib import webvariant
@@ -25,7 +30,7 @@ _WINDOWS = matrix.Host(matrix.Platform.WINDOWS, Arch.X64)
 class Targets(unittest.TestCase):
     def test_the_targets_derive_from_the_release_variants_and_the_platforms(self) -> None:
         names = [target.name for target in export.all_targets()]
-        expected = ["web-" + variant.name for variant in webvariant.ALL if variant.release] + [platform.name for platform in platforms.PLATFORMS]
+        expected = ["web-" + variant.name for variant in webvariant.ALL if variant.release] + [platform.name for platform in platforms.PLATFORMS] + ["android-bundle", "android-apk"]
         self.assertEqual(names, expected)
         self.assertIn("web-release-aot", names)
         self.assertIn("windows-x64", names)
@@ -61,7 +66,7 @@ class Targets(unittest.TestCase):
             self.assertEqual(list(entries), [target.name for target in export.all_targets()])
             foreign = {name for name, entry in entries.items() if entry.unavailable is not None}
             # A host's own target is named as it is; one that exports nothing (macOS) has none.
-            self.assertEqual(foreign, desktop - {host.name}, host)
+            self.assertEqual(foreign, (desktop - {host.name}) | (set[str]() if host == _LINUX else {"android-bundle", "android-apk"}), host)
             for name in foreign:
                 with self.subTest(host=host.name, target=name), self.assertRaises(export.ExportError) as refused:
                     export.parse_target(name, host)
@@ -231,6 +236,69 @@ class ShippedAssemblies(unittest.TestCase):
             self.assertEqual(export.parse_target("web-release", _LINUX).shipped_assemblies(game), {"Test.Core.3shg664ghc"})
 
 
+_APP = "<app><id>com.mystudio.mygame</id><version>1.2</version><build>7</build><icon><foreground>front.png</foreground><background>back.png</background></icon></app>"
+_KEY = androidsigning.Key("/keys/k.jks", "upload", "secret", "ab" * 32)
+
+
+class Android(unittest.TestCase):
+    @contextlib.contextmanager
+    def _project(self, app: str) -> Generator[str]:
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, projectgen.PROJECT_FILE), "w", encoding="utf-8") as handle:
+                handle.write(f'<project format="2"><name>My Game</name><packages><li>stage</li></packages>{app}</project>')
+            for name in ("front.png", "back.png"):
+                with open(os.path.join(project, name), "wb") as image:
+                    image.write(appinfo_test.png(512, 512))
+            yield project
+
+    def test_a_project_that_lacks_fields_is_told_all_of_them(self) -> None:
+        target = export.parse_target("android-apk", _LINUX)
+        for app, missing in (("", ["<id>", "<version>", "<build>", "<icon>"]), ("<app><id>a.b</id><build>1</build></app>", ["<version>", "<icon>"])):
+            with self.subTest(app=app), self._project(app) as project:
+                with self.assertRaises(export.ExportError) as raised:
+                    export.check_project(project, target, export.SYMBOLS_KEEP)
+                self.assertEqual([field for field in ("<id>", "<version>", "<build>", "<icon>") if field in str(raised.exception)], missing)
+                # Every other target runs without them.
+                export.check_project(project, export.parse_target("web-release", _LINUX), export.SYMBOLS_KEEP)
+        with self._project(_APP) as project:
+            export.check_project(project, target, export.SYMBOLS_KEEP)
+
+    def test_an_icon_that_isnt_there_is_refused_with_them(self) -> None:
+        with self._project(_APP.replace("front.png", "nowhere.png")) as project, self.assertRaises(projectgen.ProjectError):
+            export.check_project(project, export.parse_target("android-apk", _LINUX), export.SYMBOLS_KEEP)
+
+    def test_the_command_takes_a_key_for_android_alone_and_needs_all_of_it(self) -> None:
+        asked = util.load_command("export").key_asked_for
+        apk, web = export.parse_target("android-apk", _LINUX), export.parse_target("web-release", _LINUX)
+        games, elsewhere = os.path.abspath("games"), os.path.abspath("k.jks")
+        self.assertEqual(asked(apk, os.path.join("keys", "k.jks"), "upload", games), androidsigning.Request(os.path.join(games, "keys", "k.jks"), "upload"))
+        self.assertEqual(asked(apk, elsewhere, "upload", games), androidsigning.Request(elsewhere, "upload"))
+        self.assertIsNone(asked(web, None, None, games))
+        for target, keystore, alias in ((apk, None, None), (apk, "k.jks", None), (apk, None, "upload"), (web, "k.jks", None), (web, None, "upload")):
+            with self.subTest(target=target.name, keystore=keystore, alias=alias), self.assertRaises(export.ExportError):
+                asked(target, keystore, alias, games)
+
+    def test_debug_files_in_the_package_are_refused(self) -> None:
+        with self._project(_APP) as project:
+            with self.assertRaises(export.ExportError):
+                export.check_project(project, export.parse_target("android-bundle", _LINUX), export.SYMBOLS_SHIP)
+
+    def test_only_an_apk_must_have_the_pinned_key(self) -> None:
+        apk, bundle = export.AndroidTarget(androidexport.Format.APK), export.AndroidTarget(androidexport.Format.BUNDLE)
+        with self._project(_APP) as project:
+            export.check_certificate(projectgen.plan(project, util.repo_root()), apk, _KEY)
+        with self._project(_APP.replace("</app>", f"<certificate>{'AB' * 32}</certificate></app>")) as project:
+            export.check_certificate(projectgen.plan(project, util.repo_root()), apk, _KEY)
+        with self._project(_APP.replace("</app>", f"<certificate>{'cd' * 32}</certificate></app>")) as project:
+            layout = projectgen.plan(project, util.repo_root())
+            export.check_certificate(layout, bundle, _KEY)
+            with self.assertRaises(export.ExportError) as raised:
+                export.check_certificate(layout, apk, _KEY)
+            self.assertIn("cd" * 32, str(raised.exception))
+            self.assertIn("ab" * 32, str(raised.exception))
+            self.assertNotIn(_KEY.password, str(raised.exception))
+
+
 class Leaks(unittest.TestCase):
     @staticmethod
     def _fill(partial: str, leaking: str) -> None:
@@ -269,8 +337,8 @@ def _binary(path: str) -> export.Binary:
 class Record(unittest.TestCase):
     def test_the_record_is_versioned_sorted_and_stable(self) -> None:
         target = export.parse_target("web-release", _LINUX)
-        first = export.record(target, export.SYMBOLS_KEEP, "abc.dirty", None, [_binary("b.wasm"), _binary("a.wasm")])
-        second = export.record(target, export.SYMBOLS_KEEP, "abc.dirty", None, [_binary("a.wasm"), _binary("b.wasm")])
+        first = export.record(target, export.SYMBOLS_KEEP, "abc.dirty", None, [_binary("b.wasm"), _binary("a.wasm")], None)
+        second = export.record(target, export.SYMBOLS_KEEP, "abc.dirty", None, [_binary("a.wasm"), _binary("b.wasm")], None)
         self.assertEqual(first, second)
         content = json.loads(first)
         self.assertEqual(content["format"], export.RECORD_FORMAT)

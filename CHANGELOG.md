@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - Running projects on Android 13 and up, from Linux, on an emulator or a phone (`./tool.bat run --target android-emulator`, `android-device`).
+- Exporting for Android 13 and up, from Linux, as an app bundle for Google Play or an APK; incomplete so far, for very early prototypes only (`./tool.bat export`, `android-bundle`, `android-apk`).
 - A phone app's version and orientation, and on Android its icon (`<app>` in `project.xml`).
 - Host-facing API for what a phone's game presents to its window through, for where a host puts a game's content, and for putting an app in the background (`buckminster_rll::windowsurfaces`, `HostContent`, `IPlatformBackground`).
 - Tooling: the web build tested on a virtual Android device (`-android` rows, `./tool.bat provision --android-sdk`), and every project and the engine's Rust test suites on an Android emulator (`./tool.bat test-all --target android-emulator`).

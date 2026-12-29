@@ -101,16 +101,23 @@ def _build_rust_ios_simulator() -> int:
 # The native half of an Android app (tools/lib/androidapp.py packages it), in a dir of its own that the app takes whole.
 def _build_rust_android(processor: androidprocessor.Processor) -> int:
     env = {**os.environ, **processor.cargo_env(_tool_env("BUCKMINSTER_ANDROID_NDK"))}
-    command = [_tool_env("BUCKMINSTER_CARGO"), "rustc", "-p", notices.ANDROID_ROOT, "--lib", "--crate-type", "cdylib", "--target", processor.triple]
+    command = [_tool_env("BUCKMINSTER_CARGO"), "rustc", *_ANDROID_CDYLIB, "--target", processor.triple]
     print("Executing: " + " ".join(command))
     code = subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
     if code != 0:
         return code
-    out_dir = cargodirs.android_dir(util.repo_root(), processor.triple)
+    return _stage_android(processor, os.path.join(cargodirs.target_dir(util.repo_root()), processor.triple, "debug"), cargodirs.android_dir(util.repo_root(), processor.triple), None, os.environ)
+
+
+_ANDROID_CDYLIB = ["-p", notices.ANDROID_ROOT, "--lib", "--crate-type", "cdylib"]
+
+
+# Puts what an Android app takes of the native half into `out_dir`: the library cargo left in `built`, under the name C# loads it by, wgpu-native, and the license notices for the packages `features` names (None: every one).
+def _stage_android(processor: androidprocessor.Processor, built: str, out_dir: str, features: list[str] | None, env: Mapping[str, str]) -> int:
     os.makedirs(out_dir, exist_ok=True)
-    shutil.copy2(os.path.join(cargodirs.target_dir(util.repo_root()), processor.triple, "debug", "libbuckminster_host_android.so"), os.path.join(out_dir, "libbuckminster.so"))
+    shutil.copy2(os.path.join(built, "libbuckminster_host_android.so"), os.path.join(out_dir, "libbuckminster.so"))
     shutil.copy2(os.path.join(toolchains.find_wgpu_native_android(processor), "lib", "libwgpu_native.so"), out_dir)
-    return _write_native_notices((notices.ANDROID_ROOT,), processor.triple, None, notices.native_notices_path(out_dir), os.environ)
+    return _write_native_notices((notices.ANDROID_ROOT,), processor.triple, features, notices.native_notices_path(out_dir), env)
 
 
 # Links the webgpu-sys and rll test binaries without running them: linking against wgpu-native's import library is what a Windows build alone has to catch, before any test runs. In the full build only, since no executable needs the test binaries.
@@ -300,6 +307,20 @@ def _build_rust_wasm_export(threads: bool, features: list[str], tool_env: Mappin
     return _write_native_notices((notices.WEB_ROOT,), notices.WEB_TRIPLE, features, notices.native_notices_path(out_dir), tool_env)
 
 
+# An export's native half of an Android app, build-rust-android's in the export profile, linking the Rust of the packages `features` names.
+def _build_rust_android_export(processor: androidprocessor.Processor, features: list[str], tool_env: Mapping[str, str]) -> int:
+    cargo = _tool_env_in(tool_env, "BUCKMINSTER_CARGO")
+    try:
+        env, args, built = export_cargo({**tool_env, **processor.cargo_env(_tool_env_in(tool_env, "BUCKMINSTER_ANDROID_NDK"))}, cargo, processor.triple, threads=False, linker=None)
+    except cargodirs.CargoDirsError as error:
+        print(f"Error: {error}")
+        return 1
+    code = _run_encoded_cargo([cargo, "rustc", *_ANDROID_CDYLIB, *args, *_link_set_args(features)], env)
+    if code != 0:
+        return code
+    return _stage_android(processor, built, cargodirs.android_export_dir(util.repo_root(), processor.triple), features, tool_env)
+
+
 # An export's own native library, one function for each kind of target, linking the Rust of the packages `features` names, built in `tool_env`, the environment the tool hands scons (toolchains.tool_env): built by the export itself once it knows its project's packages, rather than as a scons target, which takes no project. Run after executable_targets with BuildKind.EXPORT, whose bindings gate it consumes. Each build is a span (lib/timing.py), as a scons target's is.
 def export_native_desktop(features: list[str], tool_env: Mapping[str, str]) -> int:
     with timing.span("build-rust-export") as timed:
@@ -311,6 +332,13 @@ def export_native_desktop(features: list[str], tool_env: Mapping[str, str]) -> i
 def export_native_web(variant: webvariant.WebVariant, features: list[str], tool_env: Mapping[str, str]) -> int:
     with timing.span("build-rust-wasm-export-threads" if variant.threads else "build-rust-wasm-export") as timed:
         code = _build_rust_wasm_export(variant.threads, features, tool_env)
+        timed.ok = code == 0
+    return code
+
+
+def export_native_android(processor: androidprocessor.Processor, features: list[str], tool_env: Mapping[str, str]) -> int:
+    with timing.span(f"build-rust-android-export-{processor.arch}") as timed:
+        code = _build_rust_android_export(processor, features, tool_env)
         timed.ok = code == 0
     return code
 
@@ -505,7 +533,7 @@ def android_targets(processor: androidprocessor.Processor) -> list[str]:
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
     """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
     - ENGINE_LIBRARY_TARGETS, and the project build's own (the reference filter), since the engine's executables are projects' (the wasm test host aside, which builds the tool for nothing).
-    - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards for its project's packages (export_native_desktop, export_native_web)."""
+    - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards for its project's packages (export_native_desktop, export_native_web, export_native_android)."""
     if variant is None:
         return desktop_targets(buildtype.DEFAULT) if kind is BuildKind.DEV else [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, _BINDINGS_GATE]
     return [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, *(variant.native_targets if kind is BuildKind.DEV else [_BINDINGS_GATE, *variant.export_provider_targets])]

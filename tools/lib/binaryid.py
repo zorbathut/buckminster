@@ -195,6 +195,17 @@ def native_pdb_guid(data: bytes) -> str:
     return str(uuid.UUID(bytes_le=guid))
 
 
+def portable_pdb_guid(data: bytes) -> str:
+    """The GUID of a portable PDB, which the CodeView record of the assembly it belongs to names (PdbId.guid). Raises BinaryError for any other file."""
+    streams = _metadata_streams(data, 0)
+    if b"#Pdb" not in streams:
+        raise BinaryError("metadata without a #Pdb stream")
+    offset, _ = streams[b"#Pdb"]
+    if len(data) < offset + 16:
+        raise BinaryError("truncated portable PDB")
+    return str(uuid.UUID(bytes_le=data[offset:offset + 16]))
+
+
 def _metadata_streams(data: bytes, root: int) -> dict[bytes, tuple[int, int]]:
     """The streams of the ECMA-335 metadata whose root (its BSJB signature) is at `root`: each name with its absolute offset and size."""
     signature, version_length = _unpack("<I8xI", data, root)

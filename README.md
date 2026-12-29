@@ -27,7 +27,7 @@ Things that are implemented in a prototype state:
 * Mouse/keyboard
 * User interface widgets (including text)
 * Proper "game module" concept
-* Release exporting
+* Release exporting (Android's is incomplete, for very early prototypes only)
 * Support for Linux, Windows, macOS, and web browsers
 * Runtime texture loading
 
@@ -74,6 +74,8 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 | `web-release` | Linux, Windows, macOS | Browser, interpreted .NET; a folder of static files to upload |
 | `web-release-aot` | Linux, Windows, macOS | Browser, .NET compiled ahead of time to wasm: bigger download, faster game code |
 | `web-release-aot-threads` | Linux, Windows, macOS | Browser, AOT with threads; the host must send cross-origin isolation headers, which the export prints |
+| `android-bundle` | Linux, x64 | Phones with Android 13 or newer, as the app bundle Google Play takes. **Incomplete, for very early prototypes only:** a game has no folder of its own to save in yet, so don't publish one that saves |
+| `android-apk` | Linux, x64 | The same as an APK, which installs directly. Just as incomplete |
 
 ## Getting started
 
@@ -131,6 +133,27 @@ And the same, except for a web server to serve up to web browsers:
 
 ```
 ./tool.bat export demo/usergame web-release-aot ../destination-directory-web-aot
+```
+
+And for Android, which isn't usable for more than very early prototypes yet. The project has to say what a phone needs to know of it, in its `project.xml` (each field is described in ARCHITECTURE.md, "Phone apps"):
+
+```xml
+<app>
+    <id>com.mystudio.mygame</id>
+    <version>1.2.0</version>
+    <build>7</build>
+    <icon>
+        <foreground>art/icon-front.png</foreground>
+        <background>art/icon-back.png</background>
+    </icon>
+    <orientation>landscape</orientation>
+</app>
+```
+
+And you sign it with a key of your own, whose password the export asks for. Java's `keytool -genkeypair -keystore ~/mygame.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000` makes one. Keep it and its password safe: a player with an APK can't update to one signed with another key, and for a bundle it is how Google Play knows that an upload is yours.
+
+```
+./tool.bat export <project> android-bundle ../destination-directory-android --keystore ~/mygame.jks --key-alias upload
 ```
 
 Run cargo directly only from inside `src/`, where the pinned toolchain file lives.

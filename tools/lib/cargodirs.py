@@ -72,6 +72,11 @@ def export_dir(repo_root: str, triple: str, threads: bool) -> str:
     return os.path.join(separate_target_dir(repo_root, "export-threads" if threads else "export"), triple, EXPORT_PROFILE)
 
 
+def android_export_dir(repo_root: str, triple: str) -> str:
+    """An export's native half of an Android app for `triple`, in a dir of its own as android_dir's is."""
+    return os.path.join(export_dir(repo_root, triple, threads=False), "android-app")
+
+
 def remap_flags(workspace: str, target_dir: str, build_dir: str | None, cargo_home: str, rust_src: str, patched_trees: list[str]) -> list[str]:
     """rustc's path remaps for an export build (buildtargets.export_cargo), so no build-machine path reaches a shipped binary or its debug file.
 

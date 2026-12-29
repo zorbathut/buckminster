@@ -112,6 +112,26 @@ def _compressed(value: int) -> bytes:
     return struct.pack(">I", 0xC0000000 | value)
 
 
+def _identified_pdb(guid: uuid.UUID) -> bytes:
+    """A portable PDB that is nothing but its #Pdb stream."""
+    version = b"PDB v1.0\0\0\0\0"
+    root = struct.pack("<IHHII", 0x424A5342, 1, 1, 0, len(version)) + version + struct.pack("<HH", 0, 1)
+    header = struct.pack("<II", len(root) + 16, 32) + b"#Pdb\0\0\0\0"
+    return root + header + guid.bytes_le + bytes(16)
+
+
+class PortablePdbGuid(unittest.TestCase):
+    def test_it_is_the_one_the_assembly_names(self) -> None:
+        named = binaryid.pe_pdb_id(_assembly(wide_heaps=False))
+        assert named is not None
+        self.assertEqual(binaryid.portable_pdb_guid(_identified_pdb(_PDB_GUID)), named.guid)
+
+    def test_another_file_is_refused(self) -> None:
+        for data in (b"", b"Microsoft C/C++ MSF 7.00", _identified_pdb(_PDB_GUID)[:-24], _assembly(wide_heaps=False)):
+            with self.subTest(size=len(data)), self.assertRaises(binaryid.BinaryError):
+                binaryid.portable_pdb_guid(data)
+
+
 def portable_pdb_fixture(names: list[tuple[bytes, list[bytes]]], wide_heaps: bool) -> bytes:
     """A portable PDB whose Document table holds one row per (separator, parts) name, each part a #Blob entry, with narrow or wide heap indices."""
     blobs = bytearray(b"\0")

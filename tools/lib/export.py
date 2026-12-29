@@ -11,6 +11,10 @@ import shutil
 import subprocess
 from collections.abc import Generator
 
+from lib import androidapp
+from lib import androidexport
+from lib import androidsdk
+from lib import androidsigning
 from lib import binaryid
 from lib import buildguard
 from lib import buildtargets
@@ -33,6 +37,7 @@ from lib import vocabulary
 from lib import wasmnames
 from lib import wasmnative
 from lib import webvariant
+from lib.arch import Arch
 
 SYMBOLS_KEEP = "keep"
 SYMBOLS_SHIP = "ship"
@@ -44,6 +49,8 @@ RECORD_FILE = "export.json"
 RECORD_FORMAT = 1
 _WEB_PREFIX = "web-"
 _PARTIAL_SUFFIX = ".partial"
+# The one kind of machine that Android's SDK is set up for (androidsdk.LINUX_ONLY).
+_ANDROID_HOST = matrix.Host(matrix.Platform.LINUX, Arch.X64)
 
 
 class ExportError(Exception):
@@ -115,22 +122,68 @@ class DesktopTarget:
         return {name[:-len(".dll")] for name in os.listdir(game) if name.endswith(".dll")}
 
 
-Target = WebTarget | DesktopTarget
+@dataclasses.dataclass(frozen=True)
+class AndroidTarget:
+    format: androidexport.Format
+
+    @property
+    def name(self) -> str:
+        return {androidexport.Format.BUNDLE: "android-bundle", androidexport.Format.APK: "android-apk"}[self.format]
+
+    @property
+    def root(self) -> str:
+        return notices.ANDROID_ROOT
+
+    @property
+    def triple(self) -> str:
+        return androidexport.PROCESSOR.triple
+
+    @property
+    def threads(self) -> bool:
+        return False
+
+    def scons_targets(self) -> list[str]:
+        # Neither links anything of the web's, and each then builds its own library.
+        return buildtargets.executable_targets(None, buildtargets.BuildKind.EXPORT)
+
+    def build_native(self, features: list[str], env: dict[str, str]) -> int:
+        return buildtargets.export_native_android(androidexport.PROCESSOR, features, env)
+
+    def package(self, executable: str) -> str:
+        """The one file in game/."""
+        return f"{executable}.{self.format.value}"
+
+    def shipped_assemblies(self, game: str) -> set[str]:
+        (package,) = os.listdir(game)
+        return androidexport.shipped_assemblies(os.path.join(game, package), self.format)
+
+
+@dataclasses.dataclass(frozen=True)
+class AndroidInputs:
+    """What an export for Android takes beyond the rest."""
+
+    tools: androidapp.Tools
+    key: androidsigning.Key
+
+
+Target = WebTarget | DesktopTarget | AndroidTarget
 
 
 def all_targets() -> list[Target]:
-    """Every export target: web- plus each release web variant's name, then each desktop platform."""
+    """Every export target: web- plus each release web variant's name, then each desktop platform, then Android's."""
     web: list[Target] = [WebTarget(variant) for variant in webvariant.ALL if variant.release]
-    return web + [DesktopTarget(platform) for platform in platforms.PLATFORMS]
+    return web + [DesktopTarget(platform) for platform in platforms.PLATFORMS] + [AndroidTarget(format) for format in androidexport.Format]
 
 
 def target_entries(host: matrix.Host) -> list[vocabulary.Entry[Target]]:
-    """Every export target, with why `host` can't build it: a desktop platform builds only on its own host."""
+    """Every export target, with why `host` can't build it: a desktop platform builds only on its own host, and Android's where its SDK is set up."""
     entries: list[vocabulary.Entry[Target]] = []
     for target in all_targets():
         unavailable = None
         if isinstance(target, DesktopTarget) and target.platform.host != host:
             unavailable = f"it builds only on a {target.platform.host.name} machine, since nothing is cross-compiled yet"
+        elif isinstance(target, AndroidTarget) and host != _ANDROID_HOST:
+            unavailable = androidsdk.LINUX_ONLY
         entries.append(vocabulary.Entry(target.name, target, unavailable))
     return entries
 
@@ -163,6 +216,27 @@ def strips_names(target: Target, symbols: str) -> bool:
 def lane_kind(target: Target, symbols: str) -> str:
     """The export's MSBuild lane (lanes.py): one per target, apart from every dev build's, so the stamp and the Release build never rebuild a dev lane or the other way round. An export that strips the module's names does so inside the link (wasmnames.py), so it gets a lane apart from one that ships them, or each would serve the other's module."""
     return f"export-{target.name}" + ("-names-stripped" if strips_names(target, symbols) else "")
+
+
+def check_project(project_dir: str, target: Target, symbols: str) -> projectgen.Layout:
+    """Refuses a project that can't be built, and what `target` can't do: for Android, a project whose <app> lacks what a store or a phone needs, all of it named, and debug files in the package."""
+    source = os.path.join(project_dir, projectgen.PROJECT_FILE)
+    if not os.path.isfile(source):
+        raise ExportError(f"{project_dir} is not a Buckminster project: it has no {projectgen.PROJECT_FILE}")
+    layout = projectgen.plan(project_dir, util.repo_root())
+    if not isinstance(target, AndroidTarget):
+        return layout
+    if symbols == SYMBOLS_SHIP:
+        raise ExportError(f"nothing puts debug files into an Android package yet; leave out --symbols {SYMBOLS_SHIP}, and they go to {SYMBOLS_DIR}/")
+    if missing := androidexport.missing(layout.app):
+        raise ExportError(f"{source}: an Android export needs {', '.join(missing)} in <app>, which holds what a phone or a store needs to know of the game (ARCHITECTURE.md \"Phone apps\")")
+    return layout
+
+
+def check_certificate(layout: projectgen.Layout, target: AndroidTarget, key: androidsigning.Key) -> None:
+    """Refuses an APK signed with another key than project.xml pins, since players couldn't update to it. A bundle's own key is only for uploading."""
+    if target.format is androidexport.Format.APK and layout.app.certificate not in (None, key.certificate):
+        raise ExportError(f"project.xml's <certificate> says that players' copies of the game are signed with the key whose certificate is {layout.app.certificate}, but '{key.alias}' in {key.keystore} is {key.certificate}: players couldn't update to this export. Use that key, or change <certificate> if no player has the game yet")
 
 
 def check_out_dir(out_dir: str, guarded: list[str]) -> None:
@@ -356,9 +430,10 @@ def write_names_map(obj_names: str, game: str, module: str, symbols: str) -> str
     return relative
 
 
-def record(target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary]) -> str:
-    """export.json: the export's stamp, target and binaries, diff-stable (sorted keys, binaries by path)."""
+def record(target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary], app: dict[str, object] | None) -> str:
+    """export.json: the export's stamp, target and binaries, diff-stable (sorted keys, binaries by path), and for an app what it says it is and is signed with."""
     content = {
+        **({"app": app} if app is not None else {}),
         "format": RECORD_FORMAT,
         "target": target.name,
         "symbols": symbols,
@@ -436,10 +511,61 @@ def _web(dotnet: str, layout: projectgen.Layout, target: WebTarget, symbols: str
     return [wasm_binary(game, modules[0], names)]
 
 
-def _build(dotnet: str, cargo: str, layout: projectgen.Layout, target: Target, symbols: str, stamp: list[str], partial: str) -> list[Binary]:
+def _android(cargo: str, layout: projectgen.Layout, target: AndroidTarget, inputs: AndroidInputs, symbols: str, stamp: list[str], partial: str, needles: pathleaks.Needles) -> list[Binary]:
+    symbols_dir = os.path.join(partial, SYMBOLS_DIR)
+    lane = lane_kind(target, symbols)
+    abi = androidexport.PROCESSOR.abi
+    # Beside the generated project, whose own dir the workload looks through for native libraries.
+    work = os.path.join(layout.project_dir, projectgen.GENERATED_DIR, "android-export", target.name)
+    if os.path.lexists(work):
+        shutil.rmtree(work)
+    # A copy, since it loses its debug info.
+    native_dir = os.path.join(work, "native")
+    shutil.copytree(cargodirs.android_export_dir(util.repo_root(), target.triple), native_dir)
+    objcopy, env = _objcopy(cargo)
+    debug = f"{abi}/libbuckminster.so.debug"
+    os.makedirs(os.path.join(symbols_dir, abi))
+    shutil.move(split_elf_debug(objcopy, env, os.path.join(native_dir, "libbuckminster.so")), os.path.join(symbols_dir, debug))
+    package = androidexport.build(layout, util.repo_root(), inputs.tools, target.format, lane, native_dir, work, stamp)
+    # The package's own files are checked here, and the signed copy, which has them unchanged, is one file to every later check.
+    unpacked = os.path.join(work, "unpacked")
+    assemblies = androidexport.unpack(package.path, target.format, unpacked)
+    if problems := notices.output_problems(os.path.join(unpacked, *target.format.root.split("/"), "assets"), notices.ANDROID_EXPORT_EXPECTED, layout.notices):
+        raise RuntimeError("the export's license notices are incomplete: " + "; ".join(problems))
+    library = f"{target.format.root}lib/{abi}/libbuckminster.so"
+    # Microsoft's own libraries name the paths they were built under, by a user who can have this one's name.
+    check_leaks(unpacked, needles, prebuilt_exemptions(toolchains.wgpu_native_android_artifact(androidexport.PROCESSOR)) | pathleaks.exemptions(androidexport.workload_libraries(inputs.tools.dotnet)), {library})
+    with open(os.path.join(unpacked, *library.split("/")), "rb") as handle:
+        build_id = binaryid.elf_build_id(handle.read())
+    if build_id is None:
+        raise ExportError("libbuckminster.so carries no GNU build-id, so its debug file can't be matched to it; the export links with -Wl,--build-id (buildtargets.export_cargo)")
+    pdbs = [name for name in sorted(os.listdir(package.output_dir)) if name.endswith(".pdb") and os.path.isfile(os.path.join(assemblies, name[:-len(".pdb")] + ".dll"))]
+    managed = managed_binaries(assemblies, pdbs)
+    for binary, pdb in zip(managed, pdbs, strict=True):
+        with open(os.path.join(package.output_dir, pdb), "rb") as handle:
+            if binaryid.portable_pdb_guid(handle.read()) != binary.identity["pdb_guid"]:
+                raise RuntimeError(f"{pdb}, which the build left, isn't the packaged {binary.path}'s")
+        shutil.copyfile(os.path.join(package.output_dir, pdb), os.path.join(symbols_dir, pdb))
+    game = os.path.join(partial, GAME_DIR)
+    os.mkdir(game)
+    name = target.package(layout.executable)
+    androidexport.sign(inputs.tools, inputs.key, package, target.format, os.path.join(game, name))
+    shutil.rmtree(work)
+    native = Binary(path=f"{name}/{library}", identity={"elf_build_id": build_id}, debug_files=(debug,), engine=True)
+    return [native, *(dataclasses.replace(binary, path=f"{name}/{binary.path}") for binary in managed)]
+
+
+def _app_record(layout: projectgen.Layout, inputs: AndroidInputs) -> dict[str, object]:
+    return {"id": layout.app.id, "version": layout.app.version, "build": layout.app.build, "certificate": inputs.key.certificate}
+
+
+def _build(dotnet: str, cargo: str, layout: projectgen.Layout, target: Target, symbols: str, stamp: list[str], partial: str, needles: pathleaks.Needles, android: AndroidInputs | None) -> list[Binary]:
     if isinstance(target, WebTarget):
         return _web(dotnet, layout, target, symbols, stamp, partial)
-    return _desktop(dotnet, cargo, layout, target, symbols, stamp, partial)
+    if isinstance(target, DesktopTarget):
+        return _desktop(dotnet, cargo, layout, target, symbols, stamp, partial)
+    assert android is not None
+    return _android(cargo, layout, target, android, symbols, stamp, partial, needles)
 
 
 def check_link_set(cargo: str, packages: dict[str, projectgen.Package], game: str, target: Target, features: list[str]) -> None:
@@ -476,31 +602,32 @@ def check_leaks(partial: str, needles: pathleaks.Needles, exempt: frozenset[tupl
     raise ExportError(message)
 
 
-def prebuilt_exemptions() -> frozenset[tuple[int, str]]:
-    """The provisioned wgpu-native's files, whose byte-identical copies in an export are upstream's (its CI's paths can coincide with this machine's). The pinned artifact only: a BUCKMINSTER_WGPU_NATIVE build is the user's own and is scanned."""
-    found = provision.find_artifact(toolchains.wgpu_native_artifact(), [provision.local_root(util.repo_root()), provision.user_cache_root()])
+def prebuilt_exemptions(wgpu_native: provision.Artifact) -> frozenset[tuple[int, str]]:
+    """The files of the provisioned `wgpu_native` that an export ships, whose byte-identical copies there are upstream's (its CI's paths can coincide with this machine's). The pinned artifact only: a BUCKMINSTER_WGPU_NATIVE build is the user's own and is scanned."""
+    found = provision.find_artifact(wgpu_native, [provision.local_root(util.repo_root()), provision.user_cache_root()])
     if found is None:
         # Not provisioned, so no export carries it.
         return frozenset()
     return pathleaks.exemptions([os.path.join(directory, name) for directory, _, names in os.walk(found) for name in names])
 
 
-def _complete(partial: str, target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary], needles: pathleaks.Needles) -> str:
+def _complete(partial: str, target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary], app: dict[str, object] | None, needles: pathleaks.Needles) -> str:
     symbols_dir = os.path.join(partial, SYMBOLS_DIR)
     os.makedirs(symbols_dir, exist_ok=True)
     with open(os.path.join(symbols_dir, RECORD_FILE), "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(record(target, symbols, engine, project, binaries))
-    check_leaks(partial, needles, prebuilt_exemptions(), engine_built(binaries))
+        handle.write(record(target, symbols, engine, project, binaries, app))
+    check_leaks(partial, needles, prebuilt_exemptions(toolchains.wgpu_native_artifact()), engine_built(binaries))
     return finish(partial)
 
 
 @timing.timed("export")
-def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], project_dir: str, target: Target, symbols: str, out_dir: str) -> str:
-    """The export: checks the project and the output folder, builds what the target needs (its scons_targets) and its native library, linking the Rust of the project's packages alone (tools/lib/linkset.py), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
+def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], project_dir: str, target: Target, symbols: str, out_dir: str, android: AndroidInputs | None = None) -> str:
+    """The export: checks the project and the output folder, builds what the target needs (its scons_targets) and its native library, linking the Rust of the project's packages alone (tools/lib/linkset.py), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons. An export for Android takes `android`, and no other does.
 
     Raises ExportError for a user's mistake, cargodirs.CargoDirsError when cargo's dirs can't be used, BuildError when a build step failed (it printed why), and projectgen.ProjectError, shadergen.ShaderError and wasmnative.PublishError as those modules do. Any failure inside this process deletes the .partial folder it created; only a killed run leaves one."""
-    if not os.path.isfile(os.path.join(project_dir, projectgen.PROJECT_FILE)):
-        raise ExportError(f"{project_dir} is not a Buckminster project: it has no {projectgen.PROJECT_FILE}")
+    if isinstance(target, AndroidTarget) != (android is not None):
+        raise ValueError("an export for Android, and no other, takes the inputs for one")
+    checked = check_project(project_dir, target, symbols)
     build_dir = cargodirs.resolve_build_dir(util.repo_root(), cargo, env)
     guarded = [root.path for root in buildguard.roots_around(util.repo_root(), project_dir, out_dir, build_dir, cargo, env)]
     export_build_dir = cargodirs.export_build_dir(build_dir, target.threads) if build_dir is not None else None
@@ -513,6 +640,8 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     engine = revision(util.repo_root())
     project = revision(project_dir)
     stamp = stamp_properties(engine, project)
+    if isinstance(target, AndroidTarget) and android is not None:
+        check_certificate(checked, target, android.key)
     _run(["scons", *target.scons_targets()], util.repo_root(), env)
     buildguard.record_project(project_dir)
     layout = projectgen.prepare(project_dir, util.repo_root(), shadergen.ShaderTools(cargo=cargo, dxc=dxc, engine_root=util.repo_root()))
@@ -522,6 +651,6 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     if code != 0:
         raise BuildError(f"building the export's native library failed (exit {code}; its errors are above)")
     with working_folder(out_dir, guarded) as partial:
-        binaries = _build(dotnet, cargo, layout, target, symbols, stamp, partial)
+        binaries = _build(dotnet, cargo, layout, target, symbols, stamp, partial, needles, android)
         check_link_set(cargo, packages, os.path.join(partial, GAME_DIR), target, features)
-        return _complete(partial, target, symbols, engine, project, binaries, needles)
+        return _complete(partial, target, symbols, engine, project, binaries, _app_record(layout, android) if android is not None else None, needles)

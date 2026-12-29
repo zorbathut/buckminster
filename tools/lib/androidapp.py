@@ -1,4 +1,4 @@
-"""An Android app of a project (projectgen's generated Android project), which .NET's android workload builds and packages (an APK): the project and the engine's assemblies, the .NET runtime, the engine's native libraries, the project's content as one archive (src/host-android/cs/ContentUnpacked.cs unpacks it), and the license notices. It is for development: signed with the debug key the workload makes, with a placeholder id (projectgen.app_id), for one kind of processor. Then the app as it runs on a device, whose output Android's log carries (src/host-android/rust/streams.rs)."""
+"""An Android app of a project (projectgen's generated Android project), which .NET's android workload builds and packages (an APK): the project and the engine's assemblies, the .NET runtime, the engine's native libraries, the project's content as one archive (src/host-android/cs/ContentUnpacked.cs unpacks it), and the license notices. A development app is signed with the debug key the workload makes, with a placeholder id (projectgen.app_id), for one kind of processor. An export's is a release (androidexport). Then the app as it runs on a device, whose output Android's log carries (src/host-android/rust/streams.rs)."""
 
 import dataclasses
 import hashlib
@@ -34,6 +34,11 @@ class Tools:
     dotnet: str
     sdk: str
     jdk: str
+
+    @property
+    def build_tools(self) -> str:
+        """Google's tools that read, align and sign packages."""
+        return os.path.join(self.sdk, *androidsdk.BUILD_TOOLS.path.split("/"))
 
 
 def app_path(layout: projectgen.Layout, processor: androidprocessor.Processor) -> str:
@@ -77,32 +82,36 @@ def write_content(content: str | None, package: str) -> None:
 def build(project_dir: str, engine_root: str, tools: Tools, processor: androidprocessor.Processor, shader_tools: shadergen.ShaderTools) -> projectgen.Layout:
     """Generates a project's glue, compiles its shaders and builds its app for `processor` (app_path), which the engine's native half for it (buildtargets.android_targets) must precede. Raises as projectgen.build does."""
     layout = projectgen.prepare(project_dir, engine_root, shader_tools)
-    package = _package_dir(layout)
-    os.makedirs(package, exist_ok=True)
-    write_content(layout.content, package)
-    native_dir = cargodirs.android_dir(engine_root, processor.triple)
+    assets = _package_dir(layout)
+    os.makedirs(assets, exist_ok=True)
+    package(layout, engine_root, tools, processor, cargodirs.android_dir(engine_root, processor.triple), assets, _output_dir(layout, processor), ["-p:Configuration=Debug"], f"{layout.executable} (Android build)")
+    return layout
+
+
+def package(layout: projectgen.Layout, engine_root: str, tools: Tools, processor: androidprocessor.Processor, native_dir: str, assets: str, output_dir: str, properties: list[str], title: str) -> None:
+    """Builds an app of the generated project into `output_dir`: the native libraries in `native_dir`, and as its assets what the dir `assets` holds once the content and the license notices, headed `title`, are in it. `properties` say what kind of build it is."""
+    write_content(layout.content, assets)
     properties = [
-        "-p:Configuration=Debug",
+        *properties,
         f"-p:AndroidSdkDirectory={tools.sdk}",
         f"-p:JavaSdkDirectory={tools.jdk}",
         f"-p:AndroidSdkBuildToolsVersion={os.path.basename(androidsdk.BUILD_TOOLS.path)}",
         f"-p:BuckminsterAndroidNativeDir={native_dir}/",
+        f"-p:BuckminsterAndroidAssetsDir={assets}/",
         f"-p:BuckminsterAndroidAbi={processor.abi}",
         f"-p:BuckminsterAndroidRuntime={processor.runtime_identifier}",
     ]
     # The notices go into the package, so they come before it: what they need, the .NET packs the build uses, is known once those are resolved.
-    _dotnet(project_dir, engine_root, [tools.dotnet, "build", layout.android_project, "-t:ResolveFrameworkReferences", *properties])
+    _dotnet(layout.project_dir, engine_root, [tools.dotnet, "build", layout.android_project, "-t:ResolveFrameworkReferences", *properties])
     extensions = projectgen.msbuild_properties(layout.android_project, engine_root, tools.dotnet, properties, ["MSBuildProjectExtensionsPath"])["MSBuildProjectExtensionsPath"]
     try:
-        notices.write_output(package, extensions, f"{layout.executable} (Android build)", engine=notices.native_notices_path(native_dir), game=layout.notices)
+        notices.write_output(assets, extensions, title, engine=notices.native_notices_path(native_dir), game=layout.notices)
     except notices.NoticesError as error:
         raise projectgen.ProjectError(str(error)) from error
-    output_dir = _output_dir(layout, processor)
     # Whole each time, so nothing an earlier build put there stays.
     if os.path.lexists(output_dir):
         shutil.rmtree(output_dir)
-    _dotnet(project_dir, engine_root, [tools.dotnet, "build", layout.android_project, "--no-restore", *properties, "-o", output_dir])
-    return layout
+    _dotnet(layout.project_dir, engine_root, [tools.dotnet, "build", layout.android_project, "--no-restore", *properties, "-o", output_dir])
 
 
 def _dotnet(project_dir: str, engine_root: str, command: list[str]) -> None:

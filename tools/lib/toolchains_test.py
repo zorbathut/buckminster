@@ -56,6 +56,8 @@ class Needs(unittest.TestCase):
                 own_form = source.count("ensure_toolchains(NEEDS)") + source.count("ensure_toolchains(gpuvalidation.needs(NEEDS, ")
                 # run resolves its target's share, NEEDS being the union over its targets.
                 selection_form += source.count("ensure_toolchains(gpuvalidation.needs(_TARGET_NEEDS[target], ") if name == "run.py" else 0
+                # As does export.
+                selection_form += source.count("ensure_toolchains(_target_needs(target))") if name == "export.py" else 0
                 self.assertEqual(source.count("ensure_toolchains("), own_form + selection_form, f"tools/{name} must resolve exactly its NEEDS")
             else:
                 self.assertIsNone(needs, f"tools/{name} declares NEEDS it never resolves")

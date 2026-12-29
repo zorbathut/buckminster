@@ -446,6 +446,7 @@ class Plan(unittest.TestCase):
             self.assertNotIn("Host.Desktop", android)
             # What Android takes for an app's id: parts of letters, digits and underscores, each after a letter.
             self.assertRegex(projectgen.app_id(layout.executable), r"^[A-Za-z]\w*(\.[A-Za-z]\w*)+$")
+            self.assertNotIn("com.", "".join(element.text or "" for element in ElementTree.fromstring(android).iter("ApplicationId")))
             self.assertIn(f"<ApplicationId>{projectgen.app_id(layout.executable)}</ApplicationId>", android)
             program = layout.files[os.path.join("android", "Program.g.cs")]
             self.assertIn('return "Test Game";', program)
@@ -463,7 +464,11 @@ class Plan(unittest.TestCase):
                     handle.write(appinfo_test.png(512, 512))
             layout = projectgen.plan(project, _engine(directory))
             android = ElementTree.fromstring(layout.files[os.path.join("android", "Android.csproj")])
-            self.assertEqual({tag: [element.text for element in android.iter(tag)] for tag in ("ApplicationId", "ApplicationTitle", "ApplicationVersion", "ApplicationDisplayVersion")}, {"ApplicationId": [projectgen.app_id(layout.executable)], "ApplicationTitle": ["Test Game (dev)"], "ApplicationVersion": ["7"], "ApplicationDisplayVersion": ["1.2.0"]})
+            groups = {group.get("Condition"): {element.tag: element.text for element in group} for group in android.iter("PropertyGroup")}
+            development, exported = groups[None], groups["'$(BuckminsterAndroidExport)' == 'true'"]
+            self.assertEqual({tag: development[tag] for tag in ("ApplicationId", "ApplicationTitle", "ApplicationVersion", "ApplicationDisplayVersion")}, {"ApplicationId": projectgen.app_id(layout.executable), "ApplicationTitle": "Test Game (dev)", "ApplicationVersion": "7", "ApplicationDisplayVersion": "1.2.0"})
+            # What an export makes of the same files.
+            self.assertEqual((exported["ApplicationId"], exported["ApplicationTitle"]), ("com.mystudio.mygame", "Test Game"))
             self.assertEqual({item.get("Link") for item in android.iter("AndroidResource")}, {"Resources/mipmap-anydpi/icon.xml", "Resources/drawable-nodpi/icon_foreground.png", "Resources/drawable-nodpi/icon_background.png"})
             projectgen.write(layout)
             for item in android.iter("AndroidResource"):
