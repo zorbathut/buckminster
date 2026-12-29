@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 
 from lib import androidprocessor
+from lib import appinfo
 from lib import audiences
 from lib import conventions
 from lib import features
@@ -97,12 +98,14 @@ class Project:
     experimental: tuple[str, ...]
     # The API audiences it opts into, as written, in file order (tools/lib/audiences.py).
     audiences: tuple[str, ...]
+    # What a store or a phone needs to know of the game; empty when project.xml has no <app>.
+    app: appinfo.App
 
 
 def parse_project(text: str, source: str) -> Project:
     reader = strictxml.Reader(source, ProjectError)
     root = reader.parse(text, "project", PROJECT_FORMAT)
-    fields = reader.fields(root, {"name"}, {"packages", "entry", "experimental", "audiences"}, "")
+    fields = reader.fields(root, {"name"}, {"app", "packages", "entry", "experimental", "audiences"}, "")
     name = reader.text(fields["name"], "")
     packages = reader.items(fields["packages"], "") if "packages" in fields else []
     experimental = reader.items(fields["experimental"], "") if "experimental" in fields else []
@@ -118,7 +121,7 @@ def parse_project(text: str, source: str) -> Project:
         usergame = reader.text(reader.fields(fields["entry"], {"usergame"}, set(), "<entry>")["usergame"], "<entry>")
         if not _DOTTED_IDENTIFIER.fullmatch(usergame):
             raise reader.fail_at("<entry>", f"<usergame>{usergame}</usergame> must be a type's full name, like My.Game.Usergame")
-    return Project(name=name, packages=tuple(packages), usergame=usergame, experimental=tuple(experimental), audiences=tuple(opted_audiences))
+    return Project(name=name, packages=tuple(packages), usergame=usergame, experimental=tuple(experimental), audiences=tuple(opted_audiences), app=appinfo.parse(reader, fields["app"]) if "app" in fields else appinfo.App())
 
 
 def _library_condition(library: str | None) -> str:
@@ -316,7 +319,7 @@ def assembly_name(project_name: str, source: str) -> str:
 
 def app_id(executable: str) -> str:
     """A phone app's id, a placeholder made from the project's name: only a store needs one of the game's own."""
-    return f"buckminster.placeholder.{executable}"
+    return f"{appinfo.PLACEHOLDER_ID}.{executable}"
 
 
 def _cs_string(value: str) -> str:
@@ -368,6 +371,8 @@ class Layout:
     modules: tuple[str, ...]
     # The current experimental features the project opts into, as (package, feature), in project.xml's order.
     opted: tuple[tuple[str, str], ...]
+    # project.xml's <app>.
+    app: appinfo.App
 
     @property
     def solution(self) -> str:
@@ -415,6 +420,9 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         raise ProjectError(f"{project_dir} is not a Buckminster project: it has no {PROJECT_FILE}")
     with open(source, encoding="utf-8") as handle:
         project = parse_project(handle.read(), source)
+    icon_problems = appinfo.icon_problems(project.app, project_dir)
+    if icon_problems:
+        raise ProjectError(f"{source}: {'; '.join(icon_problems)}")
     packages = load_packages(engine_root)
     closure = package_closure(packages, project.packages, source)
     modules = tuple(module for module in (packages[name].module for name in closure) if module is not None)
@@ -769,7 +777,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         os.path.join("web", "wwwroot", "index.html"): web_page,
         os.path.join("web", "wwwroot", "main.js"): web_main,
     }
-    return Layout(project_dir=project_dir, name=project.name, executable=executable, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=game_notices(project_dir, project.name), closure=tuple(closure), modules=modules, opted=opted)
+    return Layout(project_dir=project_dir, name=project.name, executable=executable, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=game_notices(project_dir, project.name), closure=tuple(closure), modules=modules, opted=opted, app=project.app)
 
 
 # Where write mirrors the project's content for the web executable, relative to the generated dir.

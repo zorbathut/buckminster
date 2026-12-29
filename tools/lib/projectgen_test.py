@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ElementTree
 
 from lib import features
 from lib import androidprocessor
+from lib import appinfo
 from lib import projectgen
 from lib import util
 
@@ -58,7 +59,10 @@ def _project_xml(body: str, name: str = "Test Game") -> str:
 class ParseProject(unittest.TestCase):
     def test_a_full_project_parses(self) -> None:
         project = projectgen.parse_project(_project_xml('<packages><li>b</li><li>a</li></packages><entry><usergame>Test.Game.Entry</usergame></entry><experimental><li>b/Shadows</li><li>a-b/Probe2</li></experimental><audiences><li>host</li></audiences>'), "p.xml")
-        self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry", experimental=("b/Shadows", "a-b/Probe2"), audiences=("host",)))
+        self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry", experimental=("b/Shadows", "a-b/Probe2"), audiences=("host",), app=appinfo.App()))
+
+    def test_an_app_group_is_read(self) -> None:
+        self.assertEqual(projectgen.parse_project(_project_xml("<app><version>1.2</version></app>"), "p.xml").app, appinfo.App(version="1.2"))
 
     def test_a_zero_code_project_parses(self) -> None:
         self.assertIsNone(projectgen.parse_project(_project_xml(""), "p.xml").usergame)
@@ -523,6 +527,13 @@ class Plan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=False, name='Say &quot;hi&quot; \\o/'), _engine(directory))
             self.assertIn('Run("Say \\"hi\\" \\\\o/", null, ', layout.files[os.path.join("desktop", "Program.g.cs")])
+
+    def test_an_icon_that_isnt_there_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(projectgen.ProjectError) as raised:
+                projectgen.plan(self._project(directory, _ANY_PACKAGES + "<app><icon><foreground>front.png</foreground><background>back.png</background></icon></app>", library=False), _engine(directory))
+            self.assertIn("front.png", str(raised.exception))
+            self.assertIn("project.xml", str(raised.exception))
 
     def test_structural_refusals(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
