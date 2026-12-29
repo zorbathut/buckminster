@@ -300,15 +300,16 @@ def _build_rust_wasm_export(threads: bool, features: list[str], tool_env: Mappin
     return _write_native_notices((notices.WEB_ROOT,), notices.WEB_TRIPLE, features, notices.native_notices_path(out_dir), tool_env)
 
 
-def export_native(variant: webvariant.WebVariant | None, features: list[str], tool_env: Mapping[str, str]) -> int:
-    """An export's own native library for the web `variant` or (None) the desktop, linking the Rust of the packages `features` names, built in `tool_env`, the environment the tool hands scons (toolchains.tool_env): built by the export itself once it knows its project's packages, rather than as a scons target, which takes no project. Run after executable_targets(variant, BuildKind.EXPORT), whose bindings gate it consumes. Each build is a span (lib/timing.py), as a scons target's is."""
-    if variant is None:
-        with timing.span("build-rust-export") as timed:
-            code = _build_rust_export(features, tool_env)
-            timed.ok = code == 0
-        return code
-    name = "build-rust-wasm-export-threads" if variant.threads else "build-rust-wasm-export"
-    with timing.span(name) as timed:
+# An export's own native library, one function for each kind of target, linking the Rust of the packages `features` names, built in `tool_env`, the environment the tool hands scons (toolchains.tool_env): built by the export itself once it knows its project's packages, rather than as a scons target, which takes no project. Run after executable_targets with BuildKind.EXPORT, whose bindings gate it consumes. Each build is a span (lib/timing.py), as a scons target's is.
+def export_native_desktop(features: list[str], tool_env: Mapping[str, str]) -> int:
+    with timing.span("build-rust-export") as timed:
+        code = _build_rust_export(features, tool_env)
+        timed.ok = code == 0
+    return code
+
+
+def export_native_web(variant: webvariant.WebVariant, features: list[str], tool_env: Mapping[str, str]) -> int:
+    with timing.span("build-rust-wasm-export-threads" if variant.threads else "build-rust-wasm-export") as timed:
         code = _build_rust_wasm_export(variant.threads, features, tool_env)
         timed.ok = code == 0
     return code
@@ -504,7 +505,7 @@ def android_targets(processor: androidprocessor.Processor) -> list[str]:
 def executable_targets(variant: webvariant.WebVariant | None, kind: BuildKind) -> list[str]:
     """Every scons target one engine executable's build needs, for the web `variant` or (None) the desktop: what a command building one asks scons for, in place of the full build.
     - ENGINE_LIBRARY_TARGETS, and the project build's own (the reference filter), since the engine's executables are projects' (the wasm test host aside, which builds the tool for nothing).
-    - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards for its project's packages (export_native)."""
+    - The native code the executable links or ships: in a dev build, the variant's for the web; in an export, only the bindings gate and the web WebGPU provider, since the export builds its own library afterwards for its project's packages (export_native_desktop, export_native_web)."""
     if variant is None:
         return desktop_targets(buildtype.DEFAULT) if kind is BuildKind.DEV else [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, _BINDINGS_GATE]
     return [*ENGINE_LIBRARY_TARGETS, *_PROJECT_TARGETS, *(variant.native_targets if kind is BuildKind.DEV else [_BINDINGS_GATE, *variant.export_provider_targets])]

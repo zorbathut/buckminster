@@ -102,15 +102,15 @@ class Graph(unittest.TestCase):
                 self.assertNotEqual(name in needed, name in buildtargets.WHOLE_TREE_ONLY, "a full-build target is either built for an executable or listed in buildtargets.WHOLE_TREE_ONLY, never both or neither")
 
     def test_a_desktop_export_builds_no_dev_native_library(self) -> None:
-        built = self.graph.built(export.scons_targets(export.parse_target("linux-x64", matrix.Host(matrix.Platform.LINUX, Arch.X64))))
+        built = self.graph.built(export.parse_target("linux-x64", matrix.Host(matrix.Platform.LINUX, Arch.X64)).scons_targets())
         self.assertFalse(built & {"build-rust", "build-rust-wasm"})
 
-    # An export builds its own library after scons, once it has read its project (buildtargets.export_native), from webgpu-sys sources the bindings gate has made current.
+    # An export builds its own library after scons, once it has read its project (buildtargets.export_native_desktop, export_native_web), from webgpu-sys sources the bindings gate has made current.
     def test_an_export_leaves_its_native_library_to_the_export_after_the_bindings_gate(self) -> None:
         for name in _EXPORTS:
             with self.subTest(target=name):
                 target = export.parse_target(name, matrix.Host(matrix.Platform.LINUX, Arch.X64))
-                built = self.graph.built(export.scons_targets(target))
+                built = self.graph.built(target.scons_targets())
                 self.assertIn("check-webgpu-bindings", built)
                 self.assertFalse(built & {"build-rust", "build-rust-wasm", "build-rust-wasm-release", "build-rust-wasm-threads-release", "build-rust-coverage"})
 

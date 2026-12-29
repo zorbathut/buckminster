@@ -58,6 +58,31 @@ class WebTarget:
     def name(self) -> str:
         return _WEB_PREFIX + self.variant.name
 
+    @property
+    def root(self) -> str:
+        """The crate its native library is linked from (linkset.EXECUTOR_ROOTS)."""
+        return notices.WEB_ROOT
+
+    @property
+    def triple(self) -> str:
+        return notices.WEB_TRIPLE
+
+    @property
+    def threads(self) -> bool:
+        """Whether its native library has Rust's standard library rebuilt for threads, in dirs of its own (cargodirs.export_dir)."""
+        return self.variant.threads
+
+    def scons_targets(self) -> list[str]:
+        """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export. Its own native library isn't among them: the export builds that once it has read its project's packages (build_native)."""
+        return buildtargets.executable_targets(self.variant, buildtargets.BuildKind.EXPORT)
+
+    def build_native(self, features: list[str], env: dict[str, str]) -> int:
+        return buildtargets.export_native_web(self.variant, features, env)
+
+    def shipped_assemblies(self, game: str) -> set[str]:
+        """The names of the assemblies game/ ships, without their extension: each carries its fingerprint."""
+        return {name[:-len(".wasm")] for name in os.listdir(os.path.join(game, "_framework")) if name.endswith(".wasm")}
+
 
 @dataclasses.dataclass(frozen=True)
 class DesktopTarget:
@@ -66,6 +91,28 @@ class DesktopTarget:
     @property
     def name(self) -> str:
         return self.platform.name
+
+    @property
+    def root(self) -> str:
+        return notices.DESKTOP_ROOT
+
+    @property
+    def triple(self) -> str:
+        return self.platform.triple
+
+    @property
+    def threads(self) -> bool:
+        # Its standard library has threads as it is.
+        return False
+
+    def scons_targets(self) -> list[str]:
+        return buildtargets.executable_targets(None, buildtargets.BuildKind.EXPORT)
+
+    def build_native(self, features: list[str], env: dict[str, str]) -> int:
+        return buildtargets.export_native_desktop(features, env)
+
+    def shipped_assemblies(self, game: str) -> set[str]:
+        return {name[:-len(".dll")] for name in os.listdir(game) if name.endswith(".dll")}
 
 
 Target = WebTarget | DesktopTarget
@@ -331,11 +378,6 @@ class BuildError(Exception):
     """A build step of the export failed; the tool it ran has already printed why."""
 
 
-def scons_targets(target: Target) -> list[str]:
-    """What the export builds before its publish, and nothing else, so a broken demo or test host never fails a game's export. Its own native library isn't among them: the export builds that once it has read its project's packages (buildtargets.export_native)."""
-    return buildtargets.executable_targets(target.variant if isinstance(target, WebTarget) else None, buildtargets.BuildKind.EXPORT)
-
-
 def _run(command: list[str], cwd: str, env: dict[str, str] | None = None) -> None:
     print("Executing: " + " ".join(command))
     code = subprocess.run(command, cwd=cwd, env=env).returncode
@@ -361,7 +403,7 @@ def _desktop(dotnet: str, cargo: str, layout: projectgen.Layout, target: Desktop
     platform = target.platform
     game = os.path.join(partial, GAME_DIR)
     lane = lane_kind(target, symbols)
-    native_dir = cargodirs.export_dir(util.repo_root(), platform.triple, threads=False)
+    native_dir = cargodirs.export_dir(util.repo_root(), target.triple, target.threads)
     # Self-contained, so a player needs no .NET install; an apphost beside the assemblies rather than one file, so the native libraries and debug files sit beside it as they do in a dev build. The project's content ships beside them too (projectgen's BuckminsterContentShipped).
     command = [dotnet, "publish", layout.desktop_project, "-c", "Release", "-r", platform.rid, "--self-contained", "true", *lanes.properties(layout.desktop_project, lane), f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/", *stamp, "-p:PublishDocumentationFiles=false", "-p:BuckminsterContentShipped=true", "-o", game]
     _run(command, util.repo_root())
@@ -383,7 +425,7 @@ def _web(dotnet: str, layout: projectgen.Layout, target: WebTarget, symbols: str
     game = os.path.join(partial, GAME_DIR)
     lane = lane_kind(target, symbols)
     strips = strips_names(target, symbols)
-    native_dir = cargodirs.export_dir(util.repo_root(), notices.WEB_TRIPLE, variant.threads)
+    native_dir = cargodirs.export_dir(util.repo_root(), target.triple, target.threads)
     flavour = wasmnative.Flavour(lane=lane, properties=(f"-p:BuckminsterWasmNativeDir={native_dir.replace(os.sep, '/')}/", *stamp), engine_notices=notices.native_notices_path(native_dir), compress=True, strip_names=strips, map_paths=True)
     page = wasmnative.publish(dotnet, layout.web_project, projectgen.export_publish_dir(layout, lane), util.repo_root(), variant, flavour, game=layout.notices)
     shutil.copytree(page, game)
@@ -400,21 +442,13 @@ def _build(dotnet: str, cargo: str, layout: projectgen.Layout, target: Target, s
     return _desktop(dotnet, cargo, layout, target, symbols, stamp, partial)
 
 
-def shipped_assemblies(game: str, target: Target) -> set[str]:
-    """The names of the assemblies an export's game/ ships, without their extension: beside the executable on desktop, in the page's _framework/ on the web, where each name carries its fingerprint."""
-    if isinstance(target, WebTarget):
-        return {name[:-len(".wasm")] for name in os.listdir(os.path.join(game, "_framework")) if name.endswith(".wasm")}
-    return {name[:-len(".dll")] for name in os.listdir(game) if name.endswith(".dll")}
-
-
 def check_link_set(cargo: str, packages: dict[str, projectgen.Package], game: str, target: Target, features: list[str]) -> None:
     """Refuses an export that ships an engine package's assembly though it didn't link the package's Rust (linkset.unlinked_packages): one reached around project.xml, whose calls into its native code would fail in the player's hands."""
-    root, triple = (notices.WEB_ROOT, notices.WEB_TRIPLE) if isinstance(target, WebTarget) else (notices.DESKTOP_ROOT, None)
     try:
-        linked = set(features) | linkset.floor_packages(cargo, util.repo_root(), root, triple)
+        linked = set(features) | linkset.floor_packages(cargo, util.repo_root(), target.root, target.triple)
     except linkset.LinkSetError as error:
         raise RuntimeError(f"can't check what the export linked: {error}") from error
-    unlinked = linkset.unlinked_packages(packages, shipped_assemblies(game, target), linked)
+    unlinked = linkset.unlinked_packages(packages, target.shipped_assemblies(game), linked)
     if unlinked:
         listing = "".join(f"<li>{name}</li>" for name in unlinked)
         raise ExportError(f"the export ships the assemblies of packages its project.xml doesn't list, so their native code isn't linked: the project reaches them some other way (a ProjectReference, a Directory.Build.props, an import); list them in project.xml's <packages>: {listing}")
@@ -462,14 +496,14 @@ def _complete(partial: str, target: Target, symbols: str, engine: str | None, pr
 
 @timing.timed("export")
 def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], project_dir: str, target: Target, symbols: str, out_dir: str) -> str:
-    """The export: checks the project and the output folder, builds what the target needs (scons_targets) and its native library, linking the Rust of the project's packages alone (tools/lib/linkset.py), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
+    """The export: checks the project and the output folder, builds what the target needs (its scons_targets) and its native library, linking the Rust of the project's packages alone (tools/lib/linkset.py), publishes the project into out_dir/game/, puts its debug files where `symbols` says, writes the record, refuses the export if any file names a path of this machine (check_leaks) and renames the export into place, returning its folder. Runs inside a build guard (buildguard.guard), whose token `env` carries to scons.
 
     Raises ExportError for a user's mistake, cargodirs.CargoDirsError when cargo's dirs can't be used, BuildError when a build step failed (it printed why), and projectgen.ProjectError, shadergen.ShaderError and wasmnative.PublishError as those modules do. Any failure inside this process deletes the .partial folder it created; only a killed run leaves one."""
     if not os.path.isfile(os.path.join(project_dir, projectgen.PROJECT_FILE)):
         raise ExportError(f"{project_dir} is not a Buckminster project: it has no {projectgen.PROJECT_FILE}")
     build_dir = cargodirs.resolve_build_dir(util.repo_root(), cargo, env)
     guarded = [root.path for root in buildguard.roots_around(util.repo_root(), project_dir, out_dir, build_dir, cargo, env)]
-    export_build_dir = cargodirs.export_build_dir(build_dir, isinstance(target, WebTarget) and target.variant.threads) if build_dir is not None else None
+    export_build_dir = cargodirs.export_build_dir(build_dir, target.threads) if build_dir is not None else None
     roots = pathleaks.machine_roots(util.repo_root(), provision.main_checkout(util.repo_root()), rustc.sysroot(cargo), export_build_dir, env)
     needles, notes = pathleaks.needles(roots, case_insensitive=matrix.Platform.current() in (matrix.Platform.WINDOWS, matrix.Platform.MACOS))
     for note in notes:
@@ -479,12 +513,12 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     engine = revision(util.repo_root())
     project = revision(project_dir)
     stamp = stamp_properties(engine, project)
-    _run(["scons", *scons_targets(target)], util.repo_root(), env)
+    _run(["scons", *target.scons_targets()], util.repo_root(), env)
     buildguard.record_project(project_dir)
     layout = projectgen.prepare(project_dir, util.repo_root(), shadergen.ShaderTools(cargo=cargo, dxc=dxc, engine_root=util.repo_root()))
     packages = projectgen.load_packages(util.repo_root())
     features = linkset.link_features(packages, list(layout.closure))
-    code = buildtargets.export_native(target.variant if isinstance(target, WebTarget) else None, features, env)
+    code = target.build_native(features, env)
     if code != 0:
         raise BuildError(f"building the export's native library failed (exit {code}; its errors are above)")
     with working_folder(out_dir, guarded) as partial:

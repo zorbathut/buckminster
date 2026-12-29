@@ -86,7 +86,7 @@ class WebVariant:
 
     @property
     def export_provider_targets(self) -> list[str]:
-        """The scons targets an export of this variant links beside its own archive, which the export builds itself for its project's packages (buildtargets.export_native): the web WebGPU provider, built for shared memory in a threaded variant."""
+        """The scons targets an export of this variant links beside its own archive, which the export builds itself for its project's packages (buildtargets.export_native_web): the web WebGPU provider, built for shared memory in a threaded variant."""
         if self.threads:
             return ["build-emdawnwebgpu-threads"]
         return ["build-emdawnwebgpu"]
