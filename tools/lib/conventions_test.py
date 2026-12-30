@@ -44,6 +44,37 @@ class EngineInitialize(unittest.TestCase):
         self.assertEqual(conventions.engine_initialize_violations(files), [])
 
 
+class EngineScopeAfterEach(unittest.TestCase):
+    _PROJECT = "demo/testproject/tests/Unit"
+
+    def test_a_projects_tests_without_the_attribute_are_flagged_once(self) -> None:
+        for directory in conventions.PROJECT_DIRS:
+            project = f"{directory}/testproject/tests/Unit"
+            found = conventions.engine_scope_after_each_violations({f"{project}/A.cs": _cs_test(""), f"{project}/Sub/B.cs": _cs_test("")}, frozenset())
+            self.assertEqual(len(found), 1, project)
+            self.assertIn(f"{project}:", found[0])
+
+    def test_one_file_carrying_it_covers_the_assembly_and_no_other(self) -> None:
+        for line in ("[assembly: EngineScopeAfterEachTest]", "[assembly: Buckminster.Tests.EngineScopeAfterEachTest]"):
+            files = {f"{self._PROJECT}/A.cs": f"{line}\n\n{_cs_test('')}", f"{self._PROJECT}/B.cs": _cs_test("")}
+            self.assertEqual(conventions.engine_scope_after_each_violations(files, frozenset()), [])
+            self.assertEqual(len(conventions.engine_scope_after_each_violations(files | {"demo/testproject/tests/Other/A.cs": _cs_test("")}, frozenset())), 1)
+
+    def test_a_commented_out_attribute_doesnt_count(self) -> None:
+        self.assertEqual(len(conventions.engine_scope_after_each_violations({f"{self._PROJECT}/A.cs": "// [assembly: EngineScopeAfterEachTest]\n"}, frozenset())), 1)
+
+    def test_an_exempt_project_passes_until_it_carries_the_attribute_or_is_gone(self) -> None:
+        exempt = frozenset({self._PROJECT})
+        self.assertEqual(conventions.engine_scope_after_each_violations({f"{self._PROJECT}/A.cs": _cs_test("")}, exempt), [])
+        for files in ({f"{self._PROJECT}/A.cs": "[assembly: EngineScopeAfterEachTest]\n"}, {}):
+            found = conventions.engine_scope_after_each_violations(files, exempt)
+            self.assertEqual(len(found), 1)
+            self.assertIn("stale", found[0])
+
+    def test_engine_tests_and_a_projects_own_code_are_out_of_scope(self) -> None:
+        self.assertEqual(conventions.engine_scope_after_each_violations({_TEST_FILE: _cs_test("")} | {f"{directory}/testproject/Main.cs": "" for directory in conventions.PROJECT_DIRS}, frozenset()), [])
+
+
 class CreateSinkRaw(unittest.TestCase):
     def test_an_unlisted_test_is_flagged(self) -> None:
         found = conventions.create_sink_raw_violations({_TEST_FILE: _cs_test("        using EngineScope scope = EngineScope.CreateSinkRaw(record => { });")}, frozenset())

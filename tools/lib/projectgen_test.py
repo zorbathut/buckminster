@@ -780,6 +780,17 @@ class Plan(unittest.TestCase):
             self.assertEqual(os.stat(program).st_mtime_ns, before - 10_000_000_000, "an unchanged file must not be rewritten")
 
 
+# How a project's tests run is the project's choice, so the setup it shares with the engine's own test projects brings neither the engine cycle around each test nor the engine's meta-tests; those come from the engine's own half.
+class TestPolicy(unittest.TestCase):
+    def test_only_the_engines_own_test_projects_get_the_engines_test_policy(self) -> None:
+        def policy(name: str) -> tuple[list[str], list[str]]:
+            root = ElementTree.parse(os.path.join(util.repo_root(), "src", name)).getroot()
+            return [item.get("Include", "") for item in root.iter("AssemblyAttribute")], [item.get("Include", "") for item in root.iter("Compile")]
+
+        self.assertEqual(policy("Buckminster.Tests.props"), ([], []))
+        self.assertEqual(policy("Directory.Build.props"), (["Buckminster.Tests.EngineScopeAfterEachTestAttribute"], ["$(MSBuildThisFileDirectory)test-support/meta/*.cs"]))
+
+
 # Only desktop executables carry the desktop native libraries (src/NativeDesktop.props), so no library carries them into a wasm build: in the tree, the test runners' Buckminster.Tests.props alone; among generated projects, the desktop executable, never the web one.
 class NativeDesktop(unittest.TestCase):
     def test_only_the_test_runners_props_imports_it_in_the_tree(self) -> None:

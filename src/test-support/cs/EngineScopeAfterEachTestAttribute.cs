@@ -5,7 +5,8 @@ using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
-// An empty EngineScope cycle around every test. A Rust record logged while no engine is alive buffers until the next Initialize, so without the cycle after it would fail whichever scope opens next, in some later test; here it fails the test that stranded it. The cycle before installs the Rust logger, so a process's first test can't log into a logger that doesn't exist yet. Applied to every test assembly by the test-project autodetect (src/Directory.Build.props) and to the in-process hosts (src/InProcessTests.props).
+/// <summary>Runs an empty EngineScope cycle around every test of the assembly, so that an Error or Warn logged while no engine ran, or an engine left running, fails the test that did it rather than a later one, or none. For a suite whose tests run one at a time and open their engines through EngineScope: it shuts down any engine it finds, so tests that run in parallel, or share an engine, can't have it.</summary>
+// A Rust record logged while no engine is alive buffers until the next Initialize, so without the cycle after it would fail whichever scope opens next, in some later test; here it fails the test that stranded it. The cycle before installs the Rust logger, so a process's first test can't log into a logger that doesn't exist yet. The engine's own test assemblies get it from the test-project autodetect (src/Directory.Build.props) and the in-process hosts (src/InProcessTests.props); a project's tests add it themselves.
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class EngineScopeAfterEachTestAttribute : Attribute, ITestAction
 {
@@ -35,7 +36,7 @@ public sealed class EngineScopeAfterEachTestAttribute : Attribute, ITestAction
         {
             // An engine the test left running: shut it down so the leak fails this test alone instead of cascading through every later one.
             Engine.Shutdown();
-            Record(resultCompleted, $"the test left an engine initialized (open every engine through a using EngineScope): {exception.Message}");
+            Record(resultCompleted, $"the test left an engine initialized (open every engine through a using EngineScope), or the suite runs tests in parallel or on a shared engine, which [EngineScopeAfterEachTest] can't be used with: {exception.Message}");
         }
         catch (AssertionException exception)
         {

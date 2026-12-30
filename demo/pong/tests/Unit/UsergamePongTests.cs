@@ -10,6 +10,8 @@ using Buckminster.Stage;
 using Buckminster.Usergame.Pong;
 using NUnit.Framework;
 
+[assembly: Buckminster.Tests.EngineScopeAfterEachTest]
+
 namespace Buckminster.Tests;
 
 // The game as the host composes it, in-process, drawing offscreen through the rendering fake platform. Frames are taken with time frozen (zero steps), so the scene stays as it starts.

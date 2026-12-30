@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 ### Breaking
 
 - Rust: `buckminster_windowing::phone::PhoneApp` takes the host's own ids for keys and mouse buttons as type parameters, beside a finger's.
+- A project's tests no longer get an engine started and stopped around each one, or a check on what their async tests use; a suite that relied on the first adds `[assembly: Buckminster.Tests.EngineScopeAfterEachTest]`.
 
 ### Improved
 

@@ -3,6 +3,8 @@ using Buckminster.Stage;
 using Buckminster.Usergame.FixtureExperimental;
 using NUnit.Framework;
 
+[assembly: Buckminster.Tests.EngineScopeAfterEachTest]
+
 namespace Buckminster.Tests;
 
 // The project's library holds no API audience, so naming the host-facing HostHeadlessPlatform here compiles only through what a project's tests are granted on top (ARCHITECTURE.md "API audiences").

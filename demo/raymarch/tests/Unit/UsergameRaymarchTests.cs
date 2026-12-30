@@ -9,6 +9,8 @@ using Buckminster.Stage;
 using Buckminster.Usergame.Raymarch;
 using NUnit.Framework;
 
+[assembly: Buckminster.Tests.EngineScopeAfterEachTest]
+
 namespace Buckminster.Tests;
 
 // The raymarch demo in-process, its own render code drawing offscreen through the rendering fake platform. Game time stands still throughout (every iterate has a zero step, and the loop renders anyway), so each frame is a pure function of the demo's state; the window is tiny, which keeps lavapipe quick.

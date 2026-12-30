@@ -9,7 +9,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 ### namespace `Buckminster.Tests`
 
 ```csharp
-/// The NUnit subset an async test may use. On wasm, NUnit's own async adapter blocks the only thread, so RunnerInProcess runs async tests through an executor of its own, which models exactly this subset: a parameterless async Task [Test] method in a fixture with a parameterless constructor and no one-time hooks, constructed afresh for each test (so fixture state can't carry between tests, which NUnit's one shared instance would allow), with [SetUp]/[TearDown], ITestActions, and fixture- or method-level skips around it. Anything else is refused at load on wasm and natively by the meta-test every test assembly compiles in (src/test-support/meta), so a test can't pass on one target and be silently mis-run on the other.
+/// The NUnit subset an async test may use. On wasm, NUnit's own async adapter blocks the only thread, so RunnerInProcess runs async tests through an executor of its own, which models exactly this subset: a parameterless async Task [Test] method in a fixture with a parameterless constructor and no one-time hooks, constructed afresh for each test (so fixture state can't carry between tests, which NUnit's one shared instance would allow), with [SetUp]/[TearDown], ITestActions, and fixture- or method-level skips around it. Anything else is refused at load on wasm and natively by the meta-test the engine's own test assemblies compile in (src/test-support/meta), so a test can't pass on one target and be silently mis-run on the other.
 public static class AsyncTestSubset
 {
     public static bool IsAsyncTest(MethodInfo method);
@@ -28,6 +28,7 @@ public sealed class EngineScope : IDisposable
     public void IterateWithElapsed(double elapsedSeconds);
 }
 
+/// Runs an empty EngineScope cycle around every test of the assembly, so that an Error or Warn logged while no engine ran, or an engine left running, fails the test that did it rather than a later one, or none. For a suite whose tests run one at a time and open their engines through EngineScope: it shuts down any engine it finds, so tests that run in parallel, or share an engine, can't have it.
 public sealed class EngineScopeAfterEachTestAttribute : Attribute, ITestAction
 {
     public EngineScopeAfterEachTestAttribute();

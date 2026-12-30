@@ -1,4 +1,4 @@
-"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, no public static conversion is named result-last (`XToY`), every Python the tools start with -I also passes -X utf8, emcc's extra flags quote what they splice in, and Rust never bakes in its crate's dir. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
+"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, each project's test assembly carries [EngineScopeAfterEachTest], raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, no public static conversion is named result-last (`XToY`), every Python the tools start with -I also passes -X utf8, emcc's extra flags quote what they splice in, and Rust never bakes in its crate's dir. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
 
 import html
 import os
@@ -26,6 +26,10 @@ BARE_TEST_ALLOWED: frozenset[str] = frozenset({
     "src/test-support/tests/orphan.rs",
 })
 
+# The test projects of this repo's own projects that run without [EngineScopeAfterEachTest], because their tests run in parallel or share an engine.
+ENGINE_SCOPE_AFTER_EACH_EXEMPT: frozenset[str] = frozenset()
+
+_ENGINE_SCOPE_AFTER_EACH = re.compile(r"^\[assembly:\s*(?:Buckminster\.Tests\.)?EngineScopeAfterEachTest(?:Attribute)?\]", re.M)
 _ENGINE_INITIALIZE = re.compile(r"\bEngine\.Initialize\(")
 _CREATE_SINK_RAW = re.compile(r"\bCreateSinkRaw\(")
 # Any attribute whose path ends in `test` (#[test], #[core::prelude::v1::test], #[tokio::test]) on a code line, except the guarded one.
@@ -66,6 +70,10 @@ def _in_project(path: str) -> bool:
     return path.startswith(tuple(f"{directory}/" for directory in PROJECT_DIRS))
 
 
+# A path inside one of a project's test projects, which it captures: tests/<name> in the project.
+_PROJECT_TESTS = re.compile(rf"((?:{'|'.join(map(re.escape, PROJECT_DIRS))})/[^/]+/tests/[^/]+)/")
+
+
 def _is_cs_test_code(path: str) -> bool:
     parts = path.split("/")
     # Engine test projects sit at src/<module>/tests/cs; a project's at tests/<name> in the project.
@@ -89,6 +97,25 @@ def engine_initialize_violations(files: dict[str, str]) -> list[str]:
         for number, line in enumerate(text.splitlines(), start=1):
             if _ENGINE_INITIALIZE.search(line):
                 violations.append(f"{path}:{number}: Engine.Initialize in test code; run the cycle through EngineScope (src/test-support/cs/EngineScope.cs), whose strict sink fails the test on unexpected Warn/Error records")
+    return violations
+
+
+def engine_scope_after_each_violations(files: dict[str, str], exempt: frozenset[str]) -> list[str]:
+    """This repo's own projects' test projects without [EngineScopeAfterEachTest]. The engine's test projects get it from src/Directory.Build.props, but a project's add it themselves, and without it a stray Error fails some later test, or none."""
+    violations: list[str] = []
+    carrying: dict[str, bool] = {}
+    for path, text in sorted(files.items()):
+        match = _PROJECT_TESTS.match(path)
+        if match is None or not path.endswith(".cs"):
+            continue
+        project = match.group(1)
+        carrying[project] = carrying.get(project, False) or _ENGINE_SCOPE_AFTER_EACH.search(text) is not None
+    for project, carries in carrying.items():
+        if not carries and project not in exempt:
+            violations.append(f"{project}: no [assembly: Buckminster.Tests.EngineScopeAfterEachTest], which fails the test that logs an Error outside any engine or leaves one running; add it, or list the project in ENGINE_SCOPE_AFTER_EACH_EXEMPT (tools/lib/conventions.py) if its tests run in parallel or share an engine")
+    for project in sorted(exempt):
+        if carrying.get(project, True):
+            violations.append(f"{project}: stale ENGINE_SCOPE_AFTER_EACH_EXEMPT entry (tools/lib/conventions.py): the project has [EngineScopeAfterEachTest], or is gone")
     return violations
 
 
@@ -450,4 +477,4 @@ def _read_tools(root: str) -> dict[str, str]:
 
 def violations(root: str) -> list[str]:
     files = _read_sources(root) | _read_api_dumps(root) | _read_tools(root)
-    return engine_initialize_violations(files) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files) + manifest_dir_violations(files) + emcc_flag_quoting_violations(files) + isolated_python_violations(files)
+    return engine_initialize_violations(files) + engine_scope_after_each_violations(files, ENGINE_SCOPE_AFTER_EACH_EXEMPT) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files) + manifest_dir_violations(files) + emcc_flag_quoting_violations(files) + isolated_python_violations(files)

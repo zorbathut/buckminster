@@ -8,6 +8,8 @@ using Buckminster.Stage;
 using Buckminster.Usergame.Demo;
 using NUnit.Framework;
 
+[assembly: Buckminster.Tests.EngineScopeAfterEachTest]
+
 namespace Buckminster.Tests;
 
 // The demo usergame end to end, in-process, through EngineScope's deterministic IterateWithElapsed instead of the wall clock.

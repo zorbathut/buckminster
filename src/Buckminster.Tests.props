@@ -1,5 +1,5 @@
 <Project>
-    <!-- An NUnit test runner over the engine's test harness, imported by the engine's test-project autodetect (Directory.Build.props) and by a project's generated ProjectTests.props (tools/lib/projectgen.py). The importer adds the project under test. -->
+    <!-- An NUnit test runner over the engine's test harness, imported by the engine's test-project autodetect (Directory.Build.props) and by a project's generated ProjectTests.props (tools/lib/projectgen.py). The importer adds the project under test, and the engine's half its test policy too: how a game's tests run is the game's choice (ARCHITECTURE.md "A project's tests"), so nothing here may impose one. -->
     <!-- A test runner is a desktop executable, which carries the desktop native libraries. -->
     <Import Project="$(MSBuildThisFileDirectory)NativeDesktop.props" />
     <PropertyGroup>
@@ -19,14 +19,8 @@
         <PackageReference Include="Microsoft.Testing.Platform.MSBuild" Version="2.5.2" />
         <!-- The coverage collector, only in the coverage build (tools/lib/coverage.py), which sets BuckminsterCoverage in an MSBuild lane of its own: coverlet instruments the assemblies in the output dir in place, which must never be a normal build's. -->
         <PackageReference Include="coverlet.MTP" Version="10.1.1" Condition="'$(BuckminsterCoverage)' == 'true'" />
-        <!-- test-support for EngineScope and the attribute below; other references are declared per test project. -->
+        <!-- test-support for EngineScope; other references are declared per test project. -->
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
-        <!-- Every test assembly runs an empty engine cycle after each test, so a record stranded outside any engine fails the test that stranded it. The in-process test hosts carry the same item (src/InProcessTests.props). -->
-        <AssemblyAttribute Include="Buckminster.Tests.EngineScopeAfterEachTestAttribute" />
-    </ItemGroup>
-    <ItemGroup>
-        <!-- Meta-tests every test assembly runs over itself (the async-test subset), compiled in rather than written per assembly, where one would be forgotten. -->
-        <Compile Include="$(MSBuildThisFileDirectory)test-support/meta/*.cs" Link="Meta/%(Filename)%(Extension)" />
     </ItemGroup>
     <PropertyGroup>
         <BuckminsterGoldensGlob>$(MSBuildProjectDirectory)/../goldens/*.png</BuckminsterGoldensGlob>
