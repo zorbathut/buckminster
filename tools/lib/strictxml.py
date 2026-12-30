@@ -1,4 +1,4 @@
-"""Strict reading of the engine's authored XML files (project.xml, package.xml, shader sets), in Dec's idiom: a field is a child element holding text, a list of values is `<li>` items, a list of records directly under the root is elements named for the record, a map is `<KEY>value</KEY>`, no element mixes text with children, and the only attribute is the root's `format` (ARCHITECTURE.md "Conventions", "Authored XML"). Anything the reader doesn't know is refused rather than ignored, so a misspelled key can't silently do nothing. Each refusal is raised as the caller's own user-error type, naming the file and, where the caller gives one, the place in it."""
+"""Strict reading of the engine's authored XML files (project.xml, package.xml, shader sets), in Dec's idiom: a field is a child element holding text, a list of values is `<li>` items, a list of records directly under the root is elements named for the record, one inside a group is `<li>` items holding fields, a map is `<KEY>value</KEY>`, no element mixes text with children, and the only attribute is the root's `format` (ARCHITECTURE.md "Conventions", "Authored XML"). Anything the reader doesn't know is refused rather than ignored, so a misspelled key can't silently do nothing. Each refusal is raised as the caller's own user-error type, naming the file and, where the caller gives one, the place in it."""
 
 import xml.etree.ElementTree as ElementTree
 
@@ -108,16 +108,22 @@ class Reader:
     def items(self, element: ElementTree.Element, where: str) -> list[str]:
         """A list of values, `<li>` items in file order: at least one, none empty, none repeated (every list these files hold is a set, or a sequence without repeats)."""
         values: list[str] = []
-        for child in self._children(element, where):
-            if child.tag != "li":
-                raise self.fail_at(where, f"<{element.tag}> is a list, so it holds <li> items, not <{child.tag}>")
+        for child in self.item_records(element, where):
             value = self.text(child, _inside(where, element.tag))
             if value in values:
                 raise self.fail_at(where, f"<{element.tag}> lists '{value}' twice")
             values.append(value)
-        if not values:
-            raise self.fail_at(where, f"<{element.tag}> is an empty list; leave it out instead")
         return values
+
+    def item_records(self, element: ElementTree.Element, where: str) -> list[ElementTree.Element]:
+        """A list of records inside a group, `<li>` items in file order, each holding fields: at least one."""
+        children = self._children(element, where)
+        for child in children:
+            if child.tag != "li":
+                raise self.fail_at(where, f"<{element.tag}> is a list, so it holds <li> items, not <{child.tag}>")
+        if not children:
+            raise self.fail_at(where, f"<{element.tag}> is an empty list; leave it out instead")
+        return children
 
     def mapping(self, element: ElementTree.Element, where: str) -> dict[str, str]:
         """A map's entries, `<KEY>value</KEY>`, in file order: at least one, keys unrepeated, a value trimmed and possibly empty (`<KEY/>`). Keys are XML names."""

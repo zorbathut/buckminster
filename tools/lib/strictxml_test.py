@@ -70,6 +70,8 @@ class Refusals(unittest.TestCase):
             "repeated item": (lambda: reader.items(child("list"), ""), "'a'"),
             "non-item in a list": (lambda: reader.items(child("mixed"), ""), "<li>"),
             "empty list": (lambda: reader.items(child("none"), ""), "empty"),
+            "a record that isn't an item": (lambda: reader.item_records(child("mixed"), ""), "<li>"),
+            "empty list of records": (lambda: reader.item_records(child("none"), ""), "empty"),
             "repeated key": (lambda: reader.mapping(child("map"), ""), "<A>"),
             "map value with children": (lambda: reader.mapping(child("deep"), ""), "only text"),
             "empty map": (lambda: reader.mapping(child("nomap"), ""), "empty"),
@@ -86,6 +88,8 @@ class Refusals(unittest.TestCase):
         self.assertEqual(reader.mapping(found["map"], ""), {"X": "", "Y": "2"})
         records = reader.parse("<test><r/><r/></test>", "test", None)
         self.assertEqual(len(reader.records(records, "r", "")), 2)
+        listed = reader.parse("<test><li><a>1</a></li><li><a>1</a></li></test>", "test", None)
+        self.assertEqual([reader.text(reader.fields(item, {"a"}, set(), "")["a"], "") for item in reader.item_records(listed, "")], ["1", "1"])
 
     def test_a_path_stays_inside_its_folder(self) -> None:
         reader = _reader()
