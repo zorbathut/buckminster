@@ -12,16 +12,25 @@ public sealed class ShaderSet
     internal const uint GroupMaterial = 0;
     internal const uint GroupDraw = 1;
 
-    private readonly RenderShaderModule[] modules;
+    // Null without a GPU (Renderer.WithoutGpu).
+    private readonly Compiled? compiled;
     private readonly IReadOnlyList<IReadOnlyList<string>> shaderModes;
     private readonly Dictionary<ModeRequest, int> selections = new Dictionary<ModeRequest, int>();
     private readonly Dictionary<PipelineKey, RenderPipeline> pipelines = new Dictionary<PipelineKey, RenderPipeline>();
 
     internal Renderer Renderer { get; }
     internal ShaderSetDocument Document { get; }
-    internal RenderBindGroupLayout MaterialLayout { get; }
-    internal RenderBindGroupLayout DrawLayout { get; }
-    internal RenderPipelineLayout PipelineLayout { get; }
+    // What a draw binds through, which only a renderer with a GPU gets to.
+    internal RenderBindGroupLayout MaterialLayout
+    {
+        get { return compiled!.MaterialLayout; }
+    }
+
+    internal RenderBindGroupLayout DrawLayout
+    {
+        get { return compiled!.DrawLayout; }
+    }
+
     // The set's material and per-draw cbuffers, each at most one (the build's rule).
     internal ShaderSetDocument.ResourceInfo? MaterialParameters { get; }
     internal ShaderSetDocument.ResourceInfo? DrawParameters { get; }
@@ -30,13 +39,21 @@ public sealed class ShaderSet
     {
         Renderer = renderer;
         Document = document;
-        modules = document.Modules.Select(code => renderer.Device.CreateShaderModule(new RenderShaderModuleDescriptor { Code = code })).ToArray();
         shaderModes = document.Shaders.Select(shader => shader.Modes).ToArray();
         MaterialParameters = document.Resources.SingleOrDefault(resource => resource.Group == GroupMaterial && resource.Kind == "uniform");
         DrawParameters = document.Resources.SingleOrDefault(resource => resource.Group == GroupDraw && resource.Kind == "uniform");
-        MaterialLayout = renderer.Device.CreateBindGroupLayout(new RenderBindGroupLayoutDescriptor { Entries = document.Resources.Where(resource => resource.Group == GroupMaterial).Select(resource => LayoutEntry(resource, dynamicOffset: false)).ToArray() });
-        DrawLayout = renderer.Device.CreateBindGroupLayout(new RenderBindGroupLayoutDescriptor { Entries = document.Resources.Where(resource => resource.Group == GroupDraw).Select(resource => LayoutEntry(resource, dynamicOffset: true)).ToArray() });
-        PipelineLayout = renderer.Device.CreatePipelineLayout(new RenderPipelineLayoutDescriptor { BindGroupLayouts = [MaterialLayout, DrawLayout] });
+        // Made without a GPU too, since a resource they can't take is refused here.
+        RenderBindGroupLayoutEntry[] materialEntries = document.Resources.Where(resource => resource.Group == GroupMaterial).Select(resource => LayoutEntry(resource, dynamicOffset: false)).ToArray();
+        RenderBindGroupLayoutEntry[] drawEntries = document.Resources.Where(resource => resource.Group == GroupDraw).Select(resource => LayoutEntry(resource, dynamicOffset: true)).ToArray();
+        if (!renderer.CanDraw)
+        {
+            return;
+        }
+        RenderShaderModule[] modules = document.Modules.Select(code => renderer.Device.CreateShaderModule(new RenderShaderModuleDescriptor { Code = code })).ToArray();
+        RenderBindGroupLayout materialLayout = renderer.Device.CreateBindGroupLayout(new RenderBindGroupLayoutDescriptor { Entries = materialEntries });
+        RenderBindGroupLayout drawLayout = renderer.Device.CreateBindGroupLayout(new RenderBindGroupLayoutDescriptor { Entries = drawEntries });
+        RenderPipelineLayout pipelineLayout = renderer.Device.CreatePipelineLayout(new RenderPipelineLayoutDescriptor { BindGroupLayouts = [materialLayout, drawLayout] });
+        compiled = new Compiled(modules, materialLayout, drawLayout, pipelineLayout);
     }
 
     /// <summary>A material of this set, its parameters zeroed and its textures and samplers unset.</summary>
@@ -128,13 +145,14 @@ public sealed class ShaderSet
         {
             throw new InvalidOperationException($"{Document.Name}: the shader {info.Vertex.Entry}/{info.Fragment.Entry} tests depth ({info.Depth}), but the pass has no depth target");
         }
+        Compiled gpu = compiled!;
         pipeline = Renderer.Device.CreateRenderPipeline(new RenderPipelineDescriptor
         {
-            Layout = PipelineLayout,
-            Vertex = new RenderVertexState { Module = modules[info.Vertex.Module], EntryPoint = info.Vertex.Entry, Buffers = [new RenderVertexBufferLayout { ArrayStride = mesh.Layout.Stride, StepMode = RenderVertexStepMode.Vertex, Attributes = attributes }] },
+            Layout = gpu.PipelineLayout,
+            Vertex = new RenderVertexState { Module = gpu.Modules[info.Vertex.Module], EntryPoint = info.Vertex.Entry, Buffers = [new RenderVertexBufferLayout { ArrayStride = mesh.Layout.Stride, StepMode = RenderVertexStepMode.Vertex, Attributes = attributes }] },
             Primitive = new RenderPrimitiveState { Topology = RenderPrimitiveTopology.TriangleList },
             DepthStencil = depthAttached ? DepthState(info.Depth) : null,
-            Fragment = new RenderFragmentState { Module = modules[info.Fragment.Module], EntryPoint = info.Fragment.Entry, Targets = [new RenderColorTargetState { Format = colorFormat, Blend = BlendState(info.Blend) }] },
+            Fragment = new RenderFragmentState { Module = gpu.Modules[info.Fragment.Module], EntryPoint = info.Fragment.Entry, Targets = [new RenderColorTargetState { Format = colorFormat, Blend = BlendState(info.Blend) }] },
         });
         pipelines[key] = pipeline;
         return pipeline;
@@ -188,14 +206,21 @@ public sealed class ShaderSet
             pipeline.Destroy();
         }
         pipelines.Clear();
-        PipelineLayout.Destroy();
-        DrawLayout.Destroy();
-        MaterialLayout.Destroy();
-        foreach (RenderShaderModule module in modules)
+        if (compiled == null)
+        {
+            return;
+        }
+        compiled.PipelineLayout.Destroy();
+        compiled.DrawLayout.Destroy();
+        compiled.MaterialLayout.Destroy();
+        foreach (RenderShaderModule module in compiled.Modules)
         {
             module.Destroy();
         }
     }
+
+    // The set's objects on the GPU.
+    private sealed record Compiled(RenderShaderModule[] Modules, RenderBindGroupLayout MaterialLayout, RenderBindGroupLayout DrawLayout, RenderPipelineLayout PipelineLayout);
 
     // Layouts compare by value, so meshes with equal layouts share pipelines.
     private readonly record struct PipelineKey(int Shader, RenderTextureFormat ColorFormat, bool DepthAttached, VertexLayout Layout);

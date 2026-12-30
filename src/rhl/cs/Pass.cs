@@ -195,7 +195,7 @@ public sealed class Pass : IDisposable
             using RenderPassEncoder pass = encoder.BeginRenderPass(new RenderPassDescriptor
             {
                 ColorAttachments = [new RenderPassColorAttachment { View = target, LoadOp = clear == null ? RenderLoadOp.Load : RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = clear }],
-                DepthStencilAttachment = depth == null ? null : new RenderPassDepthStencilAttachment { View = depth.View, DepthLoadOp = RenderLoadOp.Clear, DepthStoreOp = RenderStoreOp.Store, DepthClearValue = 1.0f },
+                DepthStencilAttachment = depth == null ? null : new RenderPassDepthStencilAttachment { View = depth.View!, DepthLoadOp = RenderLoadOp.Clear, DepthStoreOp = RenderStoreOp.Store, DepthClearValue = 1.0f },
             });
             // What's bound, so a draw sets only what changed since the last.
             RenderPipeline? boundPipeline = null;

@@ -5,19 +5,32 @@ using Buckminster.Rll;
 
 namespace Buckminster.Rhl;
 
-/// <summary>The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it owns and everything queued, and refuses any later use; RHL objects must not outlive it.</summary>
+/// <summary>The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it owns and everything queued, and refuses any later use; RHL objects must not outlive it. A renderer belongs to its context's thread, except one <see cref="WithoutGpu"/>, which any number of threads may share.</summary>
 public sealed class Renderer : IDisposable
 {
     // WebGPU's minimum uniform buffer offset alignment, which every adapter supports: per-draw parameters sit at multiples of it in a pass's uniform buffer.
     internal const uint UniformAlignment = 256;
 
     private readonly ConcurrentQueue<IDisposable> releases = new ConcurrentQueue<IDisposable>();
+    // Null without a GPU.
+    private readonly RenderDevice? device;
+    // Guards shaderSets, for a renderer that several threads share.
+    private readonly object shaderSetsLock = new object();
     // By document text: loading a set's document again returns the set already loaded.
     private readonly Dictionary<string, ShaderSet> shaderSets = new Dictionary<string, ShaderSet>(StringComparer.Ordinal);
     private bool passOpen;
-    private bool disposed;
+    private volatile bool disposed;
 
-    internal RenderDevice Device { get; }
+    internal RenderDevice Device
+    {
+        get { return device ?? throw new InvalidOperationException($"this renderer has no GPU (Renderer.WithoutGpu; {nameof(CanDraw)} says so)"); }
+    }
+
+    /// <summary>Whether the renderer has a GPU to draw with. Without one (<see cref="WithoutGpu"/>) it makes resources and refuses passes.</summary>
+    public bool CanDraw
+    {
+        get { return device != null; }
+    }
 
     /// <summary>A renderer for a context whose initialization is Ready.</summary>
     public Renderer(RenderContext context)
@@ -26,19 +39,32 @@ public sealed class Renderer : IDisposable
         {
             throw new InvalidOperationException($"a renderer needs a Ready render context; this one is {context.Status}");
         }
-        Device = context.Device;
+        device = context.Device;
+    }
+
+    private Renderer()
+    {
+    }
+
+    /// <summary>A renderer with no GPU, for a run or a test that loads what it would draw and never draws it. It makes every kind of resource with the checks a renderer with a GPU makes itself, keeps none of the data, and refuses passes; what only a GPU's driver checks (whether a shader compiles, the largest texture) goes unchecked. It needs no engine, and any number of threads may share it, each using its own materials. Not yet in a threaded web build, though, where .NET corrupts its heap when a thread makes objects with finalizers, as these are, while another allocates anything (dotnet/runtime#137903).</summary>
+    public static Renderer WithoutGpu()
+    {
+        return new Renderer();
     }
 
     /// <summary>The shader set a document (a ShaderSet class's Document constant) describes, compiled the first time it's asked for and the same set after that. Sets live as long as the renderer.</summary>
     public ShaderSet LoadShaderSet(string document)
     {
         CheckUsable();
-        if (!shaderSets.TryGetValue(document, out ShaderSet? set))
+        lock (shaderSetsLock)
         {
-            set = new ShaderSet(this, ShaderSetDocument.Parse(document));
-            shaderSets[document] = set;
+            if (!shaderSets.TryGetValue(document, out ShaderSet? set))
+            {
+                set = new ShaderSet(this, ShaderSetDocument.Parse(document));
+                shaderSets[document] = set;
+            }
+            return set;
         }
-        return set;
     }
 
     /// <summary>A texture shaders can sample, with one mip level holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; <see cref="Texels"/> converts straight colour before upload).</summary>
@@ -119,6 +145,10 @@ public sealed class Renderer : IDisposable
     public Pass BeginPass(RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, Color? clear, DepthTarget? depth, ModeRequest modes)
     {
         CheckUsable();
+        if (!CanDraw)
+        {
+            throw new InvalidOperationException($"this renderer has no GPU to draw with ({nameof(CanDraw)} is false)");
+        }
         if (passOpen)
         {
             throw new InvalidOperationException("a pass is already open on this renderer; end it first");
@@ -126,6 +156,10 @@ public sealed class Renderer : IDisposable
         if (depth != null && depth.Released)
         {
             throw new ObjectDisposedException(nameof(DepthTarget), "the pass's depth target was disposed");
+        }
+        if (depth != null && depth.View == null)
+        {
+            throw new ArgumentException("the pass's depth target was made by a renderer with no GPU", nameof(depth));
         }
         DrainReleases();
         passOpen = true;
@@ -155,18 +189,24 @@ public sealed class Renderer : IDisposable
             throw new InvalidOperationException("the renderer has a pass open; end or abandon it before disposing the renderer");
         }
         disposed = true;
-        foreach (ShaderSet set in shaderSets.Values)
+        lock (shaderSetsLock)
         {
-            set.Release();
+            foreach (ShaderSet set in shaderSets.Values)
+            {
+                set.Release();
+            }
+            shaderSets.Clear();
         }
-        shaderSets.Clear();
         DrainReleases();
     }
 
-    // Called from finalizers as well as Dispose, so it only enqueues: GPU objects are released on the thread driving the renderer.
-    internal void QueueRelease(IDisposable gpuObject)
+    // Called from finalizers as well as Dispose, so it only enqueues: GPU objects are released on the thread driving the renderer. Null for what has no GPU side (WithoutGpu).
+    internal void QueueRelease(IDisposable? gpuObject)
     {
-        releases.Enqueue(gpuObject);
+        if (gpuObject != null)
+        {
+            releases.Enqueue(gpuObject);
+        }
     }
 
     internal void PassEnded()

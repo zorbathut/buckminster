@@ -121,11 +121,14 @@ public sealed class Pass : IDisposable
     public void SetScissor(Rect2I rect);
 }
 
-/// The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it owns and everything queued, and refuses any later use; RHL objects must not outlive it.
+/// The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it owns and everything queued, and refuses any later use; RHL objects must not outlive it. A renderer belongs to its context's thread, except one WithoutGpu, which any number of threads may share.
 public sealed class Renderer : IDisposable
 {
     /// A renderer for a context whose initialization is Ready.
     public Renderer(RenderContext context);
+
+    /// Whether the renderer has a GPU to draw with. Without one (WithoutGpu) it makes resources and refuses passes.
+    public bool CanDraw { get; }
 
     /// Begins a pass drawing into `target`, a view in `format`, recorded into the caller's `encoder` when the pass's End is called: draws are recorded in the order they're made, and the caller then finishes and submits the encoder as it would for any RLL work. `clear` clears the target first, written as given (null loads what it holds); the engine's colour targets hold premultiplied colour, so a translucent clear should be premultiplied (Premultiply); `depth` is cleared to 1 and tested against. `modes` picks each draw's shader from its material's set. One pass is open at a time.
     public Pass BeginPass(RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, Color? clear, DepthTarget? depth, ModeRequest modes);
@@ -162,6 +165,9 @@ public sealed class Renderer : IDisposable
 
     /// Releases the GPU objects of RHL objects disposed or collected since the last release. Call it once a frame, outside any pass, so a frame that opens no pass still releases them.
     public void Pump();
+
+    /// A renderer with no GPU, for a run or a test that loads what it would draw and never draws it. It makes every kind of resource with the checks a renderer with a GPU makes itself, keeps none of the data, and refuses passes; what only a GPU's driver checks (whether a shader compiles, the largest texture) goes unchecked. It needs no engine, and any number of threads may share it, each using its own materials. Not yet in a threaded web build, though, where .NET corrupts its heap when a thread makes objects with finalizers, as these are, while another allocates anything (dotnet/runtime#137903).
+    public static Renderer WithoutGpu();
 }
 
 /// How materials' shaders filter a texture and address outside it. Released by Dispose, or once collected (Renderer).

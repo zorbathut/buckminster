@@ -8,12 +8,17 @@ public sealed class Sampler : IDisposable
 {
     private readonly Renderer renderer;
 
-    internal RenderSampler GpuSampler { get; }
+    // Null without a GPU (Renderer.WithoutGpu).
+    internal RenderSampler? GpuSampler { get; }
     internal bool Released { get; private set; }
 
     internal Sampler(Renderer renderer, RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address)
     {
         this.renderer = renderer;
+        if (!renderer.CanDraw)
+        {
+            return;
+        }
         GpuSampler = renderer.Device.CreateSampler(new RenderSamplerDescriptor { MagFilter = magnify, MinFilter = minify, MipmapFilter = mip, AddressModeU = address, AddressModeV = address });
     }
 

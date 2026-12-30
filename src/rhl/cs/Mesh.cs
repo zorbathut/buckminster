@@ -8,9 +8,8 @@ namespace Buckminster.Rhl;
 /// <summary>Vertices and the triangle indices into them, with the layout naming each vertex attribute's semantic. Released by Dispose, or once collected (Renderer). A transient mesh, made by a <see cref="Pass"/>, belongs to that pass instead: it can be drawn only in that pass, and its data goes when the pass ends.</summary>
 public sealed class Mesh : IDisposable
 {
-
     internal Renderer Renderer { get; }
-    // Null for a transient mesh, whose data lives in its pass's arenas until the pass records.
+    // Null for a transient mesh, whose data lives in its pass's arenas until the pass records, and without a GPU (Renderer.WithoutGpu).
     internal RenderBuffer? Vertices { get; }
     internal RenderBuffer? Indices { get; }
     internal RenderIndexFormat IndexFormat { get; }
@@ -27,7 +26,7 @@ public sealed class Mesh : IDisposable
     /// <summary>How the vertices are laid out.</summary>
     public VertexLayout Layout { get; }
 
-    private Mesh(Renderer renderer, RenderBuffer vertices, RenderBuffer indices, RenderIndexFormat indexFormat, uint indexCount, VertexLayout layout)
+    private Mesh(Renderer renderer, RenderBuffer? vertices, RenderBuffer? indices, RenderIndexFormat indexFormat, uint indexCount, VertexLayout layout)
     {
         Renderer = renderer;
         Vertices = vertices;
@@ -55,6 +54,10 @@ public sealed class Mesh : IDisposable
     internal static Mesh Create<TVertex, TIndex>(Renderer renderer, ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices, RenderIndexFormat indexFormat) where TVertex : unmanaged where TIndex : unmanaged
     {
         Check(vertices, layout, indices);
+        if (!renderer.CanDraw)
+        {
+            return new Mesh(renderer, null, null, indexFormat, (uint)indices.Length, layout);
+        }
         RenderBuffer vertexBuffer = Upload(renderer, vertices, RenderBufferUsage.Vertex);
         RenderBuffer indexBuffer;
         try
@@ -123,10 +126,7 @@ public sealed class Mesh : IDisposable
             return;
         }
         Released = true;
-        if (TransientPass == null)
-        {
-            Renderer.QueueRelease(Vertices!);
-            Renderer.QueueRelease(Indices!);
-        }
+        Renderer.QueueRelease(Vertices);
+        Renderer.QueueRelease(Indices);
     }
 }

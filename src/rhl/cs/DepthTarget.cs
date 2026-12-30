@@ -10,9 +10,10 @@ public sealed class DepthTarget : IDisposable
     internal const RenderTextureFormat Format = RenderTextureFormat.Depth32Float;
 
     private readonly Renderer renderer;
-    private readonly RenderTexture texture;
+    // Both null without a GPU (Renderer.WithoutGpu).
+    private readonly RenderTexture? texture;
+    internal RenderTextureView? View { get; }
 
-    internal RenderTextureView View { get; }
     internal bool Released { get; private set; }
 
     /// <summary>The target's width in texels.</summary>
@@ -24,10 +25,14 @@ public sealed class DepthTarget : IDisposable
     internal DepthTarget(Renderer renderer, uint width, uint height)
     {
         this.renderer = renderer;
-        texture = renderer.Device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = Format, Usage = RenderTextureUsage.RenderAttachment });
-        View = texture.CreateView();
         Width = width;
         Height = height;
+        if (!renderer.CanDraw)
+        {
+            return;
+        }
+        texture = renderer.Device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = Format, Usage = RenderTextureUsage.RenderAttachment });
+        View = texture.CreateView();
     }
 
     /// <summary>Hands the target's GPU objects to its renderer for release.</summary>

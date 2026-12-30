@@ -10,8 +10,9 @@ public sealed class Texture : IDisposable
 {
     private readonly Renderer renderer;
 
-    internal RenderTexture GpuTexture { get; }
-    internal RenderTextureView View { get; }
+    // Both null without a GPU (Renderer.WithoutGpu).
+    internal RenderTexture? GpuTexture { get; }
+    internal RenderTextureView? View { get; }
     internal bool Released { get; private set; }
 
     /// <summary>Whether the texture was disposed (or its renderer released it), so nothing can draw it any more.</summary>
@@ -38,16 +39,16 @@ public sealed class Texture : IDisposable
     /// <summary>What the texels hold, as declared when it was created.</summary>
     public TextureContents Contents { get; }
 
-    private Texture(Renderer renderer, RenderTexture texture, TextureContents contents)
+    private Texture(Renderer renderer, RenderTexture? texture, uint width, uint height, uint mipLevelCount, RenderTextureFormat format, TextureContents contents)
     {
         Contents = contents;
         this.renderer = renderer;
         GpuTexture = texture;
-        View = texture.CreateView();
-        Width = texture.Width;
-        Height = texture.Height;
-        MipLevelCount = texture.MipLevelCount;
-        Format = texture.Format;
+        View = texture?.CreateView();
+        Width = width;
+        Height = height;
+        MipLevelCount = mipLevelCount;
+        Format = format;
     }
 
     internal static Texture CreateSampled<T>(Renderer renderer, uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged
@@ -111,7 +112,8 @@ public sealed class Texture : IDisposable
     // The texture, once `fill` has written `source` into it.
     private static Texture Create<TSource>(Renderer renderer, uint width, uint height, uint mipLevelCount, RenderTextureFormat format, TextureContents contents, TSource source, Action<Texture, TSource> fill) where TSource : allows ref struct
     {
-        Texture texture = new Texture(renderer, renderer.Device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, MipLevelCount = mipLevelCount, Format = format, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst }), contents);
+        RenderTexture? gpuTexture = renderer.CanDraw ? renderer.Device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, MipLevelCount = mipLevelCount, Format = format, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst }) : null;
+        Texture texture = new Texture(renderer, gpuTexture, width, height, mipLevelCount, format, contents);
         try
         {
             fill(texture, source);
@@ -149,6 +151,10 @@ public sealed class Texture : IDisposable
         if (bytes != needed)
         {
             throw new ArgumentException($"{size.X}x{size.Y} texels of {Format} take {needed} bytes, but these are {bytes}", nameof(texels));
+        }
+        if (GpuTexture == null)
+        {
+            return;
         }
         renderer.Device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = GpuTexture, MipLevel = level, Origin = new RenderOrigin3D { X = region.Min.X, Y = region.Min.Y } }, texels, new RenderTexelCopyBufferLayout { BytesPerRow = (uint)(bytes / size.Y), RowsPerImage = size.Y }, new RenderExtent3D { Width = size.X, Height = size.Y, DepthOrArrayLayers = 1 });
     }

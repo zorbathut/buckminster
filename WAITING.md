@@ -22,6 +22,14 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** whether dotnet/runtime#138322 is closed and the fix is in the .NET we pin; then, in `AThrowingSink_FailsOnlyTheThreadThatLogged` (`src/core/tests/cs/LogPipelineTests.cs`), run "bad" on the task and "good" on the test's thread, and run `./tool.bat test-all --row cs-wasm-browser-release-aot-threads`. Today the page aborts with an assertion at interp.c.
 - **Then:** run both loops in that test on tasks and drop its comment.
 
+## .NET's threaded wasm runtime: finalizable objects made while another thread allocates corrupt the heap
+
+- **Since:** 2026-12-30.
+- **Waiting on:** a .NET 11 release that fixes dotnet/runtime#137903. In a threaded web build, a thread that allocates objects that need finalizing (a class with a finalizer, `WeakReference`) while another thread allocates anything at all corrupts the managed heap, and the page soon dies in a way that says little: a null or out-of-bounds function call, a Mono assertion, or silence. By the issue's few runs even one thread alone isn't quite safe. In our AOT build, eight threads making 8,000 such objects each killed all 46 pages that ran it. `GC.SuppressFinalize`, which every Dispose of such an object calls, changes the same table (`sgen-fin-weak-hash.c`), so disposing them on several threads should be as unsafe; read in the source, not tried.
+- **What it costs:** any threaded web game that makes such objects while more than one of its threads runs C#. The RHL's textures, samplers, materials, meshes and depth targets are such objects, whichever kind of renderer makes them, and so are some of .NET's own. The engine has no workaround but the single-threaded web build. `OneRenderer_ServesManyThreadsAtOnce` skips itself in a browser.
+- **Check:** whether dotnet/runtime#137903 is closed and the fix is in the .NET we pin; then remove the skip from `OneRenderer_ServesManyThreadsAtOnce` (`src/rhl/tests/cs/RendererWithoutGpuTests.cs`) and run `./tool.bat test-all --row cs-wasm-browser-release-aot-threads` a dozen times, since the crash comes in under half the runs of the whole suite.
+- **Then:** leave the skip out.
+
 ## wgpu Vulkan: validation-layer messages silenced
 
 - **Since:** 2026-12-19.
