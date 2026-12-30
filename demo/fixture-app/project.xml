@@ -1,4 +1,4 @@
-<!-- Test-only (the fixture- prefix): a game as a player installs it, for the Android exports' rows to export, run and update (tools/lib/androidsmoke.py). Its code is what trimming .NET's libraries could break: Dec reads its content and records its state by reflection. -->
+<!-- Test-only (the fixture- prefix): a game as a player installs it, for the Android exports' rows to export, run and update (tools/lib/androidsmoke.py), and one that states a NuGet package's license, for every kind of build to check. Its code is what trimming .NET's libraries could break: Dec reads its content and records its state by reflection. -->
 <project format="2">
     <name>Fixture App</name>
     <packages>
@@ -20,4 +20,11 @@
         </icon>
         <orientation>landscape</orientation>
     </app>
+    <nugetLicenses>
+        <li>
+            <id>SemanticVersioning</id>
+            <license>MIT</license>
+            <file>licenses/SemanticVersioning.txt</file>
+        </li>
+    </nugetLicenses>
 </project>

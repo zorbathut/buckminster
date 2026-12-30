@@ -9,4 +9,9 @@
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     </PropertyGroup>
 
+    <!-- Unused: a package that doesn't name its license, which every build refuses unless it gets what project.xml's <nugetLicenses> states. -->
+    <ItemGroup>
+        <PackageReference Include="SemanticVersioning" Version="3.0.0" />
+    </ItemGroup>
+
 </Project>

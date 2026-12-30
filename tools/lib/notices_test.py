@@ -1,5 +1,7 @@
 """Unit tests for notices: license expressions, how a component's notice texts are found or refused, the cargo and NuGet listings it reads, and the rendered file."""
 
+import contextlib
+import io
 import os
 import tempfile
 import unittest
@@ -10,7 +12,7 @@ from lib import util
 
 def _write(path: str, text: str) -> str:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", newline="") as handle:
         handle.write(text)
     return path
 
@@ -250,16 +252,16 @@ class DotnetHalf(unittest.TestCase):
 
             nuspec('<license type="expression">MIT OR Apache-2.0</license>')
             with self.assertRaises(notices.NoticesError):
-                notices.package_component([first, fallback], "Some.Package", "1.0.0")
+                notices.package_component([first, fallback], "Some.Package", "1.0.0", None)
             _write(os.path.join(directory, "LICENSE.txt"), "Copyright Some")
-            self.assertEqual([text.body for text in notices.package_component([first, fallback], "Some.Package", "1.0.0").texts], ["Copyright Some"])
+            self.assertEqual([text.body for text in notices.package_component([first, fallback], "Some.Package", "1.0.0", None)[0].texts], ["Copyright Some"])
             with self.assertRaises(notices.NoticesError):
-                notices.package_component([first], "Some.Package", "1.0.0")
+                notices.package_component([first], "Some.Package", "1.0.0", None)
             for refused in ['<license type="file">LICENSE.txt</license>', "<licenseUrl>https://example.invalid</licenseUrl>", '<license type="expression">GPL-3.0-only</license>']:
                 with self.subTest(refused=refused):
                     nuspec(refused)
                     with self.assertRaises(notices.NoticesError):
-                        notices.package_component([first, fallback], "Some.Package", "1.0.0")
+                        notices.package_component([first, fallback], "Some.Package", "1.0.0", None)
 
     def test_packs_take_their_own_notices_or_the_installs(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -285,6 +287,179 @@ class DotnetHalf(unittest.TestCase):
             _write(record, "root|x\npack|a|b|c\n")
             with self.assertRaises(notices.NoticesError):
                 notices.read_resolved_packs(record)
+
+
+_MIT = "Permission is hereby granted, free of charge,\nto any person."
+
+
+class StatedLicenses(unittest.TestCase):
+    """A project's statement of a NuGet package's license, against what the package says of itself."""
+
+    def _package(self, root: str, version: str, declared: str, files: dict[str, str], name: str = "Some.Package") -> None:
+        directory = os.path.join(root, name.lower(), version)
+        _write(os.path.join(directory, f"{name.lower()}.nuspec"), f'<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata><id>{name}</id>{declared}</metadata></package>')
+        for path, text in files.items():
+            _write(os.path.join(directory, *path.split("/")), text)
+
+    def _stated(self, text: str = f"Copyright (c) 2019 Some One\n{_MIT}", license: str = "MIT", version: str | None = None, id: str = "Some.Package") -> notices.StatedLicense:
+        return notices.StatedLicense(entry=notices.NugetLicense(id=id, license=license, version=version, file="licenses/some.txt"), text=text)
+
+    def _component(self, declared: str, files: dict[str, str], stated: notices.StatedLicense, version: str = "1.0.0") -> tuple[notices.Component, list[str]]:
+        with tempfile.TemporaryDirectory() as root:
+            self._package(root, version, declared, files)
+            return notices.package_component([root], "Some.Package", version, stated)
+
+    def _refusal(self, declared: str, files: dict[str, str], stated: notices.StatedLicense, version: str = "1.0.0") -> str:
+        with self.assertRaises(notices.NoticesError) as raised:
+            self._component(declared, files, stated, version)
+        self.assertIn("Some.Package", str(raised.exception))
+        return str(raised.exception)
+
+    _NAMED = '<license type="expression">MIT</license>'
+    _FILE = '<license type="file">LICENSE.txt</license><licenseUrl>https://aka.ms/deprecateLicenseUrl</licenseUrl>'
+    _LINK = "<licenseUrl>https://example.invalid/license</licenseUrl>"
+
+    def test_a_package_that_only_names_its_license_must_name_the_stated_one(self) -> None:
+        for version in ["1.0.0", "2.0.0"]:
+            component, warnings = self._component(self._NAMED, {}, self._stated(license="mit"), version)
+            self.assertEqual([text.body for text in component.texts], [self._stated().text])
+            self.assertEqual(warnings, [])
+        message = self._refusal('<license type="expression">Apache-2.0</license>', {}, self._stated())
+        self.assertIn("Apache-2.0", message)
+        self.assertIn("MIT", message)
+
+    def test_a_package_that_includes_its_text_must_match_the_projects(self) -> None:
+        theirs = f"Copyright (c) 2023 Some One\r\n\r\n{_MIT}\n"
+        for declared in [self._FILE, self._LINK, ""]:
+            with self.subTest(declared=declared):
+                component, warnings = self._component(declared, {"LICENSE.txt": theirs}, self._stated(), "2.0.0")
+                self.assertEqual([(text.name, text.body) for text in component.texts], [("LICENSE.txt", notices.normalise(theirs))])
+                self.assertEqual(warnings, [])
+                self.assertIn("LICENSE.txt", self._refusal(declared, {"LICENSE.txt": theirs.replace("Some One", "Another")}, self._stated()))
+                self.assertIn("LICENSE.txt", self._refusal(declared, {"LICENSE.txt": theirs + "You must send us a postcard."}, self._stated()))
+
+    def test_only_a_copyright_statements_years_may_differ(self) -> None:
+        for theirs in ["Copyright 2019-2024 Some", "Copyright 2019-24 Some", "Copyright 2019+ Some", "Copyright 2019 to 2023 Some", "Copyright 2019, 2021 Some", "Copyright 2024 Some", "Copyright 2019 - present Some"]:
+            with self.subTest(theirs=theirs):
+                self._component(self._FILE, {"LICENSE.txt": f"{theirs}\n{_MIT}"}, self._stated(f"Copyright 2019 Some\n{_MIT}"))
+        for term in ["Copyright Some\nFree until {}.", "Copyright 2020 Some. Free until {}.", "(c) You may use this until {}.", "Our copyright license lasts until {}."]:
+            with self.subTest(term=term):
+                self._refusal(self._FILE, {"LICENSE.txt": term.format(2024)}, self._stated(term.format(2030)))
+
+    def test_a_named_license_the_engine_doesnt_take_must_match_in_name_and_text(self) -> None:
+        declared = '<license type="expression">MS-RL</license>'
+        component, warnings = self._component(declared, {"LICENSE": "Reciprocal"}, self._stated("Reciprocal", "MS-RL"))
+        self.assertEqual([text.body for text in component.texts], ["Reciprocal"])
+        self.assertEqual(warnings, [])
+        self._refusal(declared, {"LICENSE": "Reciprocal"}, self._stated("Reciprocal", "MIT"))
+        self._refusal(declared, {"LICENSE": "Reciprocal"}, self._stated("Something else", "MS-RL"))
+        self.assertEqual([text.body for text in self._component(declared, {}, self._stated("Reciprocal", "MS-RL"))[0].texts], ["Reciprocal"])
+
+    def test_a_package_that_says_nothing_needs_its_version_stated(self) -> None:
+        for declared in [self._LINK, ""]:
+            with self.subTest(declared=declared):
+                self.assertIn("<version>1.0.0</version>", self._refusal(declared, {}, self._stated()))
+                component, warnings = self._component(declared, {}, self._stated(version="1.0.0"))
+                self.assertEqual([text.body for text in component.texts], [self._stated().text])
+                self.assertEqual(warnings, [])
+                self.assertIn("2.0.0", self._refusal(declared, {}, self._stated(version="1.0.0"), "2.0.0"))
+
+    def test_a_version_left_from_when_the_package_said_nothing_only_warns(self) -> None:
+        _, warnings = self._component(self._NAMED, {}, self._stated(version="1.0.0"), "2.0.0")
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("<version>", warnings[0])
+
+    def test_third_party_notices_are_never_the_license_but_still_ship(self) -> None:
+        files = {"THIRD-PARTY-NOTICES.TXT": "Others' work", "NOTICE.txt": "A notice"}
+        self._refusal(self._LINK, files, self._stated())
+        for declared, stated in [(self._LINK, self._stated(version="1.0.0")), (self._NAMED, self._stated())]:
+            with self.subTest(declared=declared):
+                component, warnings = self._component(declared, files, stated)
+                self.assertEqual(sorted(text.body for text in component.texts), sorted([*files.values(), stated.text]))
+                self.assertEqual(warnings, [])
+
+    def test_a_declared_file_is_the_license_wherever_it_is(self) -> None:
+        declared = '<license type="file">docs\\Terms.txt</license>'
+        component, _ = self._component(declared, {"docs/Terms.txt": "Terms", "NOTICE.txt": "A notice"}, self._stated("Terms"))
+        self.assertEqual([(text.name, text.body) for text in component.texts], [("NOTICE.txt", "A notice"), ("docs/Terms.txt", "Terms")])
+
+    def test_a_declared_file_is_found_however_its_name_is_written_and_ships_once(self) -> None:
+        for declared in ["license.txt", "\\LICENSE.txt", "./LICENSE.txt", "/LICENSE.TXT"]:
+            with self.subTest(declared=declared):
+                component, _ = self._component(f'<license type="file">{declared}</license>', {"LICENSE.txt": "Terms"}, self._stated("Terms"))
+                self.assertEqual([text.name for text in component.texts], ["LICENSE.txt"])
+
+    def test_a_declared_file_that_isnt_there_can_still_be_stated(self) -> None:
+        declared = '<license type="file">../Terms.txt</license>'
+        self.assertIn("<version>1.0.0</version>", self._refusal(declared, {}, self._stated()))
+        self.assertEqual([text.body for text in self._component(declared, {}, self._stated(version="1.0.0"))[0].texts], [self._stated().text])
+
+    def test_a_license_is_found_by_the_names_packages_give_it(self) -> None:
+        for file in ["dotnet_library_license.txt", "LICENSE/LICENSE", "LICENSE.txt/LICENSE", "Licence.rtf"]:
+            with self.subTest(file=file):
+                component, _ = self._component(self._LINK, {file: "Terms", "ThirdPartyLicense.txt": "Others' terms"}, self._stated("Terms"))
+                self.assertEqual(sorted(text.name for text in component.texts), sorted([file, "ThirdPartyLicense.txt"]))
+                self._refusal(self._LINK, {file: "Other terms"}, self._stated("Terms", version="1.0.0"))
+
+    def test_every_license_a_package_includes_must_be_in_the_projects_file(self) -> None:
+        files = {"LICENSE-APACHE": "Apache terms", "LICENSE-MIT": "MIT terms"}
+        self._component(self._LINK, files, self._stated("Apache terms\n\nMIT terms"))
+        message = self._refusal(self._LINK, files, self._stated("MIT terms"))
+        for name in files:
+            self.assertIn(name, message)
+
+    def test_an_entry_the_package_doesnt_need_warns_and_changes_nothing(self) -> None:
+        component, warnings = self._component(self._NAMED, {"LICENSE": "Their text"}, self._stated())
+        self.assertEqual([text.body for text in component.texts], ["Their text"])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Some.Package", warnings[0])
+
+    def test_the_notices_name_the_stated_license(self) -> None:
+        for declared, files in [(self._LINK, {}), (self._FILE, {"LICENSE.txt": self._stated().text})]:
+            with self.subTest(declared=declared):
+                component, _ = self._component(declared, files, self._stated(license="Some Commercial License", version="1.0.0"))
+                self.assertIn("Some Commercial License", component.name)
+                self.assertTrue(component.name.startswith("Some.Package 1.0.0"))
+
+    def _extensions(self, directory: str, packages: list[str]) -> str:
+        extensions = os.path.join(directory, "obj")
+        shipped = ", ".join(f'"{package}/1.0.0": {{"type": "package", "runtime": {{"lib/a.dll": {{}}}}}}' for package in packages)
+        _write(os.path.join(extensions, "project.assets.json"), f'{{"packageFolders": {{"{directory.replace(os.sep, "/")}/cache": {{}}}}, "targets": {{"net11.0": {{{shipped}}}}}}}')
+        _write(os.path.join(extensions, notices.RESOLVED_PACKS_FILE), f"root|{directory}/\n")
+        return extensions
+
+    def test_every_refused_package_is_reported_with_the_entries_that_matched_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ["Some.Package", "Other.Package"]:
+                self._package(os.path.join(directory, "cache"), "1.0.0", self._NAMED, {}, name)
+            with self.assertRaises(notices.NoticesError) as raised:
+                notices.dotnet_notices(self._extensions(directory, ["Some.Package", "Other.Package"]), "Title", (self._stated(id="Some.Pakcage"),))
+            for part in ["Some.Package 1.0.0", "Other.Package 1.0.0", "Some.Pakcage", "<nugetLicenses>"]:
+                self.assertIn(part, str(raised.exception))
+
+    def test_a_refusal_suggests_an_entry_with_a_version_only_where_it_needs_one(self) -> None:
+        for declared, files, pinned in [(self._LINK, {}, True), (self._LINK, {"LICENSE": "Terms"}, False), (self._NAMED, {}, False)]:
+            with self.subTest(declared=declared, files=files), tempfile.TemporaryDirectory() as root:
+                self._package(root, "1.0.0", declared, files)
+                with self.assertRaises(notices.NoticesError) as raised:
+                    notices.package_component([root], "Some.Package", "1.0.0", None)
+                self.assertIn("<id>Some.Package</id>", str(raised.exception))
+                self.assertEqual("<version>1.0.0</version>" in str(raised.exception), pinned)
+
+    def test_an_entry_finds_its_package_in_any_case_and_one_for_another_build_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self._package(os.path.join(directory, "cache"), "1.0.0", self._NAMED, {})
+            text, warnings = notices.dotnet_notices(self._extensions(directory, ["Some.Package"]), "Title", (self._stated(id="some.package"), self._stated(id="Elsewhere")))
+            self.assertIn("Copyright (c) 2019 Some One", text)
+            self.assertNotIn("Elsewhere", text)
+            self.assertEqual(warnings, [])
+
+    def test_the_writer_prints_the_warnings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            self._package(os.path.join(directory, "cache"), "1.0.0", self._NAMED, {"LICENSE": "Their text"})
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                notices.write_output(os.path.join(directory, "out"), self._extensions(directory, ["Some.Package"]), "Title", None, notices.GameNotices(own=None, nuget=(self._stated(),)))
+            self.assertIn("Some.Package", printed.getvalue())
 
 
 class Texts(unittest.TestCase):
@@ -377,16 +552,16 @@ class GameNotices(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = os.path.join(directory, "out")
             game = os.path.join(output, notices.NOTICES_DIR, notices.GAME_NOTICES)
-            notices.write_output(output, self._extensions(directory), "Game (desktop build)", None, notices.GameNotices(own="Game: notices\n"))
+            notices.write_output(output, self._extensions(directory), "Game (desktop build)", None, notices.GameNotices(own="Game: notices\n", nuget=()))
             with open(game, encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), "Game: notices\n")
-            self.assertEqual(notices.output_problems(output, {}, notices.GameNotices(own="Game: notices\n")), [])
-            self.assertEqual(len(notices.output_problems(output, {}, notices.GameNotices(own="Game: other notices\n"))), 1)
+            self.assertEqual(notices.output_problems(output, {}, notices.GameNotices(own="Game: notices\n", nuget=())), [])
+            self.assertEqual(len(notices.output_problems(output, {}, notices.GameNotices(own="Game: other notices\n", nuget=()))), 1)
             self.assertEqual(len(notices.output_problems(output, {}, notices.NO_GAME)), 1)
             notices.write_output(output, self._extensions(directory), "Game (desktop build)", None, notices.NO_GAME)
             self.assertFalse(os.path.exists(game))
             self.assertEqual(notices.output_problems(output, {}, notices.NO_GAME), [])
-            self.assertEqual(len(notices.output_problems(output, {}, notices.GameNotices(own="Game: notices\n"))), 1)
+            self.assertEqual(len(notices.output_problems(output, {}, notices.GameNotices(own="Game: notices\n", nuget=()))), 1)
 
 if __name__ == "__main__":
     unittest.main()

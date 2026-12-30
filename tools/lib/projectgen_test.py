@@ -12,6 +12,7 @@ from lib import features
 from lib import androidprocessor
 from lib import appinfo
 from lib import appinfo_test
+from lib import notices
 from lib import projectgen
 from lib import util
 
@@ -61,10 +62,14 @@ def _project_xml(body: str, name: str = "Test Game") -> str:
 class ParseProject(unittest.TestCase):
     def test_a_full_project_parses(self) -> None:
         project = projectgen.parse_project(_project_xml('<packages><li>b</li><li>a</li></packages><entry><usergame>Test.Game.Entry</usergame></entry><experimental><li>b/Shadows</li><li>a-b/Probe2</li></experimental><audiences><li>host</li></audiences>'), "p.xml")
-        self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry", experimental=("b/Shadows", "a-b/Probe2"), audiences=("host",), app=appinfo.App()))
+        self.assertEqual(project, projectgen.Project(name="Test Game", packages=("b", "a"), usergame="Test.Game.Entry", experimental=("b/Shadows", "a-b/Probe2"), audiences=("host",), app=appinfo.App(), nuget_licenses=()))
 
     def test_an_app_group_is_read(self) -> None:
         self.assertEqual(projectgen.parse_project(_project_xml("<app><version>1.2</version></app>"), "p.xml").app, appinfo.App(version="1.2"))
+
+    def test_stated_nuget_licenses_are_read(self) -> None:
+        text = _project_xml("<nugetLicenses><li><id>Some.A</id><license>MIT</license><file>licenses/a.txt</file></li><li><file>b.txt</file><version>1.2.0</version><license>Some License</license><id>B</id></li></nugetLicenses>")
+        self.assertEqual(projectgen.parse_project(text, "p.xml").nuget_licenses, (notices.NugetLicense(id="Some.A", license="MIT", version=None, file="licenses/a.txt"), notices.NugetLicense(id="B", license="Some License", version="1.2.0", file="b.txt")))
 
     def test_a_zero_code_project_parses(self) -> None:
         self.assertIsNone(projectgen.parse_project(_project_xml(""), "p.xml").usergame)
@@ -90,6 +95,9 @@ class ParseProject(unittest.TestCase):
             "an unknown audience": (_project_xml("<audiences><li>hots</li></audiences>"), "hots"),
             "the game-facing audience": (_project_xml("<audiences><li>game</li></audiences>"), "game"),
             "a repeated audience": (_project_xml("<audiences><li>host</li><li>host</li></audiences>"), "twice"),
+            "a stated license without its file": (_project_xml("<nugetLicenses><li><id>A</id><license>MIT</license></li></nugetLicenses>"), "entry 1: <li> needs a <file>"),
+            "a stated license's file outside the project": (_project_xml("<nugetLicenses><li><id>A</id><license>MIT</license><file>../a.txt</file></li></nugetLicenses>"), "../a.txt"),
+            "a package stated twice, in other case": (_project_xml("<nugetLicenses><li><id>Some.A</id><license>MIT</license><file>a.txt</file></li><li><id>some.a</id><license>MIT</license><file>b.txt</file></li></nugetLicenses>"), "some.a"),
             "malformed": ("<project", "well-formed"),
         }
         for case, (text, fragment) in cases.items():
@@ -864,6 +872,39 @@ class GameLicenses(unittest.TestCase):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                 with self.assertRaisesRegex(projectgen.ProjectError, "named like a license file but not quite"):
                     self._notices(directory, {"content/a.png": "png", f"content/{name}": "credits"})
+
+    def _stating(self, directory: str, file: str, files: dict[str, str]) -> projectgen.Layout:
+        """A project stating one NuGet package's license, with its text in `file`."""
+        project = os.path.join(directory, "testproject")
+        _write(os.path.join(project, "project.xml"), _project_xml(f"{_ANY_PACKAGES}<nugetLicenses><li><id>Some.Package</id><license>MIT</license><file>{file}</file></li></nugetLicenses>"))
+        for path, text in files.items():
+            _write(os.path.join(project, *path.split("/")), text)
+        return projectgen.plan(project, _engine(directory))
+
+    def test_a_stated_nuget_licenses_text_is_read_whatever_its_name(self) -> None:
+        for name in ["Some.Package.txt", "Some-license.txt"]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                layout = self._stating(directory, f"licenses/{name}", {f"licenses/{name}": "Copyright Some\n", "LICENSE": "The game's own license"})
+                self.assertEqual(layout.notices.nuget, (notices.StatedLicense(entry=notices.NugetLicense(id="Some.Package", license="MIT", version=None, file=f"licenses/{name}"), text="Copyright Some"),))
+                assert layout.notices.own is not None
+                self.assertIn("The game's own license", layout.notices.own)
+                self.assertNotIn("Copyright Some", layout.notices.own)
+
+    def test_stating_a_license_never_drops_one_of_the_games_own(self) -> None:
+        for file in ["content/pack/LICENSE.txt", "LICENSE"]:
+            with self.subTest(file=file), tempfile.TemporaryDirectory() as directory:
+                layout = self._stating(directory, file, {file: "Pack credits", "content/pack/a.png": "png"})
+                self.assertEqual([stated.text for stated in layout.notices.nuget], ["Pack credits"])
+                assert layout.notices.own is not None
+                self.assertIn("Pack credits", layout.notices.own)
+
+    def test_a_stated_nuget_licenses_bad_file_is_refused(self) -> None:
+        for case, file, files, fragment in [("missing", "licenses/a.txt", {}, "doesn't exist"), ("empty", "a.txt", {"a.txt": " \n"}, "empty")]:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                with self.assertRaises(projectgen.ProjectError) as raised:
+                    self._stating(directory, file, files)
+                for part in [file, "Some.Package", fragment]:
+                    self.assertIn(part, str(raised.exception))
 
     def test_a_license_file_that_isnt_text_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

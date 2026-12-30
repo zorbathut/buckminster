@@ -100,12 +100,14 @@ class Project:
     audiences: tuple[str, ...]
     # What a store or a phone needs to know of the game; empty when project.xml has no <app>.
     app: appinfo.App
+    # The licenses it states for NuGet packages, in file order.
+    nuget_licenses: tuple[notices.NugetLicense, ...]
 
 
 def parse_project(text: str, source: str) -> Project:
     reader = strictxml.Reader(source, ProjectError)
     root = reader.parse(text, "project", PROJECT_FORMAT)
-    fields = reader.fields(root, {"name"}, {"app", "packages", "entry", "experimental", "audiences"}, "")
+    fields = reader.fields(root, {"name"}, {"app", "packages", "entry", "experimental", "audiences", "nugetLicenses"}, "")
     name = reader.text(fields["name"], "")
     packages = reader.items(fields["packages"], "") if "packages" in fields else []
     experimental = reader.items(fields["experimental"], "") if "experimental" in fields else []
@@ -121,7 +123,40 @@ def parse_project(text: str, source: str) -> Project:
         usergame = reader.text(reader.fields(fields["entry"], {"usergame"}, set(), "<entry>")["usergame"], "<entry>")
         if not _DOTTED_IDENTIFIER.fullmatch(usergame):
             raise reader.fail_at("<entry>", f"<usergame>{usergame}</usergame> must be a type's full name, like My.Game.Usergame")
-    return Project(name=name, packages=tuple(packages), usergame=usergame, experimental=tuple(experimental), audiences=tuple(opted_audiences), app=appinfo.parse(reader, fields["app"]) if "app" in fields else appinfo.App())
+    return Project(name=name, packages=tuple(packages), usergame=usergame, experimental=tuple(experimental), audiences=tuple(opted_audiences), app=appinfo.parse(reader, fields["app"]) if "app" in fields else appinfo.App(), nuget_licenses=_parse_nuget_licenses(reader, fields["nugetLicenses"]) if "nugetLicenses" in fields else ())
+
+
+def _parse_nuget_licenses(reader: strictxml.Reader, element: ElementTree.Element) -> tuple[notices.NugetLicense, ...]:
+    licenses: dict[str, notices.NugetLicense] = {}
+    for number, item in enumerate(reader.item_records(element, ""), 1):
+        where = f"<nugetLicenses>, entry {number}"
+        fields = reader.fields(item, {"id", "license", "file"}, {"version"}, where)
+        license = notices.NugetLicense(
+            id=reader.text(fields["id"], where),
+            license=reader.text(fields["license"], where),
+            version=reader.text(fields["version"], where) if "version" in fields else None,
+            file=reader.inner_path(fields["file"], where, "the project's folder"),
+        )
+        # NuGet ignores the case of ids.
+        if license.id.casefold() in licenses:
+            raise reader.fail_at(where, f"<id>{license.id}</id> is listed twice")
+        licenses[license.id.casefold()] = license
+    return tuple(licenses.values())
+
+
+def _stated_licenses(project: Project, project_dir: str, source: str) -> tuple[notices.StatedLicense, ...]:
+    """The project's <nugetLicenses> with their files' texts."""
+    stated: list[notices.StatedLicense] = []
+    for entry in project.nuget_licenses:
+        where = f"{source}: <nugetLicenses>, {entry.id}"
+        path = os.path.join(project_dir, *entry.file.split("/"))
+        if not os.path.isfile(path):
+            raise ProjectError(f"{where}: {entry.file} doesn't exist; it holds the package's license text")
+        try:
+            stated.append(notices.StatedLicense(entry=entry, text=notices.read_game_license(path, entry.file)))
+        except notices.NoticesError as error:
+            raise ProjectError(f"{where}: {error}") from error
+    return tuple(stated)
 
 
 def _library_condition(library: str | None) -> str:
@@ -407,7 +442,7 @@ class Layout:
     shaders: shadergen.ShaderTree | None
     # The project's content directory, or None when it has none.
     content: str | None
-    # Its license files (game_notices).
+    # Its license files (game_notices) and what it states of its NuGet packages' licenses.
     notices: notices.GameNotices
     # The project's package closure (package_closure), dependencies first.
     closure: tuple[str, ...]
@@ -467,6 +502,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     icon_problems = appinfo.icon_problems(project.app, project_dir)
     if icon_problems:
         raise ProjectError(f"{source}: {'; '.join(icon_problems)}")
+    stated_licenses = _stated_licenses(project, project_dir, source)
     packages = load_packages(engine_root)
     closure = package_closure(packages, project.packages, source)
     modules = tuple(module for module in (packages[name].module for name in closure) if module is not None)
@@ -846,7 +882,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         os.path.join("web", "wwwroot", "index.html"): web_page,
         os.path.join("web", "wwwroot", "main.js"): web_main,
     }
-    return Layout(project_dir=project_dir, name=project.name, executable=executable, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=notices.GameNotices(own=game_notices(project_dir, project.name)), closure=tuple(closure), modules=modules, opted=opted, app=project.app)
+    return Layout(project_dir=project_dir, name=project.name, executable=executable, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=notices.GameNotices(own=game_notices(project_dir, project.name, project.nuget_licenses), nuget=stated_licenses), closure=tuple(closure), modules=modules, opted=opted, app=project.app)
 
 
 # Where write puts copies of the Android app's icon, relative to the generated dir: Android takes only some file names, and a project's may be others.
@@ -1013,9 +1049,10 @@ def web_publish_dir(layout: Layout, variant: webvariant.WebVariant) -> str:
 
 
 
-def game_notices(project_dir: str, name: str) -> str | None:
-    """The game's own notices (notices.game_notices, titled with the project's `name`): its license files, found by name (notices.is_game_license_file) in every folder but its tests, MSBuild's outputs and dot-folders, following symlinked folders as the content mirror does, each listed under its folder; None when it has none. Each credits the files beside it and in folders under it, a convention the tooling checks only inside content/, the one folder whose every file ships: there a license file with no other file beside or under it is refused, since what it credited is gone. Refused anywhere: a text file named almost like one (notices.is_near_game_license_file), which wouldn't ship, and one that isn't text (notices.read_game_license). Folder names compare as the filesystem does, so a Content/ folder on Windows is the content folder. Raises ProjectError, worded for whoever keeps the files, an artist as often as not."""
+def game_notices(project_dir: str, name: str, nuget_licenses: tuple[notices.NugetLicense, ...]) -> str | None:
+    """The game's own notices (notices.game_notices, titled with the project's `name`): its license files, found by name (notices.is_game_license_file) in every folder but its tests, MSBuild's outputs and dot-folders, following symlinked folders as the content mirror does, each listed under its folder; None when it has none. A file that `nuget_licenses` names is one of them if its name says so, since it may credit the files beside it too. Each credits the files beside it and in folders under it, a convention the tooling checks only inside content/, the one folder whose every file ships: there a license file with no other file beside or under it is refused, since what it credited is gone. Refused anywhere: a text file named almost like one (notices.is_near_game_license_file), which wouldn't ship, unless `nuget_licenses` names it, and one that isn't text (notices.read_game_license). Folder names compare as the filesystem does, so a Content/ folder on Windows is the content folder. Raises ProjectError, worded for whoever keeps the files, an artist as often as not."""
     texts: dict[str, dict[str, str]] = {}
+    of_packages = {os.path.normcase(entry.file) for entry in nuget_licenses}
     content_files: list[tuple[str, ...]] = []
     licenses: list[tuple[tuple[str, ...], str, str]] = []
     for root, folders, files in os.walk(project_dir, followlinks=True):
@@ -1027,7 +1064,7 @@ def game_notices(project_dir: str, name: str) -> str | None:
             shown = "/".join((*parts, file))
             if notices.is_game_license_file(file):
                 licenses.append((parts, file, shown))
-            elif notices.is_near_game_license_file(file):
+            elif notices.is_near_game_license_file(file) and os.path.normcase(shown) not in of_packages:
                 raise ProjectError(f"{project_dir}: {shown} is named like a license file but not quite, so it wouldn't ship with the game: name it LICENSE.txt, CREDITS.txt or a name ARCHITECTURE.md \"Projects\" lists (LICENSE-<anything>.txt works), or rename it away from the word if it isn't one.")
             elif in_content:
                 content_files.append(parts)

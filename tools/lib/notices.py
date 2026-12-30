@@ -2,7 +2,7 @@
 
 An output carries up to three files under notices/: buckminster.txt, the engine's own notices (its native half: Buckminster, the Rust crates and std its native library links, Inter, the vendored WebGPU headers and per platform wgpu-native's or Emscripten's and emdawnwebgpu's notices; Godot, whose code core ports and compat-godot vendors as C#; and Dec, which the dec package vendors as C#), built per target; and dotnet.txt, what the game's .NET build resolved (the runtime or apphost packs, and every NuGet package that ships assets), written when the tool builds or publishes the game; and game.txt, the game's own license files, found by name across its tree (projectgen.game_notices), when it has any. ARCHITECTURE.md "License notices" has the rules; the identification rules are here.
 
-A component's license is identified by its declared SPDX expression, checked against a closed allow-list, and every license-like file it carries ships verbatim: crates often carry notices beside their license (a LICENSE-UNICODE for embedded data, a LICENSE-THIRD-PARTY for vendored code), which choosing one license's file would drop. A crate with no such file is refused unless an override in tools/lib/licenses/overrides/ supplies its notices, and a NuGet package with none is refused."""
+A component's license is identified by its declared SPDX expression, checked against a closed allow-list, and every license-like file it carries ships verbatim: crates often carry notices beside their license (a LICENSE-UNICODE for embedded data, a LICENSE-THIRD-PARTY for vendored code), which choosing one license's file would drop. A crate with no such file is refused unless an override in tools/lib/licenses/overrides/ supplies its notices, and a NuGet package with none, or whose license isn't identified, unless the project states its license (StatedLicense)."""
 
 import codecs
 import html.parser
@@ -26,7 +26,7 @@ class NoticesError(Exception):
     """A dependency whose license can't be identified or whose notices can't be found; the message is complete and names it."""
 
 
-# The licenses a component the engine ships may carry, whatever reaches a game without the game's say-so. Closed: a new id is a decision about what every game ships, made here. A game's own license files (game_notices) aren't held to it: putting one in its tree is the game's say-so.
+# The licenses a component the engine ships may carry, whatever reaches a game without the game's say-so. Closed: a new id is a decision about what every game ships, made here. A game's own license files (game_notices) and the licenses it states for NuGet packages (StatedLicense) aren't held to it: putting one in its tree is the game's say-so.
 ALLOWED = frozenset({"0BSD", "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "BSL-1.0", "Unicode-3.0", "OFL-1.1", "CC0-1.0", "Unlicense"})
 
 # A crate's license-like files, at its root: its licenses and the notices it carries beside them.
@@ -688,25 +688,185 @@ def package_directory(package_folders: list[str], name: str, version: str) -> st
     return directory
 
 
-def package_component(package_folders: list[str], name: str, version: str) -> Component:
-    """A NuGet package's notices, identified by its .nuspec's SPDX `<license type="expression">`: its license-like files, which it must carry."""
-    owner = f"NuGet package {name} {version}"
+@dataclass(frozen=True)
+class NugetLicense:
+    """A project's statement of the license of a NuGet package it ships, one entry of project.xml's <nugetLicenses>, for a package whose own say isn't enough for package_component."""
+
+    id: str
+    # An SPDX id where there is one, else any name; not held to ALLOWED.
+    license: str
+    # The version it was written for: needed only for a package that says nothing about its license, which is then all there is to notice a change by.
+    version: str | None
+    # The license text's file, relative to the project's folder.
+    file: str
+
+
+@dataclass(frozen=True)
+class StatedLicense:
+    """A project's NugetLicense with its file read, which the build checks against the package (package_component)."""
+
+    entry: NugetLicense
+    # The entry's file's text, normalised.
+    text: str
+
+
+@dataclass(frozen=True)
+class _PackageLicense:
+    """What a NuGet package says about its license."""
+
+    directory: str
+    # Its .nuspec's `<license type="expression">`; a license URL counts as saying nothing, since the page behind it can change while it doesn't.
+    expression: str | None
+    # The file its .nuspec names as its license (`<license type="file">`), as written there.
+    declared: str | None
+    # The files holding its license's text, relative to `directory` with /: `declared` when it's there, else those named like a license (_nuget_license_files). Empty when it includes none.
+    texts: tuple[str, ...]
+    # Every notice file it carries, which all ship.
+    files: tuple[str, ...]
+
+
+# A NuGet package's license files, whose names vary more than a crate's: `license` anywhere in a text file's name (dotnet_library_license.txt), or what a crate's are called.
+_NUGET_LICENSE_FILE = re.compile(r"LICEN[CS]E.*|COPYING.*|COPYRIGHT.*|UNLICENSE.*|.*LICEN[CS]E[^.]*(\.(txt|md|html?|rtf))?", re.IGNORECASE)
+# Notices about what a package includes, whose names can hold the word too.
+_NUGET_NOTICE_FILE = re.compile(r"NOTICE.*|.*(THIRD|3RD)[-_. ]?PARTY.*", re.IGNORECASE)
+# A folder some packages hold their license in, a slip in packing it (LICENSE.txt/LICENSE).
+_NUGET_LICENSE_FOLDER = re.compile(r"LICEN[CS]E(\.(txt|md))?", re.IGNORECASE)
+
+
+def _nuget_license_files(directory: str) -> list[str]:
+    folders = ["", *(f"{name}/" for name in sorted(os.listdir(directory)) if _NUGET_LICENSE_FOLDER.fullmatch(name) and os.path.isdir(os.path.join(directory, name)))]
+    found = [folder + name for folder in folders for name in sorted(os.listdir(os.path.join(directory, folder))) if _NUGET_LICENSE_FILE.fullmatch(name) and not _NUGET_NOTICE_FILE.fullmatch(name)]
+    return [file for file in found if os.path.isfile(os.path.join(directory, *file.split("/")))]
+
+
+def _find_declared(directory: str, declared: str) -> str | None:
+    """The package's file that its .nuspec calls `declared`, by the name it has on disk, or None when there is none. Written with either separator, and matched in any case, since most packages are made on Windows and this must come out the same everywhere."""
+    found: list[str] = []
+    for part in declared.replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        here = os.path.join(directory, *found)
+        names = sorted(os.listdir(here)) if os.path.isdir(here) else []
+        match = next((name for name in names if name == part), next((name for name in names if name.casefold() == part.casefold()), None))
+        if match is None:
+            return None
+        found.append(match)
+    return "/".join(found) if os.path.isfile(os.path.join(directory, *found)) else None
+
+
+def _read_package_license(package_folders: list[str], name: str, version: str, owner: str) -> _PackageLicense:
     directory = package_directory(package_folders, name, version)
-    nuspec = os.path.join(directory, f"{name.lower()}.nuspec")
-    license = None
-    for element in ElementTree.parse(nuspec).getroot().iter():
+    expression: str | None = None
+    declared: str | None = None
+    for element in ElementTree.parse(os.path.join(directory, f"{name.lower()}.nuspec")).getroot().iter():
         if element.tag.rpartition("}")[2] == "license":
-            if element.get("type") != "expression":
-                raise NoticesError(f"{owner} declares its license as a {element.get('type')!r}, not an SPDX expression, so it can't be identified")
-            license = (element.text or "").strip()
-    if not license:
-        raise NoticesError(f"{owner} declares no SPDX license expression (only a license URL, or nothing), so its license can't be identified")
-    expression = parse_expression(license, owner)
-    check_allowed(expression, owner)
-    files = license_files(directory)
-    if not files:
-        raise NoticesError(f"{owner} ({license}) carries no license file, so its notices can't be shipped")
-    return files_component(f"{name} {version}", directory, files)
+            value = (element.text or "").strip()
+            if element.get("type") == "expression":
+                expression = value or None
+            elif element.get("type") == "file":
+                declared = value or None
+            else:
+                raise NoticesError(f"{owner} declares its license as a {element.get('type')!r}, which isn't a kind NuGet has")
+    named = _find_declared(directory, declared) if declared is not None else None
+    texts = [named] if named is not None else _nuget_license_files(directory)
+    return _PackageLicense(directory=directory, expression=expression, declared=declared, texts=tuple(texts), files=tuple(sorted({*license_files(directory), *_nuget_license_files(directory), *texts})))
+
+
+def _identification_problem(package: _PackageLicense, owner: str) -> str | None:
+    """Why a package doesn't say enough by itself, or None when it does: it names a license the engine takes and carries a license or notice file."""
+    if package.expression is None:
+        if package.texts:
+            said = "only includes its text"
+        elif package.declared is not None:
+            said = f"points at {package.declared}, which it doesn't include"
+        else:
+            said = "links to it at most"
+        return f"{owner} doesn't name its license as an SPDX expression ({said}), so it can't be identified"
+    try:
+        check_allowed(parse_expression(package.expression, owner), owner)
+    except NoticesError as error:
+        return str(error)
+    if not package.files:
+        return f"{owner} ({package.expression}) carries no license file, so its notices can't be shipped"
+    return None
+
+
+# A copyright statement's marker and the year, range or list of years right after it. No other year goes, not even on the same line: a license can expire, and one saved without line breaks is all one line.
+_COPYRIGHT_YEARS = re.compile(r"(copyright(?:\s*(?:\(c\)|\u00a9))?|\(c\)|\u00a9)[\s:,]*(?:19|20)\d\d\b(?:\s*(?:[-\u2013]|to)\s*(?:(?:19|20)?\d\d|present)\b|\s*,\s*(?:19|20)\d\d\b)*\+?", re.IGNORECASE)
+
+
+def _license_words(text: str) -> str:
+    """A license text as two copies of it are compared: without spacing, line breaks, or its copyright statements' years, which change with releases while the license doesn't."""
+    return " ".join(_COPYRIGHT_YEARS.sub(r"\1 ", " ".join(text.split())).split())
+
+
+def _paths(package: _PackageLicense) -> str:
+    return " and ".join(os.path.join(package.directory, *file.split("/")) for file in package.texts)
+
+
+def _suggested_entry(package: _PackageLicense, name: str, version: str) -> str:
+    """How to state the license of a package that the project doesn't yet."""
+    pinned = f"<version>{version}</version>" if package.expression is None and not package.texts else ""
+    text = f"a copy of {_paths(package)}" if package.texts else "the license's text, from where the package is developed"
+    return f"<li><id>{name}</id>{pinned}<license>{package.expression or 'its name'}</license><file>licenses/{name}.txt</file></li>, with that file holding {text}"
+
+
+def _check_stated(package: _PackageLicense, stated: StatedLicense, version: str, owner: str) -> None:
+    """Refuses a statement that what the package itself says no longer matches."""
+    entry = stated.entry
+    if package.expression is not None and " ".join(package.expression.split()).casefold() != " ".join(entry.license.split()).casefold():
+        raise NoticesError(f"{owner} says its license is {package.expression}, but project.xml says {entry.license}: read its license, then correct the entry's <license> and {entry.file}")
+    if package.texts and " ".join(_license_words(read_text(os.path.join(package.directory, *file.split("/")))) for file in package.texts) != _license_words(stated.text):
+        raise NoticesError(f"{owner} includes a license that isn't the one in {entry.file}: read {_paths(package)}, then copy {'it' if len(package.texts) == 1 else 'them, in that order,'} into {entry.file} and check the entry's <license> ({entry.license})")
+    if package.expression is None and not package.texts and (entry.version is None or entry.version.casefold() != version.casefold()):
+        was = "needs" if entry.version is None else f"was for {entry.version}, and needs"
+        raise NoticesError(f"{owner} neither names its license nor includes its text, so nothing would show if it changed: its entry in project.xml {was} the version you looked the license up for, <version>{version}</version>")
+
+
+def package_component(package_folders: list[str], name: str, version: str, stated: StatedLicense | None) -> tuple[Component, list[str]]:
+    """A NuGet package's notices, and warnings about the project's entry for it. The package is identified by its .nuspec's SPDX `<license type="expression">` and must carry a license-like file; where it falls short, the project's statement of its license, `stated`, stands in, as long as it matches whatever the package does say. Every notice file of the package's ships, and the project's text beside them when none of them is its license."""
+    owner = f"NuGet package {name} {version}"
+    package = _read_package_license(package_folders, name, version, owner)
+    component = files_component(f"{name} {version}", package.directory, list(package.files))
+    problem = _identification_problem(package, owner)
+    if stated is None:
+        if problem is not None:
+            raise NoticesError(f"{problem}. To state it: {_suggested_entry(package, name, version)}")
+        return component, []
+    entry = stated.entry
+    # A package identified by its name alone still lacks its license's text, which the entry then adds.
+    if problem is None and package.texts:
+        return component, [f"project.xml's <nugetLicenses> has an entry for {entry.id}, which {owner} doesn't need: it names its license, {package.expression}, and includes the text. Delete the entry, and {entry.file} if no other entry names it."]
+    _check_stated(package, stated, version, owner)
+    warnings: list[str] = []
+    if entry.version is not None and (package.expression is not None or package.texts):
+        warnings.append(f"project.xml's <nugetLicenses> gives a <version> for {entry.id}, which it doesn't need: {owner} says enough about its license to notice a change by. Delete the <version>.")
+    texts = component.texts if package.texts else (*component.texts, Text(name=entry.file, body=stated.text))
+    return Component(name=f"{name} {version} ({entry.license}, as the game's project states)", texts=texts), warnings
+
+
+def _nuget_components(package_folders: list[str], packages: list[tuple[str, str]], licenses: tuple[StatedLicense, ...]) -> tuple[list[Component], list[str]]:
+    """Every shipped NuGet package's notices, and the warnings about the project's entries. Refuses all the packages it must at once, so they can be fixed together. An entry for a package that isn't among them is passed over, though config nothing reads is refused elsewhere: another platform's build may ship it, and one build can't tell. Only a refusal lists those, since one may be a misspelling of what it refuses."""
+    by_id = {stated.entry.id.casefold(): stated for stated in licenses}
+    components: list[Component] = []
+    warnings: list[str] = []
+    refusals: list[str] = []
+    for name, version in packages:
+        try:
+            component, found = package_component(package_folders, name, version, by_id.get(name.casefold()))
+        except NoticesError as error:
+            refusals.append(str(error))
+            continue
+        components.append(component)
+        warnings += found
+    if refusals:
+        shipped = {name.casefold() for name, _ in packages}
+        unmatched = [stated.entry.id for stated in licenses if stated.entry.id.casefold() not in shipped]
+        lines = ["the game ships NuGet packages whose licenses need a look:", *(f"  - {refusal}" for refusal in refusals), "A project states a package's license in project.xml's <nugetLicenses> (ARCHITECTURE.md \"Projects\")."]
+        if unmatched:
+            lines.append(f"Its entries for packages this build doesn't ship, in case one is misspelled: {', '.join(unmatched)}.")
+        raise NoticesError("\n".join(lines))
+    return components, warnings
 
 
 @dataclass(frozen=True)
@@ -715,18 +875,20 @@ class GameNotices:
 
     # Its notices file (game_notices), or None when it has no license files.
     own: str | None
+    # What it states of its NuGet packages' licenses.
+    nuget: tuple[StatedLicense, ...]
 
 
 # For an executable of the engine's own.
-NO_GAME = GameNotices(own=None)
+NO_GAME = GameNotices(own=None, nuget=())
 
 
-def dotnet_notices(extensions_dir: str, title: str) -> str:
-    """The .NET half for one executable build, from its restore's project.assets.json and the packs record beside it in `extensions_dir` (its MSBuildProjectExtensionsPath)."""
+def dotnet_notices(extensions_dir: str, title: str, licenses: tuple[StatedLicense, ...]) -> tuple[str, list[str]]:
+    """The .NET half for one executable build, from its restore's project.assets.json and the packs record beside it in `extensions_dir` (its MSBuildProjectExtensionsPath), and the warnings about `licenses`, what the project states of its NuGet packages' licenses."""
     package_folders, shipped = restored_packages(extensions_dir)
     components = pack_components(read_resolved_packs(os.path.join(extensions_dir, RESOLVED_PACKS_FILE)))
-    components += [package_component(package_folders, name, version) for name, version in shipped]
-    return render(title, components)
+    packages, warnings = _nuget_components(package_folders, shipped, licenses)
+    return render(title, [*components, *packages]), warnings
 
 
 # Where an output carries its notices: one file per producer, the engine's native half, the .NET build's and the game's own license files, so none collides with another.
@@ -737,8 +899,10 @@ GAME_NOTICES = "game.txt"
 
 
 def write_output(output_dir: str, extensions_dir: str, title: str, engine: str | None, game: GameNotices) -> None:
-    """Writes an output's notices under `output_dir`/NOTICES_DIR, the one place every output (a desktop build, a web publish, an export) gets them from: what its .NET build resolved, from the restore in `extensions_dir` (dotnet_notices); when `engine` names the engine's native half, a copy of it (a desktop output passes None: src/NativeDesktop.props copies that half into it); and the game's own notices, `game`'s, or none, when a stale file from an earlier build goes, since outputs are built incrementally. `title` names the output. Raises NoticesError."""
-    dotnet_text = dotnet_notices(extensions_dir, f"{title}: .NET notices")
+    """Writes an output's notices under `output_dir`/NOTICES_DIR, the one place every output (a desktop build, a web publish, an export) gets them from: what its .NET build resolved, from the restore in `extensions_dir` (dotnet_notices); when `engine` names the engine's native half, a copy of it (a desktop output passes None: src/NativeDesktop.props copies that half into it); and the game's own notices, `game`'s, or none, when a stale file from an earlier build goes, since outputs are built incrementally. An entry of the project's that a NuGet package doesn't need prints a warning. `title` names the output. Raises NoticesError."""
+    dotnet_text, warnings = dotnet_notices(extensions_dir, f"{title}: .NET notices", game.nuget)
+    for warning in warnings:
+        print(f"Warning: {warning}")
     target = os.path.join(output_dir, NOTICES_DIR)
     if engine is not None:
         os.makedirs(target, exist_ok=True)
