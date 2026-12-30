@@ -330,6 +330,13 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
   3. Drop the warning's sentence from ARCHITECTURE "Shaders", and the CHANGELOG entry if still unreleased.
   4. If only some cases are fixed, narrow the warning to the rest and its tests with it.
 
+## .NET 12: try the engine on its previews
+
+- **Since:** 2026-12-30.
+- **Waiting on:** the first .NET 12 preview, expected around February 2027 if .NET keeps to its usual schedule, for a release that November. Web builds are meant to move from Mono to CoreCLR in it (".NET on the web runs on Mono, not CoreCLR"), which would leave Mono's bugs behind, the threaded ones here among them, and may bring new ones. Trying it early leaves time to report what's broken and have it fixed before the release.
+- **Check:** whether [dotnet/core's release notes](https://github.com/dotnet/core/tree/main/release-notes) have a `12.0` folder with a preview in it.
+- **Then:** on a branch, move the engine to the preview (`global.json`, the target frameworks) and run test-all on every platform. The desktop can be tried at once. For the web, first find out whether that preview has CoreCLR's browser packs and whether they do threads; if not, try again with each later preview. Once they do, run the "Check" of every entry here about Mono or .NET's threaded wasm runtime, and load the threaded build many times over, since the worst of those bugs crash at random. Report what fails to dotnet/runtime. Dev stays on .NET 11 until the release. Remove this entry once the engine has moved.
+
 ## .NET on the web runs on Mono, not CoreCLR
 
 - **Since:** the M2 wasm skeleton; recorded 2026-12-11.
