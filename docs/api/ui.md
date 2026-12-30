@@ -1966,8 +1966,8 @@ public sealed class UiInput
     public InputResult Wheel(UiSurface surface, Pointer pointer, Vector2F delta, Vector2F position, KeyModifiers modifiers);
 }
 
-/// An element of the retained UI tree. There is one node type: behaviour attaches as a Layout strategy, and widgets are compositions of nodes. A new node is in no tree: it joins a UiRoot (Root) as it first goes into one, and belongs to it for life.
-public sealed class UiNode
+/// An element of the retained UI tree. A kind of node subclasses this: it declares the slots it holds children in (DeclareSlots), and measures, places and paints them and itself. A new node is in no tree: it joins a UiRoot (Root) as it first goes into one, and belongs to it for life.
+public class UiNode
 {
     /// A node in no tree yet, with every property at its default.
     public UiNode();
@@ -1981,7 +1981,7 @@ public sealed class UiNode
     /// Where this node sits within the space its parent gives it on the inline axis, when it doesn't fill it. Default Start.
     public Align AlignInline { get; set; }
 
-    /// The input behaviours attached to this node, each its own participant, run in list order after the layout's own (Behavior). Null is refused. Removing a behaviour ends any interaction it is in (Removed).
+    /// The input behaviours attached to this node, each its own participant, run in list order after its kind's own (OwnBehavior). Null is refused. Removing a behaviour ends any interaction it is in (Removed).
     public IList<InputBehavior> Behaviors { get; }
 
     /// This node's rectangle relative to its parent's top-left corner, in the parent's units (so its size is this node's own times its Zoom), as of the last layout. Refused while a layout is measuring.
@@ -1992,6 +1992,12 @@ public sealed class UiNode
 
     /// Whether this node's descendants are clipped to its rectangle when drawn. Scroll viewports clip whatever this says (ClipsChildren). Popups, which draw in their own layer, are never clipped by their owner.
     public bool ClipChildren { get; set; }
+
+    /// Whether the node's children are clipped to its rectangle when drawn, whatever ClipChildren says; false by default. Scroll viewports clip.
+    protected bool ClipsChildren { get; }
+
+    /// Whether what the kind paints itself (Paint) is clipped to the node's rectangle when drawn: a single-line text field scrolling its text. Default false. Children are clipped by ClipsChildren instead.
+    protected internal bool ClipsContent { get; }
 
     /// Where focus goes when it enters this scope (by navigation, or coming back to it) with nothing remembered: a descendant, or null (the default) for the first focusable in tree order. One that isn't a descendant is reported and ignored.
     public UiNode? DefaultFocus { get; set; }
@@ -2059,6 +2065,9 @@ public sealed class UiNode
     /// The largest width this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.
     public float MaxWidth { get; set; }
 
+    /// Whether the kind's measured size never depends on its children; false by default. If so, changes below the node stop there instead of remeasuring its ancestors.
+    protected bool MeasuresWithoutChildren { get; }
+
     /// The smallest height this node takes, padding included. Default 0.
     public float MinHeight { get; set; }
 
@@ -2071,11 +2080,17 @@ public sealed class UiNode
     /// What navigation does at this scope's edge. Default Stop.
     public NavEdge NavEdge { get; set; }
 
+    /// The kind's own input behaviour (a scroll view's wheel and drag), which runs before the node's Behaviors; null, the default, for none. Input keeps track of it, so it must always be the same one.
+    protected internal InputBehavior? OwnBehavior { get; }
+
     /// Space between this node's edges and its content, or null (the default) for its look's (Padding), or none. Each side must be finite and non-negative.
     public Thickness? Padding { get; set; }
 
     /// The decoration painted behind this node's content and children, or null for none.
     public Painter? Painter { get; set; }
+
+    /// The type of per-child parameters the kind reads from its children (LayoutParams), or null, the default, if it reads none. A child carrying parameters of any other type is refused when they are set or it is added, so this must not change.
+    protected Type? ParamsType { get; }
 
     /// The parent, or null for a detached node, a layer root, or a popup's content.
     public UiNode? Parent { get; }
@@ -2092,7 +2107,7 @@ public sealed class UiNode
     /// Called by Update after layout, in tree order: on this node's first layout once set, and whenever its size, rounded to physical pixels, differs from the size last delivered. Writes made here (to nodes, or state a reactive layer rebuilds from) are laid out within the same Update. Reassigning it keeps what was last delivered, so a reactive layer setting a fresh delegate every run doesn't call it again; setting it from null starts over. An exception it throws is reported, and the rest are still called.
     public Action<SizeChange>? SizeChanged { get; set; }
 
-    /// The slots this node keeps its children in: its layout's (Slots) as read when the layout was set, none without one.
+    /// The slots this node keeps its children in, as its kind declares them (DeclareSlots).
     public IReadOnlyList<Slot> Slots { get; }
 
     /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in the root's logical units.
@@ -2122,6 +2137,12 @@ public sealed class UiNode
     /// Appends child, a detached node of the same tree or of none yet, to the one slot this node's layout has. Refused if it has none or several: name the slot with Add then.
     public void Add(UiNode child);
 
+    /// Places every child within a content box of size, in logical coordinates (inline start, block start).
+    protected virtual void Arrange(ArrangeContext context, Vector2F size);
+
+    /// For changes Set can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself, outside any method building apply's closure, which C# allocates on entry to that method, equal value or not.
+    protected void Change(string property, Invalidation invalidation, Action apply);
+
     /// The children in slot, one of this node's layout's slots.
     public IReadOnlyList<UiNode> ChildrenIn(Slot slot);
 
@@ -2131,8 +2152,17 @@ public sealed class UiNode
     /// A text dump of this subtree's layout state, for debugging.
     public string DebugDump();
 
+    /// Declares the slots the kind keeps children in (ChildrenIn), in the order they paint and navigate; none, the default, for one that takes no children. An override calls the base first, then declares or narrows slots. It runs once per node, the first time its slots are needed, which for a kind adding children in its constructor is before a subclass's own constructor has run.
+    protected virtual void DeclareSlots(SlotDeclarations<UiNode> slots);
+
+    /// What the node is to assistive tech, from what its kind knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own Semantics overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.
+    protected internal virtual Semantics? Describe();
+
     /// This node's value of property: its own, the nearest ancestor's, or the default.
     public T GetInherited<T>(InheritedProperty<T> property);
+
+    /// Whether a pointer at point hits the node itself, in the coordinates Paint draws in (physical, from the content box's top-left), for a kind that passes hits through to its children (Children) but paints something of its own that takes input: a scroll view's bar. Asked only where no child is hit. Like measure it must change nothing. The default hits nothing.
+    protected virtual bool HitsContent(Vector2F point);
 
     /// Inserts child, a detached node of the same tree or of none yet, at index among the children in slot, one of this node's layout's slots. A slot that holds one child refuses a second.
     public void Insert(Slot slot, int index, UiNode child);
@@ -2143,20 +2173,41 @@ public sealed class UiNode
     /// Whether user's focus is on this node.
     public bool IsFocused(UiUser user);
 
+    /// The content's minimum and natural height at content width width.
+    protected virtual ExtentHeight MeasureHeight(MeasureContext context, float width);
+
+    /// The content's minimum and natural width.
+    protected virtual Extent MeasureWidth(MeasureContext context);
+
     /// Moves child to index among the children in its slot.
     public void Move(UiNode child, int index);
 
     /// Where navigation in direction (Up, Down, Left or Right) goes from this node.
     public NavNeighbor Neighbor(NavAction direction);
 
+    /// Paints the node's content, such as an image or text, into context, within a content box of size whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.
+    protected virtual void Paint(PaintContext context, Vector2F size);
+
     /// Removes child, which becomes detached and is out of layout at once. A child the layout realized can only be released by it.
     public void Remove(UiNode child);
+
+    /// Brings rect (in this node's logical coordinates, from its top-left) into view, when focus moves to something inside it: a scroll view scrolls. Returns how far the content moved, so enclosing nodes reveal where it will be. The default does nothing.
+    protected internal virtual Vector2F Reveal(Rect2F rect);
+
+    /// Sets a property's backing field, for a kind's own properties: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors. Returns whether it changed, for a setter with more to do (a cache to drop).
+    protected bool Set<T>(ref T field, T value, Invalidation invalidation, string property);
 
     /// Sets property on this node, for it and every descendant that doesn't set its own.
     public void SetInherited<T>(InheritedProperty<T> property, T value);
 
     /// Overrides where navigation in direction goes from this node; Auto restores the spatial search.
     public void SetNeighbor(NavAction direction, NavNeighbor neighbor);
+
+    /// Checks child's parameters, of the type the kind reads (ParamsType), when they are set on a child and when a child carrying some is added; throw to refuse them. What it accepts must not change. The default accepts anything.
+    protected virtual void ValidateChildParams(UiNode child, ILayoutParams parameters);
+
+    /// Checks, before anything changes, what the kind holds that only a root can check, such as a style naming a font family, as the node joins root (Root); throw to refuse it. The default checks nothing.
+    protected virtual void ValidateRoot(UiRoot root);
 }
 
 /// Draws UiRoots with an RHL Renderer. Each Draw is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Its GPU objects go with its renderer; disposing it lets go of them sooner. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.

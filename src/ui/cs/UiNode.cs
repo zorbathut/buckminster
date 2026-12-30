@@ -17,9 +17,9 @@ public readonly record struct NodeId(int Value)
 /// <summary>A node's size as last delivered to its observer (<see cref="UiNode.SizeChanged"/>), null on the first delivery, and its size now; both in the node's own logical units, before its <see cref="UiNode.Zoom"/>.</summary>
 public readonly record struct SizeChange(Vector2F? Previous, Vector2F Current);
 
-/// <summary>An element of the retained UI tree. There is one node type: behaviour attaches as a <see cref="Ui.Layout"/> strategy, and widgets are compositions of nodes. A new node is in no tree: it joins a <see cref="UiRoot"/> (<see cref="Root"/>) as it first goes into one, and belongs to it for life.</summary>
+/// <summary>An element of the retained UI tree. A kind of node subclasses this: it declares the slots it holds children in (<see cref="DeclareSlots"/>), and measures, places and paints them and itself. A new node is in no tree: it joins a <see cref="UiRoot"/> (<see cref="Root"/>) as it first goes into one, and belongs to it for life.</summary>
 /// <remarks>Sizes are in logical units: a node's own, which its <see cref="Zoom"/> and its ancestors' scale to the root's. A node's size on each axis follows its <see cref="Width"/>/<see cref="Height"/> rule, clamped by its min and max: an authored max beats a measured minimum, and a container never gives a child less than its minimum (content overflows instead). Setting a property to its current value does nothing.</remarks>
-public sealed class UiNode
+public class UiNode
 {
     private const int HeightCacheSize = 4;
 
@@ -29,9 +29,9 @@ public sealed class UiNode
     // Every slot's children, slot after slot: derived from slots on each change, and what the tree's walks read.
     private readonly List<UiNode> children = new List<UiNode>();
     private readonly System.Collections.ObjectModel.ReadOnlyCollection<UiNode> childrenView;
-    // The layout's slots in its order, as read when it was set.
-    private ChildSlot[] slots = Array.Empty<ChildSlot>();
-    private IReadOnlyList<Slot> slotList = Array.Empty<Slot>();
+    // The node's slots in order: its kind's, worked out the first time they're needed, or its layout's, as read when that was set.
+    private ChildSlot[]? slots;
+    private IReadOnlyList<Slot>? slotList;
     private Slot? parentSlot;
     private UiNode? parent;
     private UiNode? realizedBy;
@@ -134,12 +134,12 @@ public sealed class UiNode
         }
     }
 
-    /// <summary>The slots this node keeps its children in: its layout's (<see cref="Layout.Slots"/>) as read when the layout was set, none without one.</summary>
+    /// <summary>The slots this node keeps its children in, as its kind declares them (<see cref="DeclareSlots"/>).</summary>
     public IReadOnlyList<Slot> Slots
     {
         get
         {
-            return slotList;
+            return slotList ??= Array.AsReadOnly(Array.ConvertAll(ChildSlots(), slot => slot.Slot));
         }
     }
 
@@ -178,7 +178,7 @@ public sealed class UiNode
     {
         get
         {
-            return layout == null ? "none" : layout.GetType().Name;
+            return layout?.GetType().Name ?? (IsPlain ? "none" : GetType().Name);
         }
     }
 
@@ -195,6 +195,7 @@ public sealed class UiNode
         {
             style?.Validate("a joining node's Style", joining);
             textStyle?.Validate("a joining node's TextStyle", joining);
+            ValidateRoot(joining);
         }
         else if (root != joining)
         {
@@ -219,6 +220,157 @@ public sealed class UiNode
         }
     }
 
+    // Whether this is a bare node, which takes a layout object, rather than a kind that lays itself out.
+    private bool IsPlain
+    {
+        get
+        {
+            return GetType() == typeof(UiNode);
+        }
+    }
+
+    // ---------- What a kind overrides
+
+    /// <summary>Declares the slots the kind keeps children in (<see cref="ChildrenIn"/>), in the order they paint and navigate; none, the default, for one that takes no children. An override calls the base first, then declares or narrows slots. It runs once per node, the first time its slots are needed, which for a kind adding children in its constructor is before a subclass's own constructor has run.</summary>
+    protected virtual void DeclareSlots(SlotDeclarations<UiNode> slots)
+    {
+    }
+
+    /// <summary>The type of per-child parameters the kind reads from its children (<see cref="LayoutParams"/>), or null, the default, if it reads none. A child carrying parameters of any other type is refused when they are set or it is added, so this must not change.</summary>
+    protected virtual Type? ParamsType
+    {
+        get
+        {
+            return layout?.ParamsType;
+        }
+    }
+
+    /// <summary>Whether the kind's measured size never depends on its children; false by default. If so, changes below the node stop there instead of remeasuring its ancestors.</summary>
+    protected virtual bool MeasuresWithoutChildren
+    {
+        get
+        {
+            return layout != null && layout.MeasuresWithoutChildren;
+        }
+    }
+
+    /// <summary>The content's minimum and natural width.</summary>
+    protected virtual Extent MeasureWidth(MeasureContext context)
+    {
+        return layout == null ? default : layout.MeasureWidth(context);
+    }
+
+    /// <summary>The content's minimum and natural height at content width <paramref name="width"/>.</summary>
+    protected virtual ExtentHeight MeasureHeight(MeasureContext context, float width)
+    {
+        return layout == null ? default : layout.MeasureHeight(context, width);
+    }
+
+    /// <summary>Places every child within a content box of <paramref name="size"/>, in logical coordinates (inline start, block start).</summary>
+    protected virtual void Arrange(ArrangeContext context, Vector2F size)
+    {
+        layout?.Arrange(context, size);
+    }
+
+    /// <summary>Paints the node's content, such as an image or text, into <paramref name="context"/>, within a content box of <paramref name="size"/> whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.</summary>
+    protected virtual void Paint(PaintContext context, Vector2F size)
+    {
+        layout?.Paint(context, size);
+    }
+
+    /// <summary>Whether the node's children are clipped to its rectangle when drawn, whatever <see cref="ClipChildren"/> says; false by default. Scroll viewports clip.</summary>
+    protected virtual bool ClipsChildren
+    {
+        get
+        {
+            return layout != null && layout.ClipsChildren;
+        }
+    }
+
+    /// <summary>Whether what the kind paints itself (<see cref="Paint"/>) is clipped to the node's rectangle when drawn: a single-line text field scrolling its text. Default false. Children are clipped by <see cref="ClipsChildren"/> instead.</summary>
+    protected internal virtual bool ClipsContent
+    {
+        get
+        {
+            return layout != null && layout.ClipsContent;
+        }
+    }
+
+    /// <summary>The kind's own input behaviour (a scroll view's wheel and drag), which runs before the node's <see cref="Behaviors"/>; null, the default, for none. Input keeps track of it, so it must always be the same one.</summary>
+    protected internal virtual InputBehavior? OwnBehavior
+    {
+        get
+        {
+            return layoutBehavior;
+        }
+    }
+
+    /// <summary>Brings <paramref name="rect"/> (in this node's logical coordinates, from its top-left) into view, when focus moves to something inside it: a scroll view scrolls. Returns how far the content moved, so enclosing nodes reveal where it will be. The default does nothing.</summary>
+    protected internal virtual Vector2F Reveal(Rect2F rect)
+    {
+        return layout == null ? Vector2F.Zero : layout.Reveal(rect);
+    }
+
+    /// <summary>What the node is to assistive tech, from what its kind knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own <see cref="Semantics"/> overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.</summary>
+    protected internal virtual Semantics? Describe()
+    {
+        return layout?.Describe();
+    }
+
+    /// <summary>Whether a pointer at <paramref name="point"/> hits the node itself, in the coordinates <see cref="Paint"/> draws in (physical, from the content box's top-left), for a kind that passes hits through to its children (<see cref="HitMode.Children"/>) but paints something of its own that takes input: a scroll view's bar. Asked only where no child is hit. Like measure it must change nothing. The default hits nothing.</summary>
+    protected virtual bool HitsContent(Vector2F point)
+    {
+        return layout != null && layout.HitsContent(point);
+    }
+
+    /// <summary>Checks <paramref name="child"/>'s parameters, of the type the kind reads (<see cref="ParamsType"/>), when they are set on a child and when a child carrying some is added; throw to refuse them. What it accepts must not change. The default accepts anything.</summary>
+    protected virtual void ValidateChildParams(UiNode child, ILayoutParams parameters)
+    {
+        layout?.ValidateChildParams(child, parameters);
+    }
+
+    /// <summary>Checks, before anything changes, what the kind holds that only a root can check, such as a style naming a font family, as the node joins <paramref name="root"/> (<see cref="Root"/>); throw to refuse it. The default checks nothing.</summary>
+    protected virtual void ValidateRoot(UiRoot root)
+    {
+    }
+
+    /// <summary>Sets a property's backing field, for a kind's own properties: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with <paramref name="invalidation"/>. <paramref name="property"/> names it in errors. Returns whether it changed, for a setter with more to do (a cache to drop).</summary>
+    protected bool Set<T>(ref T field, T value, Invalidation invalidation, string property)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return false;
+        }
+        LayoutPropertyChecking(property, invalidation);
+        field = value;
+        LayoutPropertyChanged(invalidation);
+        return true;
+    }
+
+    /// <summary>For changes <see cref="Set{T}"/> can't express: checks the change, runs <paramref name="apply"/>, and marks the node with <paramref name="invalidation"/>. The caller skips equal values itself, outside any method building <paramref name="apply"/>'s closure, which C# allocates on entry to that method, equal value or not.</summary>
+    protected void Change(string property, Invalidation invalidation, Action apply)
+    {
+        LayoutPropertyChecking(property, invalidation);
+        apply();
+        LayoutPropertyChanged(invalidation);
+    }
+
+    private ChildSlot[] ChildSlots()
+    {
+        if (slots == null)
+        {
+            SlotDeclarations<UiNode> declarations = new SlotDeclarations<UiNode>();
+            DeclareSlots(declarations);
+            ChildSlot[] declared = new ChildSlot[declarations.All.Count];
+            for (int i = 0; i < declared.Length; i++)
+            {
+                declared[i] = new ChildSlot(declarations.All[i].Slot, declarations.All[i].Accepts);
+            }
+            slots = declared;
+        }
+        return slots;
+    }
+
     // ---------- Layout properties
 
     /// <summary>How this node measures and places its children, and the slots it keeps them in (<see cref="Layout.Slots"/>); null for a leaf, which takes no children. A layout is refused while the node has children it has no slot for, or whose <see cref="LayoutParams"/> it doesn't read: children are never moved between slots. Children the old layout realized are released with it.</summary>
@@ -233,6 +385,10 @@ public sealed class UiNode
             if (ReferenceEquals(layout, value))
             {
                 return;
+            }
+            if (!IsPlain)
+            {
+                throw new InvalidOperationException($"UI layout: node {Id} is a {GetType().Name}, which lays itself out, so it takes no layout.");
             }
             root?.CheckMutation(this, Invalidation.Measure, nameof(Layout));
             if (value != null && value.Owner != null)
@@ -261,10 +417,10 @@ public sealed class UiNode
                     child.parentSlot = slot.Slot;
                 }
             }
-            slotList = Array.AsReadOnly(Array.ConvertAll(next, slot => slot.Slot));
+            slotList = null;
             RebuildChildren();
             // Read once: it is the participant input keeps track of, so it must not change under an interaction.
-            LayoutBehavior = value?.Behavior;
+            layoutBehavior = value?.Behavior;
             if (value != null)
             {
                 value.Owner = this;
@@ -289,9 +445,10 @@ public sealed class UiNode
             }
             root?.CheckMutation(this, Invalidation.Measure, nameof(LayoutParams));
             CheckNotLayerRoot(nameof(LayoutParams));
-            if (value != null && parent?.layout != null)
+            if (value != null && parent != null)
             {
-                parent.CheckParams(parent.layout, this, value);
+                parent.CheckParams(parent.ParamsType, parent.LayoutTypeName, this, value);
+                parent.ValidateChildParams(this, value);
             }
             layoutParams = value;
             SizingChanged();
@@ -816,7 +973,7 @@ public sealed class UiNode
     {
         get
         {
-            return clipChildren || (layout != null && layout.ClipsChildren);
+            return clipChildren || ClipsChildren;
         }
     }
 
@@ -974,6 +1131,7 @@ public sealed class UiNode
     /// <summary>Appends <paramref name="child"/>, a detached node of the same tree or of none yet, to the one slot this node's layout has. Refused if it has none or several: name the slot with <see cref="Add(Slot, UiNode)"/> then.</summary>
     public void Add(UiNode child)
     {
+        ChildSlot[] slots = ChildSlots();
         if (slots.Length != 1)
         {
             throw new InvalidOperationException(slots.Length == 0 ? $"UI tree: node {Id} {NoSlots()}." : $"UI tree: node {Id}'s layout ({LayoutTypeName}) has the slots {SlotNames()}; name the one to add node {child.Id} to.");
@@ -1067,6 +1225,7 @@ public sealed class UiNode
         {
             throw new InvalidOperationException($"UI layout: node {Id}'s layout can only realize children into a slot that holds a list, and {slot.Name} holds one child.");
         }
+        CheckRoom(target, child);
         CheckAttachedParams(child);
         JoinWith(child);
         children.Insert(Offset(target) + target.Nodes.Count, child);
@@ -1100,6 +1259,10 @@ public sealed class UiNode
 
     private void CheckRoom(ChildSlot target, UiNode child)
     {
+        if (!target.Accepts.IsInstanceOfType(child))
+        {
+            throw new InvalidOperationException($"UI tree: node {Id}'s {target.Slot.Name} slot accepts {target.Accepts.Name}, and node {child.Id} is a {child.GetType().Name}.");
+        }
         if (!target.Slot.IsMany && target.Nodes.Count > 0)
         {
             throw new InvalidOperationException($"UI tree: node {Id}'s {target.Slot.Name} slot holds one child, node {target.Nodes[0].Id}, so it can't take node {child.Id} as well.");
@@ -1116,7 +1279,8 @@ public sealed class UiNode
         child.parent = this;
         try
         {
-            CheckParams(layout!, child, child.layoutParams);
+            CheckParams(ParamsType, LayoutTypeName, child, child.layoutParams);
+            ValidateChildParams(child, child.layoutParams);
         }
         finally
         {
@@ -1124,19 +1288,18 @@ public sealed class UiNode
         }
     }
 
-    // Refuses parameters `layout` (this node's, or one it's about to take) doesn't read, or refuses itself.
-    private void CheckParams(Layout layout, UiNode child, ILayoutParams parameters)
+    // Refuses parameters of a type this node (or `kind`, a layout it's about to take) doesn't read.
+    private void CheckParams(Type? expected, string kind, UiNode child, ILayoutParams parameters)
     {
-        Type? expected = layout.ParamsType;
         if (expected == null || !expected.IsInstanceOfType(parameters))
         {
-            throw new InvalidOperationException($"UI tree: node {child.Id} carries a {parameters.GetType().Name}, which a {layout.GetType().Name} (on node {Id}) doesn't read{(expected == null ? "" : $" (it reads {expected.Name})")}.");
+            throw new InvalidOperationException($"UI tree: node {child.Id} carries a {parameters.GetType().Name}, which a {kind} (on node {Id}) doesn't read{(expected == null ? "" : $" (it reads {expected.Name})")}.");
         }
-        layout.ValidateChildParams(child, parameters);
     }
 
     private ChildSlot SlotFor(Slot slot)
     {
+        ChildSlot[] slots = ChildSlots();
         foreach (ChildSlot candidate in slots)
         {
             if (candidate.Slot == slot)
@@ -1149,13 +1312,13 @@ public sealed class UiNode
 
     private string NoSlots()
     {
-        return layout == null ? "has no layout, so it takes no children; set its layout first" : $"takes no children: its layout ({LayoutTypeName}) has no slots";
+        return layout == null && IsPlain ? "has no layout, so it takes no children; set its layout first" : $"takes no children: its layout ({LayoutTypeName}) has no slots";
     }
 
     private string SlotNames()
     {
         StringBuilder names = new StringBuilder();
-        foreach (ChildSlot slot in slots)
+        foreach (ChildSlot slot in ChildSlots())
         {
             names.Append(names.Length == 0 ? "" : ", ").Append(slot.Slot.Name);
         }
@@ -1183,7 +1346,7 @@ public sealed class UiNode
                 }
             }
             ChildSlot? kept = null;
-            foreach (ChildSlot current in slots)
+            foreach (ChildSlot current in ChildSlots())
             {
                 if (current.Slot == slot)
                 {
@@ -1194,9 +1357,9 @@ public sealed class UiNode
             {
                 throw new InvalidOperationException($"UI tree: node {Id} can't take {nextName}, whose {slot.Name} slot holds one child, while the node has {Authored(kept)} there; remove all but one first.");
             }
-            result[i] = kept == null ? new ChildSlot(slot) : kept.Declared(slot);
+            result[i] = kept == null ? new ChildSlot(slot, typeof(UiNode)) : kept.Declared(slot);
         }
-        foreach (ChildSlot current in slots)
+        foreach (ChildSlot current in ChildSlots())
         {
             if (current.Nodes.Exists(child => child.realizedBy == null) && Array.FindIndex(result, kept => kept.Slot == current.Slot) < 0)
             {
@@ -1209,7 +1372,8 @@ public sealed class UiNode
             {
                 if (child.layoutParams != null && child.realizedBy == null)
                 {
-                    CheckParams(next, child, child.layoutParams);
+                    CheckParams(next.ParamsType, next.GetType().Name, child, child.layoutParams);
+                    next.ValidateChildParams(child, child.layoutParams);
                 }
             }
         }
@@ -1234,7 +1398,7 @@ public sealed class UiNode
     private int Offset(ChildSlot slot)
     {
         int offset = 0;
-        foreach (ChildSlot before in slots)
+        foreach (ChildSlot before in ChildSlots())
         {
             if (before == slot)
             {
@@ -1248,7 +1412,7 @@ public sealed class UiNode
     private void RebuildChildren()
     {
         children.Clear();
-        foreach (ChildSlot slot in slots)
+        foreach (ChildSlot slot in ChildSlots())
         {
             children.AddRange(slot.Nodes);
         }
@@ -1257,9 +1421,10 @@ public sealed class UiNode
     // One slot's children, kept across a layout swap to one with a slot of the same name.
     private sealed class ChildSlot
     {
-        public ChildSlot(Slot slot)
+        public ChildSlot(Slot slot, Type accepts)
         {
             Slot = slot;
+            Accepts = accepts;
             Nodes = new List<UiNode>();
             View = Nodes.AsReadOnly();
         }
@@ -1267,12 +1432,16 @@ public sealed class UiNode
         private ChildSlot(Slot slot, ChildSlot kept)
         {
             Slot = slot;
+            Accepts = kept.Accepts;
             Nodes = kept.Nodes;
             View = kept.View;
         }
 
         // The new layout's slot of this name, holding these children.
         public Slot Slot { get; }
+
+        // The type a child must be.
+        public Type Accepts { get; }
 
         public List<UiNode> Nodes { get; }
 
@@ -1395,7 +1564,7 @@ public sealed class UiNode
         }
     }
 
-    /// <summary>The input behaviours attached to this node, each its own participant, run in list order after the layout's own (<see cref="Layout.Behavior"/>). Null is refused. Removing a behaviour ends any interaction it is in (<see cref="PointerEndReason.Removed"/>).</summary>
+    /// <summary>The input behaviours attached to this node, each its own participant, run in list order after its kind's own (<see cref="OwnBehavior"/>). Null is refused. Removing a behaviour ends any interaction it is in (<see cref="PointerEndReason.Removed"/>).</summary>
     public IList<InputBehavior> Behaviors
     {
         get
@@ -1423,7 +1592,7 @@ public sealed class UiNode
     }
 
     // The layout's behaviour, as it was when the layout was set.
-    internal InputBehavior? LayoutBehavior { get; private set; }
+    private InputBehavior? layoutBehavior;
 
     /// <summary>Whether this node can take focus, and whether a pointer press gives it focus. Default <see cref="Ui.Focusable.None"/>.</summary>
     public Focusable Focusable
@@ -1707,7 +1876,7 @@ public sealed class UiNode
     {
         get
         {
-            return RootInfo != null || (layout != null && layout.MeasuresWithoutChildren) || (width.Kind == SizeKind.Fixed && height.Kind == SizeKind.Fixed);
+            return RootInfo != null || MeasuresWithoutChildren || (width.Kind == SizeKind.Fixed && height.Kind == SizeKind.Fixed);
         }
     }
 
@@ -1721,7 +1890,7 @@ public sealed class UiNode
     internal void LayoutPropertyChanged(Invalidation invalidation)
     {
         paintDirty = true;
-        if (invalidation == Invalidation.Measure && layout != null && layout.MeasuresWithoutChildren)
+        if (invalidation == Invalidation.Measure && MeasuresWithoutChildren)
         {
             // Measuring without children makes this node a boundary for changes below it, not for its layout's own: its size may have changed, so its parent measures again.
             SizingChanged();
@@ -1925,14 +2094,10 @@ public sealed class UiNode
 
     private Extent MeasureWidthContent()
     {
-        if (layout == null)
-        {
-            return default;
-        }
         root!.PushMeasure(this);
         try
         {
-            Extent extent = layout.MeasureWidth(new MeasureContext(this));
+            Extent extent = MeasureWidth(new MeasureContext(this));
             Validate(extent.Min, extent.Natural, "MeasureWidth");
             lastGoodWidth = extent;
             return extent;
@@ -1951,14 +2116,10 @@ public sealed class UiNode
 
     private ExtentHeight MeasureHeightContent(float contentWidth)
     {
-        if (layout == null)
-        {
-            return default;
-        }
         root!.PushMeasure(this);
         try
         {
-            ExtentHeight extent = layout.MeasureHeight(new MeasureContext(this), contentWidth);
+            ExtentHeight extent = MeasureHeight(new MeasureContext(this), contentWidth);
             Validate(extent.Min, extent.Natural, "MeasureHeight");
             if (extent.Baseline is float baseline && !float.IsFinite(baseline))
             {
@@ -2053,7 +2214,7 @@ public sealed class UiNode
 
     private void RunArrange()
     {
-        if (layout == null || failed)
+        if (failed)
         {
             foreach (UiNode child in children)
             {
@@ -2067,7 +2228,7 @@ public sealed class UiNode
         root!.PushArrange(context);
         try
         {
-            layout.Arrange(context, content);
+            Arrange(context, content);
             // Changes the layout made to its children's placement inputs take effect below, in this pass.
             arrangeDirty = false;
             foreach (UiNode child in children)
@@ -2223,7 +2384,7 @@ public sealed class UiNode
         drawList.Clear();
         overlayList.Clear();
         StyleBox? look = EffectiveStyle;
-        if (painter == null && layout == null && look == null)
+        if (painter == null && layout == null && IsPlain && look == null)
         {
             return;
         }
@@ -2246,12 +2407,12 @@ public sealed class UiNode
                 painter.Paint(context, size);
                 context.Close();
             }
-            if (layout != null && !failed)
+            if (!failed)
             {
                 Vector2F origin = ContentOrigin;
                 Vector2F content = new Vector2F(Math.Max(0, size.X - EffectivePadding.Inline), Math.Max(0, size.Y - EffectivePadding.Block));
                 context = new PaintContext(this, drawList, origin);
-                layout.Paint(context, content);
+                Paint(context, content);
                 context.Close();
             }
         }
@@ -2280,7 +2441,7 @@ public sealed class UiNode
     // Whether the node's layout takes a pointer at `local` (the node's logical coordinates from its top-left) as a hit on the node itself.
     internal bool LayoutHits(Vector2F local)
     {
-        return layout != null && !failed && layout.HitsContent(local - ContentOrigin);
+        return !failed && HitsContent(local - ContentOrigin);
     }
 
     private void PaintBox(List<DrawCommand> list, ResolvedBox box)

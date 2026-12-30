@@ -128,7 +128,7 @@ public sealed partial class UiInput
 
     private static Semantics? MergedSemantics(UiNode node)
     {
-        Semantics? described = node.Layout?.Describe();
+        Semantics? described = node.Describe();
         Semantics? merged = node.Semantics != null ? node.Semantics.Over(described) : described;
         if (node.Tooltip?.Text is string tip && merged?.Description == null)
         {
@@ -192,7 +192,7 @@ public sealed partial class UiInput
     {
         List<string> parts = new List<string>();
         // A node's own text comes first: a text given the role of a button is named by what it says.
-        if (node.Layout?.Describe() is Semantics own && own.Role == SemanticRole.Label && !string.IsNullOrEmpty(own.Value))
+        if (node.Describe() is Semantics own && own.Role == SemanticRole.Label && !string.IsNullOrEmpty(own.Value))
         {
             parts.Add(own.Value);
         }

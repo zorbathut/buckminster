@@ -1052,11 +1052,11 @@ public sealed partial class UiInput
 
     // ---------- Calls into behaviours
 
-    // The layout's own behaviour (as it was when the layout was set), then the node's list.
+    // The kind's own behaviour, then the node's list.
     private static List<InputBehavior> BehaviorsOf(UiNode node)
     {
         List<InputBehavior> list = new List<InputBehavior>();
-        if (node.LayoutBehavior is InputBehavior own)
+        if (node.OwnBehavior is InputBehavior own)
         {
             list.Add(own);
         }

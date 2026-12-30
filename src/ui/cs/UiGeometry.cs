@@ -86,7 +86,7 @@ internal static class UiGeometry
         Vector2F origin = edges.Min;
         Vector2F extent = edges.Size;
         Vector2F perUnit = new Vector2F(size.X > 0 ? extent.X / size.X : scale, size.Y > 0 ? extent.Y / size.Y : scale);
-        Rect2F ownClip = node.Layout != null && node.Layout.ClipsContent ? new Rect2F(Vector2F.Max(clip.Min, edges.Min), Vector2F.Min(clip.Max, edges.Max)) : clip;
+        Rect2F ownClip = node.ClipsContent ? new Rect2F(Vector2F.Max(clip.Min, edges.Min), Vector2F.Min(clip.Max, edges.Max)) : clip;
         EmitList(node, node.DrawList, origin, perUnit, scale, ownClip, atlas, batches);
         Rect2F childClip = clip;
         if (node.ClipsDescendants)
