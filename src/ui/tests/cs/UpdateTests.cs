@@ -166,10 +166,10 @@ public class UiUpdateTests : UiInputFixture
         (UiRoot root, Node row) = Rig();
         Layer popups = root.AddLayer("popups");
         Node anchor = Box(row, 20, 10);
-        Node menu = root.CreateNode();
+        Node menu = new Node();
         menu.Width = SizeSpec.Fixed(40);
         menu.Height = SizeSpec.Fixed(40);
-        Node submenu = root.CreateNode();
+        Node submenu = new Node();
         submenu.Width = SizeSpec.Fixed(30);
         submenu.Height = SizeSpec.Fixed(30);
         popups.Open(menu, anchor, new Placement(anchor, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true));

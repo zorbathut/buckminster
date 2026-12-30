@@ -449,7 +449,7 @@ public class UiTextFieldTests : UiInputFixture
         Layer menu = rig.Rig.Root.AddLayer("menu");
         menu.Navigation = true;
         menu.Root.Layout = new UiPlaceLayout();
-        Node item = rig.Rig.Root.CreateNode();
+        Node item = new Node();
         item.Layout = new UiPlaceLayout();
         item.LayoutParams = new UiPlaceParams(UiTest.R(0, 100, 40, 20));
         item.Focusable = Focusable.Navigation;

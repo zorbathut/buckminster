@@ -14,7 +14,7 @@ public sealed class LayoutCheck : Layout
     public LayoutCheck()
     {
         behavior = new InputButton { Activated = Toggle };
-        Checked = new UserValue<bool>(false, () => Owner?.Root.Input?.Time, value => value, apply => Change(nameof(Checked), Invalidation.Paint, apply));
+        Checked = new UserValue<bool>(false, () => Owner?.Root?.Input?.Time, value => value, apply => Change(nameof(Checked), Invalidation.Paint, apply));
     }
 
     /// <summary>Whether it is checked, which the user toggles and the app may set too.</summary>
@@ -100,7 +100,7 @@ public sealed class LayoutCheck : Layout
         get
         {
             Node node = Owner ?? throw new InvalidOperationException("UI check box: measured or painted with no node.");
-            return style ?? node.Root.Theme.CheckBoxParts;
+            return style ?? node.Root!.Theme.CheckBoxParts;
         }
     }
 

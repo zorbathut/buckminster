@@ -239,13 +239,17 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>Creates a detached node of this tree.</summary>
-    public Node CreateNode()
+    /// <summary>Makes <paramref name="node"/> and its subtree this tree's, for life, without adding it anywhere: from then on it shows this root's theme, and a style naming a font family this root lacks is refused as it's set. Adding a node, or opening it as a popup, does this itself. A subtree holding a node of another root, or a style this root can't show, is refused, joining none of it. A node already this tree's stays as it is.</summary>
+    public void Join(Node node)
     {
-        CheckNotMeasuring("CreateNode");
-        Node node = new Node(this, new NodeId(nextNodeId));
-        nextNodeId++;
-        return node;
+        CheckNotMeasuring("Join");
+        node.CheckJoin(this);
+        node.Join(this);
+    }
+
+    internal NodeId NextNodeId()
+    {
+        return new NodeId(nextNodeId++);
     }
 
     /// <summary>Adds a layer on top of the existing ones. Names are for diagnostics and must be unique.</summary>

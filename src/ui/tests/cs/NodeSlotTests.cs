@@ -161,7 +161,7 @@ public class UiNodeSlotTests
     public void SlotsNamedAlike_InOneLayout_AreRefused()
     {
         UiRoot root = UiTest.Root(200, 100);
-        Node node = root.CreateNode();
+        Node node = new Node();
         Assert.Throws<InvalidOperationException>(() => node.Layout = new UiTwoSlots { Duplicate = true });
         Assert.That(node.Layout, Is.Null);
     }

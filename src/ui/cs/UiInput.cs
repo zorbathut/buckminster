@@ -740,7 +740,7 @@ public sealed partial class UiInput
 
     private int ClickCount(PointerState state, Node target, Vector2F position)
     {
-        float slop = ClickSlop * target.Root.Scale;
+        float slop = ClickSlop * target.Root!.Scale;
         Vector2F moved = position - state.LastClickPosition;
         bool again = state.LastClickNode == target && now - state.LastClickTime <= ClickTime && MathF.Abs(moved.X) <= slop && MathF.Abs(moved.Y) <= slop;
         state.LastClickCount = again ? state.LastClickCount + 1 : 1;
@@ -977,12 +977,12 @@ public sealed partial class UiInput
     // A node input can reach: placed, in a root attached to a surface of this context.
     private bool IsAttached(Node node)
     {
-        return node.IsPlaced && rootSurfaces.ContainsKey(node.Root);
+        return node.IsPlaced && rootSurfaces.ContainsKey(node.Root!);
     }
 
     private bool IsInert(Node node)
     {
-        return rootSurfaces.TryGetValue(node.Root, out UiSurface? surface) && ModalityOf(surface).IsInert(node);
+        return node.Root != null && rootSurfaces.TryGetValue(node.Root, out UiSurface? surface) && ModalityOf(surface).IsInert(node);
     }
 
     private Modality ModalityOf(UiSurface surface)

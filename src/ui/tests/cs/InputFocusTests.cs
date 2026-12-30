@@ -398,7 +398,7 @@ public class UiNavigationTests : UiInputFixture
         Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll scroll = new LayoutScroll();
         viewport.Layout = scroll;
-        Node content = rig.Root.CreateNode();
+        Node content = new Node();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
@@ -507,7 +507,7 @@ public class UiFocusEdgeTests : UiInputFixture
         Node opener = rig.Button(rig.Page, "opener", 0, 30);
         rig.Layout();
         rig.Input.PrimaryUser.Focus(opener);
-        Node list = rig.Root.CreateNode();
+        Node list = new Node();
         list.Layout = new UiPlaceLayout();
         list.Width = SizeSpec.Fixed(60);
         list.Height = SizeSpec.Fixed(60);
@@ -670,7 +670,7 @@ public class UiFocusEdgeTests : UiInputFixture
         Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll scroll = new LayoutScroll();
         viewport.Layout = scroll;
-        Node content = rig.Root.CreateNode();
+        Node content = new Node();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);

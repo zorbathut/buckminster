@@ -186,7 +186,7 @@ internal static class RxWidgets
         UiWidget<RxGaugeState> gauge = ui.Widget(static (UiWidgetContext context) =>
         {
             LayoutSlider slider = new LayoutSlider();
-            return (Widgets.Slider(context.Root, slider), new RxGaugeState(context, slider, context.Value(slider.Value), context.Handler()));
+            return (Widgets.Slider(slider), new RxGaugeState(context, slider, context.Value(slider.Value), context.Handler()));
         }, file, line);
         if (seen != null)
         {
@@ -211,7 +211,7 @@ internal static class RxWidgets
     {
         UiWidget<RxTabsState> tabs = ui.Widget(static (UiWidgetContext context) =>
         {
-            Node node = context.Root.CreateNode();
+            Node node = new Node();
             node.Layout = new LayoutStack(Axis.Horizontal);
             return (node, new RxTabsState());
         }, file, line);
@@ -225,7 +225,7 @@ internal static class RxWidgets
         RxTabsState tabs = ui.Enclosing<RxTabsState>();
         UiWidget<LayoutText> tab = ui.Widget(static (UiWidgetContext context) =>
         {
-            Node node = Widgets.Label(context.Root, "");
+            Node node = Widgets.Label("");
             return (node, (LayoutText)node.Layout!);
         }, file, line);
         tab.State.Text = tabs.Name;
@@ -239,7 +239,7 @@ internal static class RxWidgets
         {
             UiHandler handler = context.Handler();
             handler.Set(static () => { });
-            return (context.Root.CreateNode(), handler);
+            return (new Node(), handler);
         }, file, line);
         return eager.Leaf();
     }
@@ -249,7 +249,7 @@ internal static class RxWidgets
     {
         UiWidget<Node> widget = ui.Widget(static (UiWidgetContext context) =>
         {
-            Node node = context.Root.CreateNode();
+            Node node = new Node();
             node.Layout = new LayoutStack(Axis.Vertical);
             return (node, node);
         }, file, line);
@@ -283,7 +283,7 @@ internal static class RxWidgets
     // A composite: a panel holding its own title, a body and an aside, what's built inside going in the body. For the tests, `aside` opens the aside instead, and `into` a node given.
     public static UiScope RxFrame(this UiBuilder ui, string title, bool aside = false, Node? into = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<RxFrameParts> frame = ui.Widget(static (UiWidgetContext context) => RxFrameParts.Make(context.Root), file, line);
+        UiWidget<RxFrameParts> frame = ui.Widget(static (UiWidgetContext context) => RxFrameParts.Make(), file, line);
         frame.State.Title.Text = title;
         return frame.Open(null, into ?? (aside ? frame.State.Aside : frame.State.Body), Slot.Children);
     }
@@ -293,7 +293,7 @@ internal static class RxWidgets
     {
         UiWidget<RxSplitState> split = ui.Widget(static (UiWidgetContext context) =>
         {
-            Node node = context.Root.CreateNode();
+            Node node = new Node();
             node.Layout = new RxSplitLayout();
             return (node, new RxSplitState());
         }, file, line);
@@ -316,16 +316,16 @@ internal sealed class RxFrameParts
 
     public Node Aside { get; }
 
-    public static (Node Node, RxFrameParts State) Make(UiRoot root)
+    public static (Node Node, RxFrameParts State) Make()
     {
-        Node frame = Widgets.Panel(root);
+        Node frame = Widgets.Panel();
         frame.Layout = new LayoutStack(Axis.Vertical);
-        Node title = Widgets.Label(root, "");
+        Node title = Widgets.Label("");
         frame.Add(title);
-        Node body = root.CreateNode();
+        Node body = new Node();
         body.Layout = new LayoutStack(Axis.Vertical);
         frame.Add(body);
-        Node aside = root.CreateNode();
+        Node aside = new Node();
         aside.Layout = new LayoutStack(Axis.Vertical);
         frame.Add(aside);
         return (frame, new RxFrameParts((LayoutText)title.Layout!, body, aside));

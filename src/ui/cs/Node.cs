@@ -17,7 +17,7 @@ public readonly record struct NodeId(int Value)
 /// <summary>A node's size as last delivered to its observer (<see cref="Node.SizeChanged"/>), null on the first delivery, and its size now; both in the node's own logical units, before its <see cref="Node.Zoom"/>.</summary>
 public readonly record struct SizeChange(Vector2F? Previous, Vector2F Current);
 
-/// <summary>An element of the retained UI tree. There is one node type: behaviour attaches as a <see cref="Ui.Layout"/> strategy, and widgets are compositions of nodes. Nodes are created by <see cref="UiRoot.CreateNode"/> and belong to that root for life.</summary>
+/// <summary>An element of the retained UI tree. There is one node type: behaviour attaches as a <see cref="Ui.Layout"/> strategy, and widgets are compositions of nodes. A new node is in no tree: it joins a <see cref="UiRoot"/> (<see cref="Root"/>) as it first goes into one, and belongs to it for life.</summary>
 /// <remarks>Sizes are in logical units: a node's own, which its <see cref="Zoom"/> and its ancestors' scale to the root's. A node's size on each axis follows its <see cref="Width"/>/<see cref="Height"/> rule, clamped by its min and max: an authored max beats a measured minimum, and a container never gives a child less than its minimum (content overflows instead). Setting a property to its current value does nothing.</remarks>
 public sealed class Node
 {
@@ -25,7 +25,7 @@ public sealed class Node
 
     internal static readonly InheritedProperty<Direction> DirectionProperty = new InheritedProperty<Direction>("Direction", Direction.Ltr, Invalidation.Arrange);
 
-    private readonly UiRoot root;
+    private UiRoot? root;
     // Every slot's children, slot after slot: derived from slots on each change, and what the tree's walks read.
     private readonly List<Node> children = new List<Node>();
     private readonly System.Collections.ObjectModel.ReadOnlyCollection<Node> childrenView;
@@ -98,18 +98,17 @@ public sealed class Node
     // Whether the content was left out because the layout had failed; recovering (or failing) at the same size must repaint.
     private bool paintedFailed;
 
-    internal Node(UiRoot root, NodeId id)
+    /// <summary>A node in no tree yet, with every property at its default.</summary>
+    public Node()
     {
-        this.root = root;
-        Id = id;
         childrenView = children.AsReadOnly();
     }
 
-    /// <summary>This node's id, unique within its root.</summary>
-    public NodeId Id { get; }
+    /// <summary>This node's id, unique within its root, which gives it out as the node joins.</summary>
+    public NodeId Id { get; private set; }
 
-    /// <summary>The tree this node belongs to.</summary>
-    public UiRoot Root
+    /// <summary>The tree this node belongs to, for life, or null until it joins one: as it is added, with its subtree, under a node of that tree, takes in a node of that tree itself, is opened there as a popup, or by <see cref="UiRoot.Join"/>. A subtree is always of one root, or none.</summary>
+    public UiRoot? Root
     {
         get
         {
@@ -183,6 +182,43 @@ public sealed class Node
         }
     }
 
+    // The node's tree, for what means nothing without one.
+    private UiRoot Joined()
+    {
+        return root ?? throw new InvalidOperationException("UI: this node is in no UiRoot yet, so it has no scale, theme or place on a surface; add it to one, or join it to one (UiRoot.Join), first.");
+    }
+
+    // Refuses, before anything changes, a subtree that can't join `joining`: one with a node of another tree, or a style that names what this tree doesn't have. Nodes already of this tree were checked when they joined.
+    internal void CheckJoin(UiRoot joining)
+    {
+        if (root == null)
+        {
+            style?.Validate("a joining node's Style", joining);
+            textStyle?.Validate("a joining node's TextStyle", joining);
+        }
+        else if (root != joining)
+        {
+            throw new InvalidOperationException($"UI tree: node {Id} belongs to another UiRoot.");
+        }
+        foreach (Node child in children)
+        {
+            child.CheckJoin(joining);
+        }
+    }
+
+    internal void Join(UiRoot joining)
+    {
+        if (root == null)
+        {
+            root = joining;
+            Id = joining.NextNodeId();
+        }
+        foreach (Node child in children)
+        {
+            child.Join(joining);
+        }
+    }
+
     // ---------- Layout properties
 
     /// <summary>How this node measures and places its children, and the slots it keeps them in (<see cref="Layout.Slots"/>); null for a leaf, which takes no children. A layout is refused while the node has children it has no slot for, or whose <see cref="LayoutParams"/> it doesn't read: children are never moved between slots. Children the old layout realized are released with it.</summary>
@@ -198,7 +234,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Measure, nameof(Layout));
+            root?.CheckMutation(this, Invalidation.Measure, nameof(Layout));
             if (value != null && value.Owner != null)
             {
                 throw new InvalidOperationException($"UI layout: a {value.GetType().Name} is already attached to node {value.Owner.Id}; a layout belongs to one node.");
@@ -251,7 +287,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Measure, nameof(LayoutParams));
+            root?.CheckMutation(this, Invalidation.Measure, nameof(LayoutParams));
             CheckNotLayerRoot(nameof(LayoutParams));
             if (value != null && parent?.layout != null)
             {
@@ -275,7 +311,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Measure, nameof(Width));
+            root?.CheckMutation(this, Invalidation.Measure, nameof(Width));
             CheckNotLayerRoot(nameof(Width));
             width = value;
             SizingChanged();
@@ -295,7 +331,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Measure, nameof(Height));
+            root?.CheckMutation(this, Invalidation.Measure, nameof(Height));
             CheckNotLayerRoot(nameof(Height));
             height = value;
             SizingChanged();
@@ -319,7 +355,7 @@ public sealed class Node
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "A zoom must be finite and positive.");
             }
-            root.CheckMutation(this, Invalidation.Measure, nameof(Zoom));
+            root?.CheckMutation(this, Invalidation.Measure, nameof(Zoom));
             CheckNotLayerRoot(nameof(Zoom));
             zoom = value;
             SizingChanged();
@@ -391,7 +427,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Arrange, nameof(AlignInline));
+            root?.CheckMutation(this, Invalidation.Arrange, nameof(AlignInline));
             CheckNotLayerRoot(nameof(AlignInline));
             alignInline = value;
             PlacementChanged();
@@ -411,7 +447,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Arrange, nameof(AlignBlock));
+            root?.CheckMutation(this, Invalidation.Arrange, nameof(AlignBlock));
             CheckNotLayerRoot(nameof(AlignBlock));
             alignBlock = value;
             PlacementChanged();
@@ -435,7 +471,7 @@ public sealed class Node
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "Padding must be finite and non-negative on every side.");
             }
-            root.CheckMutation(this, Invalidation.Measure, nameof(Padding));
+            root?.CheckMutation(this, Invalidation.Measure, nameof(Padding));
             padding = value;
             // The content paints inside the padding.
             paintDirty = true;
@@ -468,7 +504,7 @@ public sealed class Node
                 return;
             }
             value?.Validate($"node {Id}'s Style", root);
-            root.CheckMutation(this, Invalidation.Measure, nameof(Style));
+            root?.CheckMutation(this, Invalidation.Measure, nameof(Style));
             StyleBox? before = EffectiveStyle;
             style = value;
             StyleChanged(before);
@@ -492,19 +528,19 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Measure, nameof(StyleSlot));
+            root?.CheckMutation(this, Invalidation.Measure, nameof(StyleSlot));
             StyleBox? before = EffectiveStyle;
             styleSlot = value;
             StyleChanged(before);
         }
     }
 
-    /// <summary>The look this node shows: its own <see cref="Style"/>, else the theme's for its <see cref="StyleSlot"/>, else none.</summary>
+    /// <summary>The look this node shows: its own <see cref="Style"/>, else the theme's for its <see cref="StyleSlot"/>, else none. In no tree yet (<see cref="Root"/>) it has no theme, so only its own.</summary>
     public StyleBox? EffectiveStyle
     {
         get
         {
-            return style ?? root.Theme.Slot(styleSlot);
+            return style ?? root?.Theme.Slot(styleSlot);
         }
     }
 
@@ -522,7 +558,7 @@ public sealed class Node
                 return;
             }
             value?.Validate($"node {Id}'s TextStyle", root);
-            root.CheckMutation(this, Invalidation.Measure, nameof(TextStyle));
+            root?.CheckMutation(this, Invalidation.Measure, nameof(TextStyle));
             textStyle = value;
             TextChanged(this);
         }
@@ -537,7 +573,7 @@ public sealed class Node
         }
     }
 
-    /// <summary>The text style text in this node takes when it sets none of its own: the nearest up the parent chain, this node included (<see cref="TextStyle"/>, or a look's <see cref="StyleBox.Text"/>), else the theme's. Popup content doesn't take its owner's.</summary>
+    /// <summary>The text style text in this node takes when it sets none of its own: the nearest up the parent chain, this node included (<see cref="TextStyle"/>, or a look's <see cref="StyleBox.Text"/>), else the theme's. Popup content doesn't take its owner's. Refused in no tree yet, which has no theme.</summary>
     public StyleText InheritedTextStyle
     {
         get
@@ -549,7 +585,7 @@ public sealed class Node
                     return text;
                 }
             }
-            return root.Theme.Text;
+            return Joined().Theme.Text;
         }
     }
 
@@ -660,7 +696,7 @@ public sealed class Node
                 return;
             }
             value?.Validate();
-            root.CheckMutation(this, Invalidation.None, nameof(Semantics));
+            root?.CheckMutation(this, Invalidation.None, nameof(Semantics));
             semantics = value;
         }
     }
@@ -678,7 +714,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.None, nameof(Tooltip));
+            root?.CheckMutation(this, Invalidation.None, nameof(Tooltip));
             tooltip = value;
         }
     }
@@ -751,7 +787,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Paint, nameof(Painter));
+            root?.CheckMutation(this, Invalidation.Paint, nameof(Painter));
             painter = value;
             paintDirty = true;
         }
@@ -771,7 +807,7 @@ public sealed class Node
                 return;
             }
             // Clips are applied when draws are gathered, every frame, so nothing needs repainting.
-            root.CheckMutation(this, Invalidation.Paint, nameof(ClipChildren));
+            root?.CheckMutation(this, Invalidation.Paint, nameof(ClipChildren));
             clipChildren = value;
         }
     }
@@ -827,7 +863,7 @@ public sealed class Node
         {
             return;
         }
-        root.CheckMutation(this, property.Invalidation, property.Name);
+        root?.CheckMutation(this, property.Invalidation, property.Name);
         inheritedLocal ??= new Dictionary<object, object?>();
         inheritedLocal[property] = value;
         InheritedChangedWithPopups(property.Invalidation, property);
@@ -840,7 +876,7 @@ public sealed class Node
         {
             return;
         }
-        root.CheckMutation(this, property.Invalidation, property.Name);
+        root?.CheckMutation(this, property.Invalidation, property.Name);
         inheritedLocal.Remove(property);
         InheritedChangedWithPopups(property.Invalidation, property);
     }
@@ -871,6 +907,10 @@ public sealed class Node
     private void InheritedChangedWithPopups(Invalidation invalidation, object property)
     {
         InheritedChanged(this, invalidation, property);
+        if (root == null)
+        {
+            return;
+        }
         foreach (Layer layer in root.Layers)
         {
             foreach (Popup popup in layer.PopupList)
@@ -931,7 +971,7 @@ public sealed class Node
 
     // ---------- Tree
 
-    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree, to the one slot this node's layout has. Refused if it has none or several: name the slot with <see cref="Add(Slot, Node)"/> then.</summary>
+    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree or of none yet, to the one slot this node's layout has. Refused if it has none or several: name the slot with <see cref="Add(Slot, Node)"/> then.</summary>
     public void Add(Node child)
     {
         if (slots.Length != 1)
@@ -941,18 +981,18 @@ public sealed class Node
         Insert(slots[0].Slot, slots[0].Nodes.Count, child);
     }
 
-    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree, to <paramref name="slot"/>, one of this node's layout's slots.</summary>
+    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree or of none yet, to <paramref name="slot"/>, one of this node's layout's slots.</summary>
     public void Add(Slot slot, Node child)
     {
         ArgumentNullException.ThrowIfNull(slot);
         Insert(slot, SlotFor(slot).Nodes.Count, child);
     }
 
-    /// <summary>Inserts <paramref name="child"/>, a detached node of the same tree, at <paramref name="index"/> among the children in <paramref name="slot"/>, one of this node's layout's slots. A slot that holds one child refuses a second.</summary>
+    /// <summary>Inserts <paramref name="child"/>, a detached node of the same tree or of none yet, at <paramref name="index"/> among the children in <paramref name="slot"/>, one of this node's layout's slots. A slot that holds one child refuses a second.</summary>
     public void Insert(Slot slot, int index, Node child)
     {
         ArgumentNullException.ThrowIfNull(slot);
-        root.CheckMutation(this, Invalidation.Measure, "Add");
+        root?.CheckMutation(this, Invalidation.Measure, "Add");
         CheckAttachable(child);
         ChildSlot target = SlotFor(slot);
         CheckRoom(target, child);
@@ -961,18 +1001,19 @@ public sealed class Node
             throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id}'s {slot.Name} slot has {target.Nodes.Count} children.");
         }
         CheckAttachedParams(child);
+        JoinWith(child);
         target.Nodes.Insert(index, child);
         children.Insert(Offset(target) + index, child);
         child.parent = this;
         child.parentSlot = target.Slot;
         child.MarkSubtreeDirty();
-        MeasureChanged(this, root.FreshStop(this));
+        MeasureChanged(this, root?.FreshStop(this));
     }
 
     /// <summary>Removes <paramref name="child"/>, which becomes detached and is out of layout at once. A child the layout realized can only be released by it.</summary>
     public void Remove(Node child)
     {
-        root.CheckMutation(this, Invalidation.Measure, "Remove");
+        root?.CheckMutation(this, Invalidation.Measure, "Remove");
         if (child.parent != this)
         {
             throw new InvalidOperationException($"UI tree: node {child.Id} isn't a child of node {Id}.");
@@ -982,13 +1023,13 @@ public sealed class Node
             throw new InvalidOperationException($"UI tree: node {child.Id} was realized by node {Id}'s layout; only that layout can release it.");
         }
         Detach(child);
-        MeasureChanged(this, root.FreshStop(this));
+        MeasureChanged(this, root?.FreshStop(this));
     }
 
     /// <summary>Moves <paramref name="child"/> to <paramref name="index"/> among the children in its slot.</summary>
     public void Move(Node child, int index)
     {
-        root.CheckMutation(this, Invalidation.Measure, "Move");
+        root?.CheckMutation(this, Invalidation.Measure, "Move");
         if (child.parent != this)
         {
             throw new InvalidOperationException($"UI tree: node {child.Id} isn't a child of node {Id}.");
@@ -1009,7 +1050,7 @@ public sealed class Node
         int offset = Offset(slot);
         children.RemoveAt(offset + from);
         children.Insert(offset + index, child);
-        MeasureChanged(this, root.FreshStop(this));
+        MeasureChanged(this, root?.FreshStop(this));
     }
 
     // The arranging layout's own paint follows from what it just decided (ArrangeContext.Repaint).
@@ -1027,6 +1068,7 @@ public sealed class Node
             throw new InvalidOperationException($"UI layout: node {Id}'s layout can only realize children into a slot that holds a list, and {slot.Name} holds one child.");
         }
         CheckAttachedParams(child);
+        JoinWith(child);
         children.Insert(Offset(target) + target.Nodes.Count, child);
         target.Nodes.Add(child);
         child.parent = this;
@@ -1243,12 +1285,21 @@ public sealed class Node
         }
     }
 
+    // Brings this node's subtree and the child's into one root, if either has one, refusing it before anything changes if they can't be. The last check before linking, so a child refused for anything else has joined nothing.
+    private void JoinWith(Node child)
+    {
+        if (root != null)
+        {
+            root.Join(child);
+        }
+        else
+        {
+            child.root?.Join(Top());
+        }
+    }
+
     private void CheckAttachable(Node child)
     {
-        if (child.root != root)
-        {
-            throw new InvalidOperationException($"UI tree: node {child.Id} belongs to another UiRoot.");
-        }
         if (child.parent != null)
         {
             throw new InvalidOperationException($"UI tree: node {child.Id} already has a parent (node {child.parent.Id}); remove it first.");
@@ -1285,7 +1336,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.None, nameof(Hit));
+            root?.CheckMutation(this, Invalidation.None, nameof(Hit));
             hit = value;
         }
     }
@@ -1303,7 +1354,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.Paint, nameof(Enabled));
+            root?.CheckMutation(this, Invalidation.Paint, nameof(Enabled));
             enabled = value;
             // Paint may show the disabled state, so the subtree and any popups it owns repaint.
             InheritedChangedWithPopups(Invalidation.Paint, EnabledKey);
@@ -1339,7 +1390,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.None, nameof(Modal));
+            root?.CheckMutation(this, Invalidation.None, nameof(Modal));
             modal = value;
         }
     }
@@ -1391,7 +1442,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.None, nameof(Focusable));
+            root?.CheckMutation(this, Invalidation.None, nameof(Focusable));
             focusable = value;
         }
     }
@@ -1409,7 +1460,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.None, nameof(FocusScope));
+            root?.CheckMutation(this, Invalidation.None, nameof(FocusScope));
             focusScope = value;
         }
     }
@@ -1431,7 +1482,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.None, nameof(NavEdge));
+            root?.CheckMutation(this, Invalidation.None, nameof(NavEdge));
             navEdge = value;
         }
     }
@@ -1449,7 +1500,7 @@ public sealed class Node
             {
                 return;
             }
-            root.CheckMutation(this, Invalidation.None, nameof(DefaultFocus));
+            root?.CheckMutation(this, Invalidation.None, nameof(DefaultFocus));
             defaultFocus = value;
         }
     }
@@ -1465,7 +1516,7 @@ public sealed class Node
     public void SetNeighbor(NavAction direction, NavNeighbor neighbor)
     {
         CheckDirection(direction);
-        root.CheckMutation(this, Invalidation.None, nameof(SetNeighbor));
+        root?.CheckMutation(this, Invalidation.None, nameof(SetNeighbor));
         neighbors ??= new Dictionary<NavAction, NavNeighbor>();
         neighbors[direction] = neighbor;
     }
@@ -1550,7 +1601,7 @@ public sealed class Node
     {
         get
         {
-            root.CheckGeometryRead(this);
+            root?.CheckGeometryRead(this);
             return Rect2F.FromMinSize(position, size * zoom);
         }
     }
@@ -1560,7 +1611,7 @@ public sealed class Node
     {
         get
         {
-            root.CheckGeometryRead(this);
+            root?.CheckGeometryRead(this);
             (Vector2F at, float unit) = Frame();
             return Rect2F.FromMinSize(at, size * unit);
         }
@@ -1571,10 +1622,10 @@ public sealed class Node
     {
         get
         {
-            root.CheckGeometryRead(this);
-            float scale = root.Scale;
+            root?.CheckGeometryRead(this);
+            float scale = Joined().Scale;
             Rect2F edges = PhysicalEdges();
-            Vector2F origin = new Vector2F(root.Origin.X, root.Origin.Y);
+            Vector2F origin = new Vector2F(root!.Origin.X, root.Origin.Y);
             return new Rect2F((edges.Min - origin) / scale, (edges.Max - origin) / scale);
         }
     }
@@ -1603,7 +1654,7 @@ public sealed class Node
     {
         get
         {
-            return root.Scale * Frame().Unit;
+            return Joined().Scale * Frame().Unit;
         }
     }
 
@@ -1622,7 +1673,7 @@ public sealed class Node
     // A distance in the root's logical units (a gesture's slop, which measures the pointer, not content) in this node's own units.
     internal float OwnLength(float rootLength)
     {
-        return rootLength * root.Scale / EffectiveScale;
+        return rootLength * Joined().Scale / EffectiveScale;
     }
 
     internal Vector2F AbsolutePosition()
@@ -1645,8 +1696,8 @@ public sealed class Node
     {
         (Vector2F topLeft, float unit) = Frame();
         Vector2F extent = size * unit;
-        float scale = root.Scale;
-        Vector2F origin = new Vector2F(root.Origin.X, root.Origin.Y);
+        float scale = Joined().Scale;
+        Vector2F origin = new Vector2F(root!.Origin.X, root.Origin.Y);
         return new Rect2F(origin + new Vector2F(MathF.Floor(topLeft.X * scale + 0.5f), MathF.Floor(topLeft.Y * scale + 0.5f)), origin + new Vector2F(MathF.Floor((topLeft.X + extent.X) * scale + 0.5f), MathF.Floor((topLeft.Y + extent.Y) * scale + 0.5f)));
     }
 
@@ -1663,7 +1714,7 @@ public sealed class Node
     // A layout property change, checked before the layout applies it.
     internal void LayoutPropertyChecking(string property, Invalidation invalidation)
     {
-        root.CheckMutation(this, invalidation, property);
+        root?.CheckMutation(this, invalidation, property);
     }
 
     // Whatever class, the layout's own paint may read the property.
@@ -1677,7 +1728,7 @@ public sealed class Node
         }
         else if (invalidation == Invalidation.Measure)
         {
-            MeasureChanged(this, root.FreshStop(this));
+            MeasureChanged(this, root?.FreshStop(this));
         }
         else if (invalidation == Invalidation.Arrange)
         {
@@ -1691,7 +1742,7 @@ public sealed class Node
         ClearMeasure();
         if (parent != null)
         {
-            MeasureChanged(parent, root.FreshStop(this));
+            MeasureChanged(parent, root?.FreshStop(this));
         }
     }
 
@@ -1878,7 +1929,7 @@ public sealed class Node
         {
             return default;
         }
-        root.PushMeasure(this);
+        root!.PushMeasure(this);
         try
         {
             Extent extent = layout.MeasureWidth(new MeasureContext(this));
@@ -1894,7 +1945,7 @@ public sealed class Node
         }
         finally
         {
-            root.PopFrame();
+            root!.PopFrame();
         }
     }
 
@@ -1904,7 +1955,7 @@ public sealed class Node
         {
             return default;
         }
-        root.PushMeasure(this);
+        root!.PushMeasure(this);
         try
         {
             ExtentHeight extent = layout.MeasureHeight(new MeasureContext(this), contentWidth);
@@ -1924,7 +1975,7 @@ public sealed class Node
         }
         finally
         {
-            root.PopFrame();
+            root!.PopFrame();
         }
     }
 
@@ -2013,7 +2064,7 @@ public sealed class Node
         Vector2F content = new Vector2F(Math.Max(0, size.X - EffectivePadding.Inline), Math.Max(0, size.Y - EffectivePadding.Block));
         ArrangeContext context = new ArrangeContext(this);
         bool ok = false;
-        root.PushArrange(context);
+        root!.PushArrange(context);
         try
         {
             layout.Arrange(context, content);
@@ -2032,7 +2083,7 @@ public sealed class Node
         }
         finally
         {
-            root.PopFrame();
+            root!.PopFrame();
         }
         if (!ok)
         {
@@ -2176,7 +2227,7 @@ public sealed class Node
         {
             return;
         }
-        root.PushPaint(this);
+        root!.PushPaint(this);
         PaintContext? context = null;
         try
         {
@@ -2184,7 +2235,7 @@ public sealed class Node
             {
                 BoxState state = State;
                 PaintBox(drawList, look.Resolve(state));
-                if (look.Focus != null && root.Input != null && root.Input.ShowsFocus(this))
+                if (look.Focus != null && root!.Input != null && root.Input.ShowsFocus(this))
                 {
                     PaintBox(overlayList, look.ResolveFocus(state));
                 }
@@ -2213,7 +2264,7 @@ public sealed class Node
         }
         finally
         {
-            root.PopFrame();
+            root!.PopFrame();
         }
     }
 
@@ -2278,7 +2329,7 @@ public sealed class Node
 
     private void SetBound(ref float field, float value, string name)
     {
-        root.CheckMutation(this, Invalidation.Measure, name);
+        root?.CheckMutation(this, Invalidation.Measure, name);
         CheckNotLayerRoot(name);
         field = value;
         SizingChanged();

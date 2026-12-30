@@ -158,7 +158,7 @@ public class UiPaintTests
         Node skipper = UiTest.Add(column, new UiProbeLayout { PlaceChildren = false, OnArrange = context => context.Children(Slot.Children)[0].Skip() });
         Node skipped = UiTest.Add(skipper, null);
         skipped.Painter = new UiCountingPainter(counter, Red(1));
-        Node detached = root.CreateNode();
+        Node detached = new Node();
         detached.Painter = new UiCountingPainter(counter, Red(2));
         Node removed = Probe(column, 10, 10, 3);
         Assert.That(Quads(Gather(root)).Select(vertex => vertex.Fill.R), Does.Contain(3f));
@@ -360,7 +360,7 @@ public class UiPaintTests
         {
             try
             {
-                context.Node.Root.Paint();
+                context.Node.Root!.Paint();
             }
             catch (InvalidOperationException)
             {

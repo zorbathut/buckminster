@@ -26,7 +26,7 @@ public sealed class LayoutDropdown<T> : Layout
     public LayoutDropdown(T initial)
     {
         behavior = new DropdownInput(this);
-        Value = new UserValue<T>(initial, () => Owner?.Root.Input?.Time, value => value, apply =>
+        Value = new UserValue<T>(initial, () => Owner?.Root?.Input?.Time, value => value, apply =>
         {
             Change(nameof(Value), Invalidation.Paint, apply);
             MarkItems();
@@ -277,7 +277,7 @@ public sealed class LayoutDropdown<T> : Layout
         get
         {
             Node node = Owner ?? throw new InvalidOperationException("UI dropdown: measured or painted with no node.");
-            return style ?? node.Root.Theme.DropdownParts;
+            return style ?? node.Root!.Theme.DropdownParts;
         }
     }
 
@@ -320,7 +320,7 @@ public sealed class LayoutDropdown<T> : Layout
             // Expected: an activation arriving as the list opened, or after the dropdown left the tree.
             return;
         }
-        Node list = node.Root.CreateNode();
+        Node list = new Node();
         list.StyleSlot = StyleSlot.DropdownList;
         list.Layout = new LayoutStack(Axis.Vertical);
         list.Semantics = new Semantics { Role = SemanticRole.List };
@@ -338,7 +338,7 @@ public sealed class LayoutDropdown<T> : Layout
             // The press that closes the list does nothing else.
             return false;
         };
-        watched = node.Root.Input;
+        watched = node.Root!.Input;
         if (watched != null)
         {
             watched.Updated += CheckOpen;
@@ -356,11 +356,11 @@ public sealed class LayoutDropdown<T> : Layout
         foreach (DropdownOption<T> option in options)
         {
             T value = option.Value;
-            Node item = Widgets.Button(list.Root, new InputButton { Activated = user => Choose(value) });
+            Node item = Widgets.Button(new InputButton { Activated = user => Choose(value) });
             item.StyleSlot = StyleSlot.DropdownItem;
             item.Width = SizeSpec.Grow(1);
             item.Layout = new LayoutStack(Axis.Vertical);
-            item.Add(Widgets.Label(list.Root, option.Label));
+            item.Add(Widgets.Label(option.Label));
             list.Add(item);
             items.Add((item, value));
             if (chosen == null && EqualityComparer<T>.Default.Equals(value, Value.Value))

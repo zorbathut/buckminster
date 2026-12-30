@@ -56,9 +56,9 @@ public class UiReactiveTests
     {
         using (ui.Layer(rig.Main))
         {
-            using (UiScope counted = ui.Container(static root =>
+            using (UiScope counted = ui.Container(static () =>
             {
-                Node node = root.CreateNode();
+                Node node = new Node();
                 node.Layout = new RxCountingColumn();
                 return node;
             }))
@@ -128,7 +128,7 @@ public class UiReactiveTests
                 }
                 ui.Dropdown(1, Options, static chosen => { });
                 ui.TextField("text", static text => { });
-                ui.Island(static root => root.CreateNode());
+                ui.Island(static () => new Node());
                 using (ui.Key(5))
                 {
                     ui.Label("keyed");
@@ -148,6 +148,38 @@ public class UiReactiveTests
 
     // The calls EveryCall makes: a builder call it misses fails this, so the re-run tests cover the whole vocabulary.
     private static readonly string[] EveryCallMakes = ["Button", "CheckBox", "Component", "Container", "Dropdown", "Enclosing", "Island", "Key", "Label", "Layer", "Panel", "Popup", "Progress", "Radio", "RadioGroup", "Scroll", "Slider", "Stack", "State", "TextField", "Widget"];
+
+    // An island's node is made before it has a root, and a modifier's style is set once it has one.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AStyleTheRootCantShow_FailsOnlyItsComponent(bool byModifier)
+    {
+        StyleText nowhere = new StyleText { Family = "Nowhere Sans" };
+        using RxRig rig = new RxRig((ui, rig) =>
+        {
+            using (ui.Layer(rig.Main))
+            {
+                ui.Label("before");
+                ui.Component((byModifier, nowhere), static (UiBuilder ui, in (bool ByModifier, StyleText Style) args) =>
+                {
+                    StyleText style = args.Style;
+                    if (args.ByModifier)
+                    {
+                        ui.Label("bad").TextStyle(style);
+                    }
+                    else
+                    {
+                        ui.Island(() => new Node { TextStyle = style });
+                    }
+                });
+                ui.Label("after");
+            }
+        });
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("Nowhere Sans"));
+        rig.Frame();
+        string[] texts = rig.Main.Root.Children.Where(node => node.Layout is LayoutText).Select(TextOf).ToArray();
+        Assert.That((texts[0], texts[^1]), Is.EqualTo(("before", "after")));
+    }
 
     [Test]
     public void Vocabulary_IsAllExercisedByTheRerunTests()
@@ -330,11 +362,11 @@ public class UiReactiveTests
         {
             using (ui.Layer(rig.Main))
             {
-                first = model.Flag ? ui.Island(static root => root.CreateNode()).Node : ui.Label("label").Node;
-                island = ui.Island(root =>
+                first = model.Flag ? ui.Island(static () => new Node()).Node : ui.Label("label").Node;
+                island = ui.Island(() =>
                 {
                     creates++;
-                    return root.CreateNode();
+                    return new Node();
                 }).Node;
             }
         });
@@ -490,7 +522,7 @@ public class UiReactiveTests
                     }
                     else
                     {
-                        _ = args.Model.Flag ? ui.Island(static root => root.CreateNode()) : ui.Label("dropped");
+                        _ = args.Model.Flag ? ui.Island(static () => new Node()) : ui.Label("dropped");
                     }
                     if (args.Model.Throw)
                     {
@@ -523,7 +555,7 @@ public class UiReactiveTests
         rig.Frame();
         Assert.That(() => kept!.Label("late"), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
         Assert.That(() => kept!.Key(1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
-        Assert.That(() => kept!.Widget(static (UiWidgetContext context) => (context.Root.CreateNode(), new object()), "file", 1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
+        Assert.That(() => kept!.Widget(static (UiWidgetContext context) => (new Node(), new object()), "file", 1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
         Assert.That(() => kept!.Enclosing<object>(), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
     }
 
@@ -626,18 +658,18 @@ public class UiReactiveTests
                     stack = scope.Node;
                     ui.Label("built");
                 }
-                island = ui.Island(static root =>
+                island = ui.Island(static () =>
                 {
-                    Node node = root.CreateNode();
+                    Node node = new Node();
                     node.Layout = new LayoutStack(Axis.Vertical);
                     return node;
                 }).Node;
             }
         });
         rig.Frame();
-        Node foreign = rig.Root.CreateNode();
+        Node foreign = new Node();
         stack!.Add(foreign);
-        Node owned = rig.Root.CreateNode();
+        Node owned = new Node();
         island!.Add(owned);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("didn't make it"));
         rig.Rerun();
@@ -816,9 +848,9 @@ public class UiReactiveTests
         {
             using (ui.Layer(rig.Main))
             {
-                using (ui.Container(static root =>
+                using (ui.Container(static () =>
                 {
-                    Node node = root.CreateNode();
+                    Node node = new Node();
                     node.Layout = new LayoutPin();
                     node.Width = SizeSpec.Fixed(200);
                     node.Height = SizeSpec.Fixed(200);
@@ -835,7 +867,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        object? unset = PropertyOf(rig.Root.CreateNode(), name);
+        object? unset = PropertyOf(new Node(), name);
         Assert.That(PropertyOf(label!, name), Is.Not.EqualTo(unset), "the modifier applied");
 
         model.Flag = false;
@@ -859,7 +891,7 @@ public class UiReactiveTests
         RxCountingColumn[] column = new RxCountingColumn[1];
         using RxRig rig = new RxRig((ui, rig) => EveryCall(ui, rig, column, false));
         rig.Frame();
-        Node fresh = rig.Root.CreateNode();
+        Node fresh = new Node();
         List<Node> built = Subtree(rig.Main.Root).Skip(1).Concat(rig.Popups.Popups.SelectMany(popup => Subtree(popup.Content))).ToList();
         Assert.That(built.Any(node => node.Layout is LayoutText text && text.Text == "in a popup"), Is.True, "popup content is checked too");
         Assert.That(built, Has.Count.GreaterThan(20));
@@ -1186,7 +1218,7 @@ public class UiReactiveTests
             {
                 if (model.Flag)
                 {
-                    kept = ui.Island(static root => root.CreateNode()).Width(SizeSpec.Fixed(40)).SizeChanged(static change => { }).Node;
+                    kept = ui.Island(static () => new Node()).Width(SizeSpec.Fixed(40)).SizeChanged(static change => { }).Node;
                 }
             }
         });
@@ -1207,9 +1239,9 @@ public class UiReactiveTests
         {
             using (ui.Layer(rig.Main))
             {
-                ui.Island(static root =>
+                ui.Island(static () =>
                 {
-                    Node node = root.CreateNode();
+                    Node node = new Node();
                     node.Width = SizeSpec.Fixed(200);
                     return node;
                 }).Width(SizeSpec.Fixed(100));
@@ -1555,7 +1587,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node foreign = Widgets.Label(rig.Root, "foreign");
+        Node foreign = Widgets.Label("foreign");
         box!.Add(foreign);
         model.Flag = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {foreign.Id}") && record.Message.Contains("didn't make it"));

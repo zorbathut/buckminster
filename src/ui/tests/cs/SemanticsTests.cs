@@ -68,7 +68,7 @@ public class UiSemanticsTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         Node opener = Labelled(rig, rig.Page, SemanticRole.Button, "opener", 0, 0);
-        Node menu = rig.Root.CreateNode();
+        Node menu = new Node();
         menu.Layout = new UiPlaceLayout();
         menu.Width = SizeSpec.Fixed(60);
         menu.Height = SizeSpec.Fixed(60);

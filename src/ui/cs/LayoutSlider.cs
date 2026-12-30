@@ -27,7 +27,7 @@ public sealed class LayoutSlider : Layout
     public LayoutSlider()
     {
         behavior = new SliderBehavior(this);
-        Value = new UserValue<double>(0, () => Owner?.Root.Input?.Time, value =>
+        Value = new UserValue<double>(0, () => Owner?.Root?.Input?.Time, value =>
         {
             if (!double.IsFinite(value))
             {
@@ -176,7 +176,7 @@ public sealed class LayoutSlider : Layout
         get
         {
             Node node = Owner ?? throw new InvalidOperationException("UI slider: measured or painted with no node.");
-            return style ?? node.Root.Theme.SliderParts;
+            return style ?? node.Root!.Theme.SliderParts;
         }
     }
 

@@ -88,7 +88,7 @@ internal sealed class UiSemanticsWriter
     // A request names a node by the id it was last pushed with; one that has left the tree since, or whose root has left this surface, was in flight when it did, and is dropped.
     public void Act(SemanticActionEventData action)
     {
-        if (!nodes.TryGetValue(action.Node, out Node? node) || input.SurfaceOf(node.Root) != surface)
+        if (!nodes.TryGetValue(action.Node, out Node? node) || input.SurfaceOf(node.Root!) != surface)
         {
             return;
         }

@@ -70,7 +70,7 @@ public sealed class LayoutTextField : Layout
     public LayoutTextField(string text)
     {
         behavior = new FieldBehavior(this);
-        Text = new UserValue<string>(text, () => Owner?.Root.Input?.Time, value =>
+        Text = new UserValue<string>(text, () => Owner?.Root?.Input?.Time, value =>
         {
             ArgumentNullException.ThrowIfNull(value);
             return value;
@@ -589,7 +589,7 @@ public sealed class LayoutTextField : Layout
             return true;
         }
         Node node = Owner!;
-        if (node.Root.Input is not UiInput input || !input.TryBeginEditing(user, node, out _))
+        if (node.Root?.Input is not UiInput input || !input.TryBeginEditing(user, node, out _))
         {
             return false;
         }
@@ -1000,7 +1000,7 @@ public sealed class LayoutTextField : Layout
     // The context's clipboard; none (no bridge gave one) is reported once, since copy and paste then do nothing.
     private IUiClipboard? Clipboard()
     {
-        IUiClipboard? clipboard = Owner?.Root.Input?.Clipboard;
+        IUiClipboard? clipboard = Owner?.Root?.Input?.Clipboard;
         if (clipboard == null)
         {
             Log.WarnOnce("UI: a text field's copy, cut or paste found no clipboard (UiInput.Clipboard, which a UiWindowInput bridge supplies), so it did nothing.", "ui", this);

@@ -92,16 +92,16 @@ public sealed class ArrangeContext
         return node.GetInherited(property);
     }
 
-    /// <summary>The tree this layout belongs to, for creating nodes to realize.</summary>
+    /// <summary>The tree this layout belongs to.</summary>
     public UiRoot Root
     {
         get
         {
-            return node.Root;
+            return node.Root!;
         }
     }
 
-    /// <summary>Adds <paramref name="child"/>, a detached node of the same tree, to <paramref name="slot"/>, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.</summary>
+    /// <summary>Adds <paramref name="child"/>, a detached node of the same tree or of none yet, to <paramref name="slot"/>, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.</summary>
     public LayoutChild Realize(Slot slot, Node child)
     {
         CheckOpen();

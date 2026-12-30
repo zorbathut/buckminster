@@ -15,7 +15,7 @@ public sealed class RadioGroup<T>
     /// <summary>A group choosing <paramref name="initial"/>, which may match none of its buttons.</summary>
     public RadioGroup(T initial)
     {
-        Value = new UserValue<T>(initial, () => node?.Root.Input?.Time, value => value, apply =>
+        Value = new UserValue<T>(initial, () => node?.Root?.Input?.Time, value => value, apply =>
         {
             apply();
             Publish();
@@ -274,7 +274,7 @@ public sealed class LayoutRadio<T> : Layout
         get
         {
             Node node = Owner ?? throw new InvalidOperationException("UI radio button: measured or painted with no node.");
-            return style ?? node.Root.Theme.RadioParts;
+            return style ?? node.Root!.Theme.RadioParts;
         }
     }
 

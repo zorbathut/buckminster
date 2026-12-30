@@ -17,7 +17,7 @@ public class UiWidgetTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = navigation;
         List<UiUser> activations = new List<UiUser>();
-        Node button = Widgets.Button(rig.Root, new InputButton { Activated = activations.Add });
+        Node button = Widgets.Button(new InputButton { Activated = activations.Add });
         button.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 50, 50));
         rig.Page.Add(button);
         rig.Layout();
@@ -79,14 +79,15 @@ public class UiWidgetTests : UiInputFixture
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
         button.Layout = new LayoutStack(Axis.Vertical);
-        button.Add(Widgets.Label(rig.Root, "Start"));
+        button.Add(Widgets.Label("Start"));
         rig.Layout();
         SemanticTree tree = rig.Input.SemanticsOf(rig.Surface);
         SemanticNode found = tree.Get(SemanticRole.Button, "Start");
         Assert.That(found.Node, Is.SameAs(button));
         Assert.That(button.EffectiveStyle, Is.SameAs(rig.Root.Theme.Button));
         Assert.That((button.Hit, button.Focusable), Is.EqualTo((HitMode.Self, Focusable.Navigation)));
-        Node panel = Widgets.Panel(rig.Root);
+        Node panel = Widgets.Panel();
+        rig.Root.Join(panel);
         Assert.That(panel.EffectiveStyle, Is.SameAs(rig.Root.Theme.Panel));
     }
 }
@@ -192,7 +193,7 @@ public class UiTooltipTests : UiInputFixture
         rig.Root.Theme = Theme.CreateDefault();
         Layer top = rig.Root.AddLayer("top");
         Node near = rig.Box(rig.Page, 0, 0, 40, 40);
-        near.Tooltip = new Tooltip(root => root.CreateNode());
+        near.Tooltip = new Tooltip(() => new Node());
         rig.Layout();
         Pointer finger = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
         rig.Move(10, 10, finger);
@@ -230,9 +231,9 @@ public class UiTooltipTests : UiInputFixture
         List<UiUser> activations = new List<UiUser>();
         Node button = rig.Box(rig.Page, 0, 0, 40, 40);
         button.Behaviors.Add(new InputButton { Activated = activations.Add });
-        button.Tooltip = new Tooltip(root =>
+        button.Tooltip = new Tooltip(() =>
         {
-            Node focusable = root.CreateNode();
+            Node focusable = new Node();
             focusable.Focusable = Focusable.Navigation;
             return focusable;
         });
@@ -253,9 +254,9 @@ public class UiTooltipTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         rig.Root.Fonts = fonts;
         Node near = rig.Box(rig.Page, 0, 0, 40, 40);
-        near.Tooltip = new Tooltip(_ => throw new InvalidOperationException("no"));
+        near.Tooltip = new Tooltip(() => throw new InvalidOperationException("no"));
         Node far = rig.Box(rig.Page, 50, 0, 40, 40);
-        far.Tooltip = new Tooltip(_ => near);
+        far.Tooltip = new Tooltip(() => near);
         rig.Layout();
         Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("tooltip content"));
         rig.Move(10, 10);
@@ -276,7 +277,7 @@ public class UiTooltipTests : UiInputFixture
         rig.Move(10, 10);
         for (int frame = 1; frame <= 10; frame++)
         {
-            near.Tooltip = new Tooltip(root => root.CreateNode());
+            near.Tooltip = new Tooltip(() => new Node());
             rig.Input.Update(frame * 0.1);
         }
         Assert.That(Shown(rig), Is.Not.Null, "a fresh closure every frame, as a reactive layer sets it, doesn't restart the delay");

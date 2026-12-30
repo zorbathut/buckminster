@@ -6,10 +6,10 @@ namespace Buckminster.Ui;
 /// <summary>Makes a widget's node and the state kept beside it (<see cref="UiBuilder.Widget{TState}"/>), once; as <see cref="UiCreate{TArgs, TState}"/>, without arguments.</summary>
 public delegate (Node Node, TState State) UiCreate<TState>(UiWidgetContext context) where TState : class;
 
-/// <summary>Makes a widget's node and the state kept beside it (<see cref="UiBuilder.Widget{TArgs, TState}"/>), once, from the call's <paramref name="args"/>; it makes the widget's handler and value cells through <paramref name="context"/>. The node must be new and detached, of <see cref="UiWidgetContext.Root"/>; properties modifiers set (<see cref="UiModifiers"/>) it must leave unset. It must be a static lambda or method (checked), so calling the widget allocates nothing; its method is the widget's kind, so two widgets sharing one create function are one kind.</summary>
+/// <summary>Makes a widget's node and the state kept beside it (<see cref="UiBuilder.Widget{TArgs, TState}"/>), once, from the call's <paramref name="args"/>; it makes the widget's handler and value cells through <paramref name="context"/>. The node must be new and detached; the layer joins it to its root as the function returns. Properties modifiers set (<see cref="UiModifiers"/>) it must leave unset. It must be a static lambda or method (checked), so calling the widget allocates nothing; its method is the widget's kind, so two widgets sharing one create function are one kind.</summary>
 public delegate (Node Node, TState State) UiCreate<TArgs, TState>(UiWidgetContext context, in TArgs args) where TState : class;
 
-/// <summary>What a widget's create function (<see cref="UiCreate{TArgs, TState}"/>) makes its node with: the root, and the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.</summary>
+/// <summary>What a widget's create function (<see cref="UiCreate{TArgs, TState}"/>) makes its widget with: the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.</summary>
 public sealed class UiWidgetContext
 {
     private readonly UiBuilder builder;
@@ -19,15 +19,6 @@ public sealed class UiWidgetContext
     internal UiWidgetContext(UiBuilder builder)
     {
         this.builder = builder;
-    }
-
-    /// <summary>The tree the widget is built in, for creating its node.</summary>
-    public UiRoot Root
-    {
-        get
-        {
-            return builder.Root;
-        }
     }
 
     /// <summary>A cell for a handler taking nothing.</summary>

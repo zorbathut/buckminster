@@ -144,7 +144,7 @@ public sealed partial class UiBuilder
         this.reactive = reactive;
     }
 
-    /// <summary>The tree being built, for creating nodes.</summary>
+    /// <summary>The tree being built.</summary>
     public UiRoot Root
     {
         get
@@ -268,7 +268,8 @@ public sealed partial class UiBuilder
         UiPopupGroup? group = entry as UiPopupGroup;
         if (group == null)
         {
-            Node content = Widgets.Panel(Root);
+            Node content = Widgets.Panel();
+            Root.Join(content);
             content.Layout = new LayoutStack(Axis.Vertical);
             reactive.Made(content);
             group = new UiPopupGroup(content) { Site = site };
@@ -359,10 +360,12 @@ public sealed partial class UiBuilder
             {
                 throw new InvalidOperationException($"UI reactive: the create function of the widget at {site} returned no node or no state.");
             }
-            if (node.Parent != null || node.Root != Root)
+            if (node.Parent != null || (node.Root != null && node.Root != Root))
             {
-                throw new InvalidOperationException($"UI reactive: the create function of the widget at {site} must return a new detached node of the root it's given.");
+                throw new InvalidOperationException($"UI reactive: the create function of the widget at {site} must return a new detached node, of this root or of none yet.");
             }
+            // Now rather than as the run's nodes are placed, so a style this root can't show fails here, inside the component that builds the widget.
+            Root.Join(node);
             entry = AddNode(site, old, kind, node, state);
             entry.Target.Boundary = boundary;
             context.Adopt(entry.Target);

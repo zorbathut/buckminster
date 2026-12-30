@@ -72,7 +72,9 @@ public class UiPopupEdgeTests
         Popup first = popups.Open(UiTest.Leaf(root, new UiBox(0, 10, 0, 10)), button, below);
         Popup second = popups.Open(UiTest.Leaf(root, new UiBox(0, 10, 0, 10)), button, below);
         Assert.Throws<InvalidOperationException>(() => first.Placement = below with { Target = second.Content });
-        Assert.Throws<InvalidOperationException>(() => first.Placement = below with { Target = UiTest.Root(10, 10).CreateNode() });
+        Node foreign = new Node();
+        UiTest.Root(10, 10).Join(foreign);
+        Assert.Throws<InvalidOperationException>(() => first.Placement = below with { Target = foreign });
         Assert.That(first.Placement, Is.EqualTo(below));
     }
 

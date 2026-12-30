@@ -14,7 +14,8 @@ public sealed class Layer
         this.root = root;
         Name = name;
         Index = index;
-        Root = root.CreateNode();
+        Root = new Node();
+        root.Join(Root);
         Root.RootInfo = new RootInfo(this, null);
     }
 
@@ -60,11 +61,11 @@ public sealed class Layer
         }
     }
 
-    /// <summary>Opens a popup showing <paramref name="content"/>, a detached node, in this layer, placed by <paramref name="placement"/>. <paramref name="owner"/> is the node it logically belongs to. The target must be in an earlier layer, or in this layer's root or an earlier popup, so it is laid out first.</summary>
+    /// <summary>Opens a popup showing <paramref name="content"/>, a detached node of this tree or of none yet, in this layer, placed by <paramref name="placement"/>. <paramref name="owner"/> is the node it logically belongs to. The target must be in an earlier layer, or in this layer's root or an earlier popup, so it is laid out first.</summary>
     public Popup Open(Node content, Node owner, Placement placement)
     {
         root.CheckIdle(nameof(Open));
-        if (content.Root != root || owner.Root != root || placement.Target.Root != root)
+        if ((content.Root != null && content.Root != root) || owner.Root != root || placement.Target.Root != root)
         {
             throw new InvalidOperationException("UI: a popup's content, owner and target must all belong to the layer's UiRoot.");
         }
@@ -89,6 +90,7 @@ public sealed class Layer
     private Popup Mount(Popup popup)
     {
         CheckTarget(popup.Placement, popup, popups.Count);
+        root.Join(popup.Content);
         popup.Content.RootInfo = new RootInfo(this, popup);
         // Laid out and painted while unmounted, perhaps under another theme or fonts.
         popup.Content.MarkSubtreeDirty();
@@ -172,7 +174,7 @@ public sealed class Popup
         }
         set
         {
-            Content.Root.CheckIdle(nameof(Placement));
+            Content.Root!.CheckIdle(nameof(Placement));
             Layer.CheckTarget(value, this, Layer.PopupList.IndexOf(this));
             placement = value;
         }

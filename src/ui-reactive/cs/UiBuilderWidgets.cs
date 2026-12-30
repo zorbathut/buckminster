@@ -10,9 +10,9 @@ public sealed partial class UiBuilder
     // A widget's part (its layout, or a radio group) and its controlled value.
     private sealed record Valued<TPart, TValue>(TPart Part, UiValue<TValue> Value) where TPart : class;
 
-    private static readonly UiCreate<Func<UiRoot, Node>, Node> CreateIsland = static (UiWidgetContext context, in Func<UiRoot, Node> create) =>
+    private static readonly UiCreate<Func<Node>, Node> CreateIsland = static (UiWidgetContext context, in Func<Node> create) =>
     {
-        Node node = create(context.Root);
+        Node node = create();
         return (node, node);
     };
 
@@ -21,7 +21,7 @@ public sealed partial class UiBuilder
     {
         UiWidget<LayoutText> label = Widget(text, static (UiWidgetContext context, in string text) =>
         {
-            Node node = Widgets.Label(context.Root, text);
+            Node node = Widgets.Label(text);
             return (node, (LayoutText)node.Layout!);
         }, file, line);
         label.State.Text = text;
@@ -34,7 +34,7 @@ public sealed partial class UiBuilder
         UiWidget<LayoutStack> stack = Widget(axis, static (UiWidgetContext context, in Axis axis) =>
         {
             LayoutStack layout = new LayoutStack(axis);
-            Node node = context.Root.CreateNode();
+            Node node = new Node();
             node.Layout = layout;
             return (node, layout);
         }, file, line);
@@ -49,7 +49,7 @@ public sealed partial class UiBuilder
         UiWidget<LayoutStack> panel = Widget(axis, static (UiWidgetContext context, in Axis axis) =>
         {
             LayoutStack layout = new LayoutStack(axis);
-            Node node = Widgets.Panel(context.Root);
+            Node node = Widgets.Panel();
             node.Layout = layout;
             return (node, layout);
         }, file, line);
@@ -64,7 +64,7 @@ public sealed partial class UiBuilder
         UiWidget<LayoutScroll> scroll = Widget(static (UiWidgetContext context) =>
         {
             LayoutScroll layout = new LayoutScroll();
-            Node node = context.Root.CreateNode();
+            Node node = new Node();
             node.Layout = layout;
             return (node, layout);
         }, file, line);
@@ -79,7 +79,7 @@ public sealed partial class UiBuilder
             UiHandler handler = context.Handler();
             InputButton input = new InputButton();
             input.Activated = user => handler.Invoke();
-            Node node = Widgets.Button(context.Root, input);
+            Node node = Widgets.Button(input);
             node.Layout = new LayoutStack(Axis.Horizontal);
             return (node, handler);
         }, file, line);
@@ -93,7 +93,7 @@ public sealed partial class UiBuilder
         UiWidget<UiValue<bool>> box = Widget(static (UiWidgetContext context) =>
         {
             LayoutCheck check = new LayoutCheck();
-            return (Widgets.CheckBox(context.Root, check), context.Value(check.Checked));
+            return (Widgets.CheckBox(check), context.Value(check.Checked));
         }, file, line);
         box.State.Set(value, changed);
         return box.Open(null);
@@ -105,7 +105,7 @@ public sealed partial class UiBuilder
         UiWidget<Valued<RadioGroup<T>, T>> radios = Widget((value, axis), static (UiWidgetContext context, in (T Value, Axis Axis) args) =>
         {
             RadioGroup<T> group = new RadioGroup<T>(args.Value);
-            Node node = Widgets.RadioGroup(context.Root, group);
+            Node node = Widgets.RadioGroup(group);
             node.Layout = new LayoutStack(args.Axis);
             return (node, new Valued<RadioGroup<T>, T>(group, context.Value(group.Value)));
         }, file, line);
@@ -123,7 +123,7 @@ public sealed partial class UiBuilder
         UiWidget<LayoutRadio<T>> radio = Widget((group, value), static (UiWidgetContext context, in (RadioGroup<T> Group, T Value) args) =>
         {
             LayoutRadio<T> layout = new LayoutRadio<T>(args.Group, args.Value);
-            return (Widgets.Radio(context.Root, layout), layout);
+            return (Widgets.Radio(layout), layout);
         }, file, line);
         radio.State.Group = group;
         radio.State.Value = value;
@@ -136,7 +136,7 @@ public sealed partial class UiBuilder
         UiWidget<Valued<LayoutSlider, double>> slider = Widget(static (UiWidgetContext context) =>
         {
             LayoutSlider layout = new LayoutSlider();
-            return (Widgets.Slider(context.Root, layout), new Valued<LayoutSlider, double>(layout, context.Value(layout.Value)));
+            return (Widgets.Slider(layout), new Valued<LayoutSlider, double>(layout, context.Value(layout.Value)));
         }, file, line);
         slider.State.Part.Range = range;
         slider.State.Value.Set(value, changed);
@@ -149,7 +149,7 @@ public sealed partial class UiBuilder
         UiWidget<LayoutProgress> progress = Widget(static (UiWidgetContext context) =>
         {
             LayoutProgress layout = new LayoutProgress();
-            return (Widgets.Progress(context.Root, layout), layout);
+            return (Widgets.Progress(layout), layout);
         }, file, line);
         progress.State.Min = min;
         progress.State.Max = max;
@@ -163,7 +163,7 @@ public sealed partial class UiBuilder
         UiWidget<Valued<LayoutDropdown<T>, T>> dropdown = Widget(value, static (UiWidgetContext context, in T value) =>
         {
             LayoutDropdown<T> layout = new LayoutDropdown<T>(value);
-            return (Widgets.Dropdown(context.Root, layout), new Valued<LayoutDropdown<T>, T>(layout, context.Value(layout.Value)));
+            return (Widgets.Dropdown(layout), new Valued<LayoutDropdown<T>, T>(layout, context.Value(layout.Value)));
         }, file, line);
         dropdown.State.Part.Options = options;
         dropdown.State.Value.Set(value, changed);
@@ -176,7 +176,7 @@ public sealed partial class UiBuilder
         UiWidget<UiValue<string>> field = Widget(text, static (UiWidgetContext context, in string text) =>
         {
             LayoutTextField layout = new LayoutTextField(text);
-            Node node = context.Root.CreateNode();
+            Node node = new Node();
             node.Layout = layout;
             node.Hit = HitMode.Self;
             node.Focusable = Focusable.NavigationAndPress;
@@ -187,13 +187,13 @@ public sealed partial class UiBuilder
     }
 
     /// <summary>An island: a node <paramref name="create"/> makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A property the build code sets on it through a modifier (<see cref="UiModifiers"/>) <paramref name="create"/> must leave unset: a run that stops setting it puts it back to unset. A different <paramref name="create"/> method at the same place makes a new node; a capturing lambda stays the same method each run.</summary>
-    public UiNode Island(Func<UiRoot, Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiNode Island(Func<Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         return MakeWidget(create.Method, in create, CreateIsland, null, new UiSite(file, line)).Leaf();
     }
 
     /// <summary>A container <paramref name="create"/> makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for <see cref="Stack"/>. As for an island, a property set through a modifier <paramref name="create"/> must leave unset.</summary>
-    public UiScope Container(Func<UiRoot, Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiScope Container(Func<Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         return MakeWidget(create.Method, in create, CreateIsland, null, new UiSite(file, line)).Open(null);
     }

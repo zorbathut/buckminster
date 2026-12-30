@@ -22,7 +22,7 @@ public sealed class LayoutScroll : Layout
     public LayoutScroll()
     {
         behavior = new ScrollBehavior(this);
-        Offset = new UserValue<float>(0, () => Owner?.Root.Input?.Time, value =>
+        Offset = new UserValue<float>(0, () => Owner?.Root?.Input?.Time, value =>
         {
             if (!float.IsFinite(value))
             {
@@ -77,7 +77,7 @@ public sealed class LayoutScroll : Layout
         get
         {
             Node node = Owner ?? throw new InvalidOperationException("UI scroll view: measured or painted with no node.");
-            return style ?? node.Root.Theme.ScrollBar;
+            return style ?? node.Root!.Theme.ScrollBar;
         }
     }
 

@@ -12,8 +12,8 @@ public sealed record class Tooltip
         Text = text;
     }
 
-    /// <summary>A tooltip showing what <paramref name="content"/> builds, a detached node of the root it's given, each time it shows.</summary>
-    public Tooltip(Func<UiRoot, Node> content)
+    /// <summary>A tooltip showing what <paramref name="content"/> builds, a detached node, each time it shows.</summary>
+    public Tooltip(Func<Node> content)
     {
         ArgumentNullException.ThrowIfNull(content);
         Content = content;
@@ -23,5 +23,5 @@ public sealed record class Tooltip
     public string? Text { get; }
 
     /// <summary>What builds the content, or null for text.</summary>
-    public Func<UiRoot, Node>? Content { get; }
+    public Func<Node>? Content { get; }
 }

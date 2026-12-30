@@ -20,7 +20,7 @@ public interface IUiModifiable
 /// What build code builds with, given to the body of a UiReactive and of every component. Each call is matched to what the same call made last run by where it is: its scope (a component, a key, a container's content), and its place in the source (file and line, which the compiler fills in). So:
 public sealed class UiBuilder
 {
-    /// The tree being built, for creating nodes.
+    /// The tree being built.
     public UiRoot Root { get; }
 
     /// A button calling activated when activated, then asking for a run; what's built inside is its content, laid out in a row.
@@ -33,7 +33,7 @@ public sealed class UiBuilder
     public void Component<TArgs>(in TArgs args, ComponentBody<TArgs> body, string file = "", int line = 0);
 
     /// A container create makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for Stack. As for an island, a property set through a modifier create must leave unset.
-    public UiScope Container(Func<UiRoot, Node> create, string file = "", int line = 0);
+    public UiScope Container(Func<Node> create, string file = "", int line = 0);
 
     /// A dropdown choosing among options, showing value, controlled as CheckBox is. An equal options list each run costs nothing.
     public UiNode Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, string file = "", int line = 0);
@@ -42,7 +42,7 @@ public sealed class UiBuilder
     public T Enclosing<T>() where T : class;
 
     /// An island: a node create makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A property the build code sets on it through a modifier (UiModifiers) create must leave unset: a run that stops setting it puts it back to unset. A different create method at the same place makes a new node; a capturing lambda stays the same method each run.
-    public UiNode Island(Func<UiRoot, Node> create, string file = "", int line = 0);
+    public UiNode Island(Func<Node> create, string file = "", int line = 0);
 
     /// A scope keyed by key: calls inside it are matched by the key rather than by how often this call ran, so a list's rows keep their nodes and state as the list changes. Keys at one place must differ within one run.
     public UiKeyScope Key<TKey>(TKey key, string file = "", int line = 0) where TKey : IEquatable;
@@ -90,7 +90,7 @@ public sealed class UiBuilder
     public UiWidget<TState> Widget<TState>(UiCreate<TState> create, string file, int line) where TState : class;
 }
 
-/// Makes a widget's node and the state kept beside it (Widget), once, from the call's args; it makes the widget's handler and value cells through context. The node must be new and detached, of Root; properties modifiers set (UiModifiers) it must leave unset. It must be a static lambda or method (checked), so calling the widget allocates nothing; its method is the widget's kind, so two widgets sharing one create function are one kind.
+/// Makes a widget's node and the state kept beside it (Widget), once, from the call's args; it makes the widget's handler and value cells through context. The node must be new and detached; the layer joins it to its root as the function returns. Properties modifiers set (UiModifiers) it must leave unset. It must be a static lambda or method (checked), so calling the widget allocates nothing; its method is the widget's kind, so two widgets sharing one create function are one kind.
 public delegate (Node, TState) UiCreate<TArgs, TState>(UiWidgetContext context, in TArgs args);
 
 /// Makes a widget's node and the state kept beside it (Widget), once; as UiCreate, without arguments.
@@ -275,12 +275,9 @@ public readonly struct UiWidget<TState> : IUiModifiable
     public UiScope Open(object? enclosing, Node into, Slot slot);
 }
 
-/// What a widget's create function (UiCreate) makes its node with: the root, and the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.
+/// What a widget's create function (UiCreate) makes its widget with: the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.
 public sealed class UiWidgetContext
 {
-    /// The tree the widget is built in, for creating its node.
-    public UiRoot Root { get; }
-
     /// A cell for a handler taking nothing.
     public UiHandler Handler();
 

@@ -28,7 +28,7 @@ public sealed class ArrangeContext
     /// The arranging node's id, for diagnostics.
     public NodeId NodeId { get; }
 
-    /// The tree this layout belongs to, for creating nodes to realize.
+    /// The tree this layout belongs to.
     public UiRoot Root { get; }
 
     /// The children in slot, one of the layout's own slots, including any this layout realized there.
@@ -37,7 +37,7 @@ public sealed class ArrangeContext
     /// The arranging node's value of an inherited property.
     public T GetInherited<T>(InheritedProperty<T> property);
 
-    /// Adds child, a detached node of the same tree, to slot, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.
+    /// Adds child, a detached node of the same tree or of none yet, to slot, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.
     public LayoutChild Realize(Slot slot, Node child);
 
     /// Removes a child this layout realized. Children added through the tree API can't be released.
@@ -412,7 +412,7 @@ public sealed class Layer
     /// Closes popup; its content becomes a detached node again.
     public void Close(Popup popup);
 
-    /// Opens a popup showing content, a detached node, in this layer, placed by placement. owner is the node it logically belongs to. The target must be in an earlier layer, or in this layer's root or an earlier popup, so it is laid out first.
+    /// Opens a popup showing content, a detached node of this tree or of none yet, in this layer, placed by placement. owner is the node it logically belongs to. The target must be in an earlier layer, or in this layer's root or an earlier popup, so it is laid out first.
     public Popup Open(Node content, Node owner, Placement placement);
 }
 
@@ -1002,9 +1002,12 @@ public enum NavPhase
     Released = 2,
 }
 
-/// An element of the retained UI tree. There is one node type: behaviour attaches as a Layout strategy, and widgets are compositions of nodes. Nodes are created by CreateNode and belong to that root for life.
+/// An element of the retained UI tree. There is one node type: behaviour attaches as a Layout strategy, and widgets are compositions of nodes. A new node is in no tree: it joins a UiRoot (Root) as it first goes into one, and belongs to it for life.
 public sealed class Node
 {
+    /// A node in no tree yet, with every property at its default.
+    public Node();
+
     /// This node's rectangle relative to the root's top-left corner (its Origin on the surface), in the root's logical units whatever the zooms between, as of the last layout. Refused while a layout is measuring.
     public Rect2F AbsoluteRect { get; }
 
@@ -1038,7 +1041,7 @@ public sealed class Node
     /// The padding this node lays out with: its own Padding, else its look's, else none.
     public Thickness EffectivePadding { get; }
 
-    /// The look this node shows: its own Style, else the theme's for its StyleSlot, else none.
+    /// The look this node shows: its own Style, else the theme's for its StyleSlot, else none. In no tree yet (Root) it has no theme, so only its own.
     public StyleBox? EffectiveStyle { get; }
 
     /// This node's own enabled switch; default true. A node is enabled (IsEnabled) only if it and every ancestor (through a popup's owner, for popup content) are: a disabled subtree still blocks the pointer where its Hit says, but none of its behaviours hears anything.
@@ -1056,13 +1059,13 @@ public sealed class Node
     /// Whether a pointer can hit this node: Children (the default) tests its children but never the node itself, Self makes it a target that blocks whatever is beneath, and None skips the whole subtree. Independent of paint and of Enabled; input reaches every ancestor of a target whatever theirs says.
     public HitMode Hit { get; set; }
 
-    /// This node's id, unique within its root.
+    /// This node's id, unique within its root, which gives it out as the node joins.
     public NodeId Id { get; }
 
     /// The ink text in this node takes when it sets no colour of its own: from the nearest node up the parent chain, this node included, whose look gives ink (Ink), in that node's current state; null if none does, so the text's style colour applies. Popup content doesn't take its owner's.
     public Color? InheritedInk { get; }
 
-    /// The text style text in this node takes when it sets none of its own: the nearest up the parent chain, this node included (TextStyle, or a look's Text), else the theme's. Popup content doesn't take its owner's.
+    /// The text style text in this node takes when it sets none of its own: the nearest up the parent chain, this node included (TextStyle, or a look's Text), else the theme's. Popup content doesn't take its owner's. Refused in no tree yet, which has no theme.
     public StyleText InheritedTextStyle { get; }
 
     /// Whether this node and every ancestor are Enabled.
@@ -1116,8 +1119,8 @@ public sealed class Node
     /// Which of its parent's slots this node sits in, or null while it has no parent.
     public Slot? ParentSlot { get; }
 
-    /// The tree this node belongs to.
-    public UiRoot Root { get; }
+    /// The tree this node belongs to, for life, or null until it joins one: as it is added, with its subtree, under a node of that tree, takes in a node of that tree itself, is opened there as a popup, or by Join. A subtree is always of one root, or none.
+    public UiRoot? Root { get; }
 
     /// What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (SemanticsOf). Changing it lays nothing out or paints nothing.
     public Semantics? Semantics { get; set; }
@@ -1149,10 +1152,10 @@ public sealed class Node
     /// How many of its parent's units one of this node's units is, 1 by default: CSS zoom. The node itself (its fixed sizes, min and max, padding, style box, painter and text) and its whole subtree lay out in units this many times the parent's, and are drawn, rasterized and hit at that scale, so text stays crisp at any zoom. Its Bounds are in the parent's units, its size observers hear its own; nested zooms multiply, and a popup takes its target's. Not for animation: each change lays out, and text is rasterized again at the new size. Refused on a layer's root. Finite and positive.
     public float Zoom { get; set; }
 
-    /// Appends child, a detached node of the same tree, to the one slot this node's layout has. Refused if it has none or several: name the slot with Add then.
+    /// Appends child, a detached node of the same tree or of none yet, to the one slot this node's layout has. Refused if it has none or several: name the slot with Add then.
     public void Add(Node child);
 
-    /// Appends child, a detached node of the same tree, to slot, one of this node's layout's slots.
+    /// Appends child, a detached node of the same tree or of none yet, to slot, one of this node's layout's slots.
     public void Add(Slot slot, Node child);
 
     /// The children in slot, one of this node's layout's slots.
@@ -1167,7 +1170,7 @@ public sealed class Node
     /// This node's value of property: its own, the nearest ancestor's, or the default.
     public T GetInherited<T>(InheritedProperty<T> property);
 
-    /// Inserts child, a detached node of the same tree, at index among the children in slot, one of this node's layout's slots. A slot that holds one child refuses a second.
+    /// Inserts child, a detached node of the same tree or of none yet, at index among the children in slot, one of this node's layout's slots. A slot that holds one child refuses a second.
     public void Insert(Slot slot, int index, Node child);
 
     /// Whether user's focus is on this node or inside it (through popup owners).
@@ -2051,14 +2054,14 @@ public readonly struct Thickness : IEquatable<Thickness>
 /// What a node shows when a pointer rests on it (Tooltip): text, or content built when it shows. It sits in the theme's tooltip look (Tooltip) in the topmost layer, below the node, takes no pointer and no focus, and goes when the pointer leaves, presses or Escape is pressed. A text tooltip is also the node's description to assistive tech, unless its Semantics gives one.
 public sealed class Tooltip : IEquatable<Tooltip>
 {
-    /// A tooltip showing what content builds, a detached node of the root it's given, each time it shows.
-    public Tooltip(Func<UiRoot, Node> content);
+    /// A tooltip showing what content builds, a detached node, each time it shows.
+    public Tooltip(Func<Node> content);
 
     /// A tooltip showing text, wrapped at the theme's tooltip width.
     public Tooltip(string text);
 
     /// What builds the content, or null for text.
-    public Func<UiRoot, Node>? Content { get; }
+    public Func<Node>? Content { get; }
 
     /// The text shown, or null for built content.
     public string? Text { get; }
@@ -2205,8 +2208,8 @@ public sealed class UiRoot
     /// Adds a layer on top of the existing ones. Names are for diagnostics and must be unique.
     public Layer AddLayer(string name);
 
-    /// Creates a detached node of this tree.
-    public Node CreateNode();
+    /// Makes node and its subtree this tree's, for life, without adding it anywhere: from then on it shows this root's theme, and a style naming a font family this root lacks is refused as it's set. Adding a node, or opening it as a popup, does this itself. A subtree holding a node of another root, or a style this root can't show, is refused, joining none of it. A node already this tree's stays as it is.
+    public void Join(Node node);
 
     /// Brings layout up to date (UpdateLayout), then repaints every node whose draw list is stale (see Painter and Paint). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.
     public void Paint();
@@ -2347,30 +2350,30 @@ public sealed class WheelTurn
 public static class Widgets
 {
     /// A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that input makes activate. Give it a layout, then content as children (a label, an icon, anything).
-    public static Node Button(UiRoot root, InputButton input);
+    public static Node Button(InputButton input);
 
     /// A check box: a node laid out by check (an indicator, then the node's one child as its label) in the theme's check box look, that a pointer hits, navigation can focus, and assistive tech sees as a check box named from its content.
-    public static Node CheckBox(UiRoot root, LayoutCheck check);
+    public static Node CheckBox(LayoutCheck check);
 
     /// A dropdown: a node laid out by dropdown in the theme's dropdown look, that a pointer hits and navigation can focus.
-    public static Node Dropdown<T>(UiRoot root, LayoutDropdown<T> dropdown);
+    public static Node Dropdown<T>(LayoutDropdown<T> dropdown);
 
     /// A label: text in the text style it inherits (its parent's, such as its button's, else the theme's).
-    public static Node Label(UiRoot root, string text);
+    public static Node Label(string text);
 
     /// A panel: a node in the theme's panel look, which a pointer passes through.
-    public static Node Panel(UiRoot root);
+    public static Node Panel();
 
     /// A progress bar: a node laid out by progress, which a pointer passes through.
-    public static Node Progress(UiRoot root, LayoutProgress progress);
+    public static Node Progress(LayoutProgress progress);
 
     /// A radio button: a node laid out by radio (an indicator, then the node's one child as its label) in the theme's radio look, that a pointer hits, navigation can focus, and assistive tech sees as a radio button named from its content. Put it inside its group's node.
-    public static Node Radio<T>(UiRoot root, LayoutRadio<T> radio);
+    public static Node Radio<T>(LayoutRadio<T> radio);
 
     /// A radio group: a node group is bound to (a group binds to one node), whose radio buttons (Radio) go inside it, laid out as the caller likes. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
-    public static Node RadioGroup<T>(UiRoot root, RadioGroup<T> group);
+    public static Node RadioGroup<T>(RadioGroup<T> group);
 
     /// A slider: a node laid out by slider in the theme's slider look, that a pointer hits, navigation can focus, and assistive tech sees as a slider.
-    public static Node Slider(UiRoot root, LayoutSlider slider);
+    public static Node Slider(LayoutSlider slider);
 }
 ```

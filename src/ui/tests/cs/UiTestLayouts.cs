@@ -294,7 +294,7 @@ internal sealed class UiVirtualList : Layout
         {
             if (!realized.ContainsKey(row))
             {
-                Node node = context.Root.CreateNode();
+                Node node = new Node();
                 context.Realize(Slot.Children, node);
                 // A fresh row may be configured freely during this arrange.
                 node.Layout = new UiBox(0, 100, RowHeight, RowHeight);
@@ -493,14 +493,15 @@ internal static class UiTest
 
     public static Node Leaf(UiRoot root, Layout layout)
     {
-        Node node = root.CreateNode();
+        Node node = new Node();
         node.Layout = layout;
+        root.Join(node);
         return node;
     }
 
     public static Node Add(Node parent, Layout? layout)
     {
-        Node node = parent.Root.CreateNode();
+        Node node = new Node();
         node.Layout = layout;
         parent.Add(node);
         return node;

@@ -256,7 +256,7 @@ public sealed partial class UiInput
         {
             throw new ArgumentOutOfRangeException(nameof(action), action, "Not a SemanticAction.");
         }
-        if (node.Root.Input != this)
+        if (node.Root?.Input != this)
         {
             throw new ArgumentException($"UI input: node {node.Id} is in a root this input doesn't serve.", nameof(node));
         }

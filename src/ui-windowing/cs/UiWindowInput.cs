@@ -242,7 +242,7 @@ public sealed class UiWindowInput : IDisposable
         // Semantics first, so on the web the field's element exists, and holds the focus, before the textarea moves into it.
         semantics.Update();
         TextInputState? text = Input.TextInputOf(Input.PrimaryUser);
-        bool here = Input.PrimaryUser.Editing is Node node && Input.SurfaceOf(node.Root) == Surface;
+        bool here = Input.PrimaryUser.Editing is Node node && Input.SurfaceOf(node.Root!) == Surface;
         Window.SetTextInput(here ? text : null);
     }
 

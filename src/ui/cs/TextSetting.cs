@@ -11,7 +11,7 @@ internal sealed record class TextSetting(FontLibrary Library, FontFamily[] Famil
     public static TextSetting Resolve(Node node, StyleText? own, FontFamily[]? families, float? size, float? weight)
     {
         StyleText style = own ?? node.InheritedTextStyle;
-        FontFamily[] chosen = families ?? [node.Root.FamilyOf(style)];
+        FontFamily[] chosen = families ?? [node.Root!.FamilyOf(style)];
         return new TextSetting(chosen[0].Library, chosen, new TextStyle(size ?? style.Size, weight ?? style.Weight), style.Color, own != null);
     }
 

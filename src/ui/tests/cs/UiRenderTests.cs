@@ -104,7 +104,7 @@ public class UiRenderTests
             outline.Height = SizeSpec.Fixed(10);
             outline.Painter = new PainterBox(Color.Transparent, 3, 2, Color.White);
             Layer popups = root.AddLayer("popups");
-            Node tip = root.CreateNode();
+            Node tip = new Node();
             tip.Width = SizeSpec.Fixed(14);
             tip.Height = SizeSpec.Fixed(8);
             tip.Painter = new PainterBox(Color.FromSrgb(0xFFFFFFC0), 3, 0, Color.Black);
@@ -189,21 +189,21 @@ public class UiRenderTests
             Node column = layer.Root;
             column.Layout = new LayoutStack(Axis.Vertical) { Gap = 4 };
             column.Padding = new Thickness(4, 4, 4, 4);
-            Node panel = Widgets.Panel(root);
+            Node panel = Widgets.Panel();
             panel.Padding = new Thickness(4, 2, 4, 2);
             panel.Layout = new LayoutStack(Axis.Vertical);
-            panel.Add(Widgets.Label(root, "Panel"));
+            panel.Add(Widgets.Label("Panel"));
             column.Add(panel);
-            Node row = root.CreateNode();
+            Node row = new Node();
             row.Layout = new LayoutStack(Axis.Horizontal) { Gap = 4 };
             column.Add(row);
             Node[] buttons = new Node[4];
             string[] names = ["Focused", "Hovered", "Pressed", "Disabled"];
             for (int index = 0; index < buttons.Length; index++)
             {
-                buttons[index] = Widgets.Button(root, new InputButton());
+                buttons[index] = Widgets.Button(new InputButton());
                 buttons[index].Layout = new LayoutStack(Axis.Vertical);
-                buttons[index].Add(Widgets.Label(root, names[index]));
+                buttons[index].Add(Widgets.Label(names[index]));
                 row.Add(buttons[index]);
             }
             buttons[1].Tooltip = new Tooltip("A tooltip");
@@ -260,7 +260,7 @@ public class UiRenderTests
             Node columns = layer.Root;
             columns.Layout = new LayoutStack(Axis.Horizontal) { Gap = 8 };
             columns.Padding = new Thickness(4, 4, 4, 4);
-            Node left = root.CreateNode();
+            Node left = new Node();
             left.Layout = new LayoutStack(Axis.Vertical) { Gap = 2 };
             columns.Add(left);
             string[] checks = ["Off", "On", "Disabled"];
@@ -268,43 +268,43 @@ public class UiRenderTests
             {
                 LayoutCheck check = new LayoutCheck();
                 check.Checked.Value = name != "Off";
-                Node box = Widgets.CheckBox(root, check);
-                box.Add(Widgets.Label(root, name));
+                Node box = Widgets.CheckBox(check);
+                box.Add(Widgets.Label(name));
                 box.Enabled = name != "Disabled";
                 left.Add(box);
             }
             RadioGroup<int> group = new RadioGroup<int>(1);
-            Node radios = Widgets.RadioGroup(root, group);
+            Node radios = Widgets.RadioGroup(group);
             radios.Layout = new LayoutStack(Axis.Vertical);
             left.Add(radios);
             for (int index = 0; index < 2; index++)
             {
-                Node radio = Widgets.Radio(root, new LayoutRadio<int>(group, index));
-                radio.Add(Widgets.Label(root, index == 0 ? "First" : "Second"));
+                Node radio = Widgets.Radio(new LayoutRadio<int>(group, index));
+                radio.Add(Widgets.Label(index == 0 ? "First" : "Second"));
                 radios.Add(radio);
             }
-            Node right = root.CreateNode();
+            Node right = new Node();
             right.Layout = new LayoutStack(Axis.Vertical) { Gap = 6 };
             columns.Add(right);
             LayoutSlider slider = new LayoutSlider();
             slider.Value.Value = 0.4;
-            Node sliderNode = Widgets.Slider(root, slider);
+            Node sliderNode = Widgets.Slider(slider);
             right.Add(sliderNode);
-            right.Add(Widgets.Progress(root, new LayoutProgress { Value = 0.6 }));
+            right.Add(Widgets.Progress(new LayoutProgress { Value = 0.6 }));
             LayoutDropdown<int> dropdown = new LayoutDropdown<int>(0) { Options = [new DropdownOption<int>(0, "Dropdown"), new DropdownOption<int>(1, "Other")] };
-            Node dropdownRow = root.CreateNode();
+            Node dropdownRow = new Node();
             dropdownRow.Layout = new LayoutStack(Axis.Horizontal);
-            dropdownRow.Add(Widgets.Dropdown(root, dropdown));
+            dropdownRow.Add(Widgets.Dropdown(dropdown));
             right.Add(dropdownRow);
-            Node scroll = root.CreateNode();
+            Node scroll = new Node();
             scroll.Layout = new LayoutScroll();
             scroll.Height = SizeSpec.Fixed(30);
             scroll.Width = SizeSpec.Fixed(100);
-            Node lines = root.CreateNode();
+            Node lines = new Node();
             lines.Layout = new LayoutStack(Axis.Vertical);
             for (int index = 0; index < 4; index++)
             {
-                lines.Add(Widgets.Label(root, $"Line {index + 1}"));
+                lines.Add(Widgets.Label($"Line {index + 1}"));
             }
             scroll.Add(lines);
             right.Add(scroll);

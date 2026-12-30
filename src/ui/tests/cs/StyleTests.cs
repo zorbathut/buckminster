@@ -35,7 +35,7 @@ public class UiStyleTests : UiInputFixture
 
     private static Color FillOf(Node node)
     {
-        node.Root.Paint();
+        node.Root!.Paint();
         return node.DrawList[0].Fill;
     }
 
@@ -53,7 +53,8 @@ public class UiStyleTests : UiInputFixture
         using FontLibrary fonts = new FontLibrary();
         root.Fonts = fonts;
         Assert.That(() => root.Theme = family, Throws.ArgumentException.With.Message.Contains("Nowhere Sans"));
-        Node node = root.CreateNode();
+        Node node = new Node();
+        root.Join(node);
         Assert.That(() => node.Style = new StyleBox { Padding = new Thickness(-1, 0, 0, 0) }, Throws.ArgumentException.With.Message.Contains($"node {node.Id}"));
     }
 
@@ -224,13 +225,13 @@ public class UiStyleTests : UiInputFixture
 
     private static GlyphRun Run(Node label)
     {
-        label.Root.Paint();
+        label.Root!.Paint();
         return label.DrawList.Single(command => command.Glyphs != null).Glyphs!;
     }
 
     private static Color InkOf(Node label)
     {
-        label.Root.Paint();
+        label.Root!.Paint();
         return label.DrawList.Single(command => command.Glyphs != null).Fill;
     }
 
@@ -284,7 +285,7 @@ public class UiStyleTests : UiInputFixture
     {
         using FontLibrary fonts = new FontLibrary();
         (UiInputRig rig, Node button, Node label) = LabelledButton(fonts, Stately() with { Text = new StyleText { Size = 30 } });
-        Node content = rig.Root.CreateNode();
+        Node content = new Node();
         content.Layout = new LayoutText("menu");
         rig.Layer.Open(content, button, new Placement(button, PlacementSide.Bottom, Align.Start, default, false, false));
         rig.Layout();
@@ -325,7 +326,7 @@ public class UiStyleTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         Node anchor = rig.Box(rig.Page, 0, 0, 10, 10);
-        Node content = rig.Root.CreateNode();
+        Node content = new Node();
         content.Layout = new UiPaintProbe(10, 10);
         content.StyleSlot = StyleSlot.Panel;
         Popup popup = rig.Layer.Open(content, anchor, new Placement(anchor, PlacementSide.Bottom, Align.Start, default, false, false));

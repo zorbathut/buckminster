@@ -113,9 +113,9 @@ public sealed partial class UiInput
 
     private Popup? ShowTooltip(Node target, Tooltip tooltip)
     {
-        UiRoot root = target.Root;
+        UiRoot root = target.Root!;
         StyleTooltip look = root.Theme.Tooltip;
-        Node box = root.CreateNode();
+        Node box = new Node();
         box.StyleSlot = StyleSlot.Tooltip;
         box.Hit = HitMode.None;
         if (tooltip.Text != null)
@@ -125,7 +125,16 @@ public sealed partial class UiInput
         else
         {
             Node? content = null;
-            if (!Call(target, "tooltip content", () => content = tooltip.Content!(root)))
+            bool built = Call(target, "tooltip content", () =>
+            {
+                content = tooltip.Content!();
+                if (content != null && content.Root == null && content.Parent == null)
+                {
+                    // Within the call, so content this root can't show is reported as the app's failure.
+                    root.Join(content);
+                }
+            });
+            if (!built)
             {
                 return null;
             }

@@ -480,7 +480,7 @@ public sealed partial class UiInput
     internal void RequestFocus(UiUser user, Node? node)
     {
         CheckUser(user);
-        if (node != null && (node.Focusable == Focusable.None || node.Root.Input != this))
+        if (node != null && (node.Focusable == Focusable.None || node.Root?.Input != this))
         {
             throw new ArgumentException($"UI input: node {node.Id} can't take focus: it {(node.Focusable == Focusable.None ? "isn't focusable" : "is in a root this input doesn't serve")}.", nameof(node));
         }
@@ -898,7 +898,7 @@ public sealed partial class UiInput
     // A node that can hold focus right now: focusable, in a tree attached here, enabled and clear of any modal. It needn't be placed (a node made this frame); navigation only goes to placed ones.
     private bool CanFocus(Node node)
     {
-        return node.Focusable != Focusable.None && TopOf(node).RootInfo != null && rootSurfaces.ContainsKey(node.Root) && node.IsEnabled && !IsInert(node);
+        return node.Focusable != Focusable.None && TopOf(node).RootInfo != null && rootSurfaces.ContainsKey(node.Root!) && node.IsEnabled && !IsInert(node);
     }
 
     // The placed focusable nodes inside a scope, in tree order (popups opened from inside it are scopes of their own).

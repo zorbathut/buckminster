@@ -53,14 +53,14 @@ internal static class UiWidgetLooks
 
     public static Color[] Fills(Node node)
     {
-        node.Root.Paint();
+        node.Root!.Paint();
         return node.DrawList.Where(command => command.Kind == DrawCommandKind.Box).Select(command => command.Fill).ToArray();
     }
 
     // The rect of the box drawn in `fill`, in the node's coordinates.
     public static Rect2F RectOf(Node node, Color fill)
     {
-        node.Root.Paint();
+        node.Root!.Paint();
         return node.DrawList.Single(command => command.Kind == DrawCommandKind.Box && command.Fill == fill).Rect;
     }
 
@@ -88,7 +88,7 @@ public class UiCheckBoxTests : UiInputFixture
     {
         UiInputRig rig = UiWidgetLooks.Rig(navigation);
         LayoutCheck check = new LayoutCheck();
-        Node node = UiWidgetLooks.Place(rig, Widgets.CheckBox(rig.Root, check), 0, 0, 60, 20);
+        Node node = UiWidgetLooks.Place(rig, Widgets.CheckBox(check), 0, 0, 60, 20);
         rig.Layout();
         rig.Input.Update(0);
         return (rig, node, check);
@@ -154,7 +154,7 @@ public class UiCheckBoxTests : UiInputFixture
         using FontLibrary fonts = new FontLibrary();
         (UiInputRig rig, Node node, LayoutCheck check) = CheckBox();
         rig.Root.Fonts = fonts;
-        node.Add(Widgets.Label(rig.Root, "Sound"));
+        node.Add(Widgets.Label("Sound"));
         check.Checked.Value = true;
         rig.Layout();
         SemanticNode found = rig.Input.SemanticsOf(rig.Surface).Get(SemanticRole.CheckBox, "Sound");
@@ -176,12 +176,12 @@ public class UiRadioTests : UiInputFixture
         UiInputRig rig = UiWidgetLooks.Rig(navigation: true);
         Node before = rig.Button(rig.Page, "before", 0, 0, 40, 10);
         RadioGroup<string> group = new RadioGroup<string>(initial);
-        Node node = UiWidgetLooks.Place(rig, Widgets.RadioGroup(rig.Root, group), 0, 20, 60, 60);
+        Node node = UiWidgetLooks.Place(rig, Widgets.RadioGroup(group), 0, 20, 60, 60);
         node.Layout = new LayoutStack(Axis.Vertical);
         string[] values = ["a", "b", "c"];
         Node[] buttons = values.Select(value =>
         {
-            Node button = Widgets.Radio(rig.Root, new LayoutRadio<string>(group, value));
+            Node button = Widgets.Radio(new LayoutRadio<string>(group, value));
             node.Add(button);
             return button;
         }).ToArray();
@@ -244,12 +244,12 @@ public class UiRadioTests : UiInputFixture
         (UiInputRig rig, RadioGroup<string> group, Node[] buttons, Node _, Node _) = Group("b");
         Node groupNode = group.Node!;
         groupNode.Remove(buttons[1]);
-        Node again = Widgets.Radio(rig.Root, new LayoutRadio<string>(group, "b"));
+        Node again = Widgets.Radio(new LayoutRadio<string>(group, "b"));
         groupNode.Add(again);
         rig.Layout();
         Assert.That(((LayoutRadio<string>)again.Layout!).IsChecked, Is.True);
         Assert.That(((LayoutRadio<string>)buttons[1].Layout!).IsChecked, Is.False, "outside its group's node, a button shows nothing");
-        Assert.Throws<InvalidOperationException>(() => Widgets.RadioGroup(rig.Root, group), "a group binds once");
+        Assert.Throws<InvalidOperationException>(() => Widgets.RadioGroup(group), "a group binds once");
     }
 
     [Test]
@@ -273,7 +273,7 @@ public class UiSliderTests : UiInputFixture
     {
         UiInputRig rig = UiWidgetLooks.Rig(navigation);
         LayoutSlider slider = new LayoutSlider();
-        Node node = UiWidgetLooks.Place(rig, Widgets.Slider(rig.Root, slider), 0, 0, 110, 10);
+        Node node = UiWidgetLooks.Place(rig, Widgets.Slider(slider), 0, 0, 110, 10);
         rig.Layout();
         rig.Input.Update(0);
         return (rig, node, slider);
@@ -427,10 +427,10 @@ public class UiScrollBarTests : UiInputFixture
     {
         UiInputRig rig = UiWidgetLooks.Rig();
         LayoutScroll layout = new LayoutScroll();
-        Node scroll = rig.Root.CreateNode();
+        Node scroll = new Node();
         scroll.Layout = layout;
         UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
-        Node content = rig.Root.CreateNode();
+        Node content = new Node();
         content.Height = SizeSpec.Fixed(400);
         scroll.Add(content);
         rig.Layout();
@@ -459,10 +459,10 @@ public class UiScrollBarTests : UiInputFixture
         UiInputRig rig = UiWidgetLooks.Rig();
         Node under = rig.Box(rig.Page, 0, 0, 200, 200);
         LayoutScroll layout = new LayoutScroll();
-        Node scroll = rig.Root.CreateNode();
+        Node scroll = new Node();
         scroll.Layout = layout;
         UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
-        Node content = rig.Root.CreateNode();
+        Node content = new Node();
         content.Height = SizeSpec.Fixed(400);
         content.Width = SizeSpec.Fixed(20);
         scroll.Add(content);
@@ -531,7 +531,7 @@ public class UiProgressTests : UiInputFixture
     {
         UiInputRig rig = UiWidgetLooks.Rig();
         LayoutProgress progress = new LayoutProgress { Max = 10, Value = 4 };
-        Node node = UiWidgetLooks.Place(rig, Widgets.Progress(rig.Root, progress), 0, 0, 100, 10);
+        Node node = UiWidgetLooks.Place(rig, Widgets.Progress(progress), 0, 0, 100, 10);
         rig.Layout();
         Assert.That(UiWidgetLooks.RectOf(node, UiWidgetLooks.Fill), Is.EqualTo(UiTest.R(0, 0, 40, 10)));
         node.Direction = Direction.Rtl;
@@ -575,9 +575,9 @@ public class UiDropdownTests : UiInputFixture
         rig.Root.Theme = Theme.CreateDefault();
         LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
         // In a row, so it takes the width it asks for.
-        Node row = UiWidgetLooks.Place(rig, rig.Root.CreateNode(), 10, 10, 180, 40);
+        Node row = UiWidgetLooks.Place(rig, new Node(), 10, 10, 180, 40);
         row.Layout = new LayoutStack(Axis.Horizontal);
-        Node node = Widgets.Dropdown(rig.Root, dropdown);
+        Node node = Widgets.Dropdown(dropdown);
         row.Add(node);
         rig.Layout();
         rig.Input.Update(0);
@@ -599,10 +599,10 @@ public class UiDropdownTests : UiInputFixture
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
         LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
-        Node row = UiWidgetLooks.Place(rig, rig.Root.CreateNode(), 10, 10, 180, 40);
+        Node row = UiWidgetLooks.Place(rig, new Node(), 10, 10, 180, 40);
         row.Layout = new LayoutStack(Axis.Horizontal);
         row.Zoom = 0.5f;
-        Node node = Widgets.Dropdown(rig.Root, dropdown);
+        Node node = Widgets.Dropdown(dropdown);
         node.Width = SizeSpec.Fixed(300);
         row.Add(node);
         rig.Layout();

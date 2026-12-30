@@ -161,7 +161,7 @@ public class UiLayoutScopeTests
         ArrangeContext? stashed = null;
         layout.OnArrange = context => stashed = context;
         root.UpdateLayout();
-        Assert.Throws<InvalidOperationException>(() => stashed!.Realize(Slot.Children, root.CreateNode()));
+        Assert.Throws<InvalidOperationException>(() => stashed!.Realize(Slot.Children, new Node()));
     }
 
     [Test]

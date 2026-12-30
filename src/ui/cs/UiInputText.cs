@@ -111,7 +111,7 @@ public sealed partial class UiInput
         {
             throw new InvalidOperationException($"UI input: user {user.Index} has no text source to edit node {node.Id} with.");
         }
-        if (node.Focusable == Focusable.None || node.Root.Input != this)
+        if (node.Focusable == Focusable.None || node.Root?.Input != this)
         {
             throw new ArgumentException($"UI input: node {node.Id} can't be edited: it {(node.Focusable == Focusable.None ? "isn't focusable" : "is in a root this input doesn't serve")}.", nameof(node));
         }
