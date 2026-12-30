@@ -179,6 +179,65 @@ public class RenderBindingTests
         await RenderTest.Settle(context, demesne);
     }
 
+    // Draws the whole of `image` over the whole of `target` through a sampler of `sampling`.
+    private static void DrawTextured(RenderDevice device, RenderTexture image, RenderSamplerDescriptor sampling, RenderTexture target)
+    {
+        using RenderShaderModule module = device.CreateShaderModule(new RenderShaderModuleDescriptor { Code = ShaderBindings.Wgsl });
+        using RenderTextureView imageView = image.CreateView();
+        using RenderSampler sampler = device.CreateSampler(sampling);
+        using RenderBindGroupLayout layout = device.CreateBindGroupLayout(new RenderBindGroupLayoutDescriptor
+        {
+            Entries =
+            [
+                new RenderBindGroupLayoutEntry { Binding = 0, Visibility = RenderShaderStage.Fragment, Texture = new RenderTextureBindingLayout() },
+                new RenderBindGroupLayoutEntry { Binding = 1, Visibility = RenderShaderStage.Fragment, Sampler = new RenderSamplerBindingLayout() },
+            ],
+        });
+        using RenderBindGroup group = device.CreateBindGroup(new RenderBindGroupDescriptor
+        {
+            Layout = layout,
+            Entries = [new RenderBindGroupEntry { Binding = 0, TextureView = imageView }, new RenderBindGroupEntry { Binding = 1, Sampler = sampler }],
+        });
+        // Group 0 is the tint, unused by this pipeline; WebGPU still wants a layout there, and an empty one fits.
+        using RenderBindGroupLayout empty = device.CreateBindGroupLayout(new RenderBindGroupLayoutDescriptor { Entries = [] });
+        using RenderPipelineLayout pipelineLayout = device.CreatePipelineLayout(new RenderPipelineLayoutDescriptor { BindGroupLayouts = [empty, layout] });
+        using RenderPipeline pipeline = device.CreateRenderPipeline(new RenderPipelineDescriptor
+        {
+            Layout = pipelineLayout,
+            Vertex = new RenderVertexState
+            {
+                Module = module,
+                EntryPoint = ShaderBindings.VsTextured,
+                Buffers =
+                [
+                    new RenderVertexBufferLayout
+                    {
+                        ArrayStride = 4 * sizeof(float),
+                        Attributes =
+                        [
+                            new RenderVertexAttribute { Format = RenderVertexFormat.Float32x2, Offset = 0, ShaderLocation = 0 },
+                            new RenderVertexAttribute { Format = RenderVertexFormat.Float32x2, Offset = 2 * sizeof(float), ShaderLocation = 1 },
+                        ],
+                    },
+                ],
+            },
+            Fragment = new RenderFragmentState { Module = module, EntryPoint = ShaderBindings.FsTextured, Targets = [new RenderColorTargetState { Format = TargetFormat }] },
+        });
+        float[] vertices = { -1f, 1f, 0f, 0f, 1f, 1f, 1f, 0f, -1f, -1f, 0f, 1f, 1f, -1f, 1f, 1f };
+        using RenderBuffer vertexBuffer = Upload(device, RenderBufferUsage.Vertex, vertices);
+        using RenderBuffer indexBuffer = Upload(device, RenderBufferUsage.Index, new uint[] { 0, 2, 1, 1, 2, 3 });
+        using RenderBindGroup emptyGroup = device.CreateBindGroup(new RenderBindGroupDescriptor { Layout = empty, Entries = [] });
+        Render(device, target, null, pass =>
+        {
+            pass.SetPipeline(pipeline);
+            pass.SetVertexBuffer(0, vertexBuffer);
+            pass.SetIndexBuffer(indexBuffer, RenderIndexFormat.Uint32);
+            pass.SetBindGroup(0, emptyGroup);
+            pass.SetBindGroup(1, group);
+            pass.DrawIndexed(6);
+        });
+    }
+
     // A 3x2 texture uploaded with a padded row stride, then one texel overwritten at a non-zero origin, sampled nearest across a 6x4 target: each texel covers 2x2 pixels, row 0 on top.
     [Test]
     public async Task WriteTexture_SampledNearest_LandsEachTexelInPlace()
@@ -190,7 +249,6 @@ public class RenderBindingTests
         byte[] pixels;
         // Everything the test made is destroyed before it settles, so the settle sees every call's report.
         {
-            using RenderShaderModule module = device.CreateShaderModule(new RenderShaderModuleDescriptor { Code = ShaderBindings.Wgsl });
             using RenderTexture image = device.CreateTexture(new RenderTextureDescriptor { Width = 3, Height = 2, Format = RenderTextureFormat.Rgba8Unorm, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst });
             // Rows 16 bytes apart, 4 bytes of padding after each row's 3 texels: red, green, blue over white, black, red.
             byte[] texels =
@@ -201,60 +259,8 @@ public class RenderBindingTests
             device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = image, Origin = new RenderOrigin3D() }, texels, new RenderTexelCopyBufferLayout { BytesPerRow = 16 }, new RenderExtent3D { Width = 3, Height = 2 });
             // Bottom-right texel, red, becomes green.
             device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = image, Origin = new RenderOrigin3D { X = 2, Y = 1 } }, new byte[] { 0, 255, 0, 255 }, new RenderTexelCopyBufferLayout(), new RenderExtent3D { Width = 1 });
-            using RenderTextureView imageView = image.CreateView();
-            using RenderSampler sampler = device.CreateSampler(new RenderSamplerDescriptor());
-            using RenderBindGroupLayout layout = device.CreateBindGroupLayout(new RenderBindGroupLayoutDescriptor
-            {
-                Entries =
-                [
-                    new RenderBindGroupLayoutEntry { Binding = 0, Visibility = RenderShaderStage.Fragment, Texture = new RenderTextureBindingLayout() },
-                    new RenderBindGroupLayoutEntry { Binding = 1, Visibility = RenderShaderStage.Fragment, Sampler = new RenderSamplerBindingLayout() },
-                ],
-            });
-            using RenderBindGroup group = device.CreateBindGroup(new RenderBindGroupDescriptor
-            {
-                Layout = layout,
-                Entries = [new RenderBindGroupEntry { Binding = 0, TextureView = imageView }, new RenderBindGroupEntry { Binding = 1, Sampler = sampler }],
-            });
-            // Group 0 is the tint, unused by this pipeline; WebGPU still wants a layout there, and an empty one fits.
-            using RenderBindGroupLayout empty = device.CreateBindGroupLayout(new RenderBindGroupLayoutDescriptor { Entries = [] });
-            using RenderPipelineLayout pipelineLayout = device.CreatePipelineLayout(new RenderPipelineLayoutDescriptor { BindGroupLayouts = [empty, layout] });
-            using RenderPipeline pipeline = device.CreateRenderPipeline(new RenderPipelineDescriptor
-            {
-                Layout = pipelineLayout,
-                Vertex = new RenderVertexState
-                {
-                    Module = module,
-                    EntryPoint = ShaderBindings.VsTextured,
-                    Buffers =
-                    [
-                        new RenderVertexBufferLayout
-                        {
-                            ArrayStride = 4 * sizeof(float),
-                            Attributes =
-                            [
-                                new RenderVertexAttribute { Format = RenderVertexFormat.Float32x2, Offset = 0, ShaderLocation = 0 },
-                                new RenderVertexAttribute { Format = RenderVertexFormat.Float32x2, Offset = 2 * sizeof(float), ShaderLocation = 1 },
-                            ],
-                        },
-                    ],
-                },
-                Fragment = new RenderFragmentState { Module = module, EntryPoint = ShaderBindings.FsTextured, Targets = [new RenderColorTargetState { Format = TargetFormat }] },
-            });
-            float[] vertices = { -1f, 1f, 0f, 0f, 1f, 1f, 1f, 0f, -1f, -1f, 0f, 1f, 1f, -1f, 1f, 1f };
-            using RenderBuffer vertexBuffer = Upload(device, RenderBufferUsage.Vertex, vertices);
-            using RenderBuffer indexBuffer = Upload(device, RenderBufferUsage.Index, new uint[] { 0, 2, 1, 1, 2, 3 });
-            using RenderBindGroup emptyGroup = device.CreateBindGroup(new RenderBindGroupDescriptor { Layout = empty, Entries = [] });
             using RenderTexture texture = Target(device, 6, 4);
-            Render(device, texture, null, pass =>
-            {
-                pass.SetPipeline(pipeline);
-                pass.SetVertexBuffer(0, vertexBuffer);
-                pass.SetIndexBuffer(indexBuffer, RenderIndexFormat.Uint32);
-                pass.SetBindGroup(0, emptyGroup);
-                pass.SetBindGroup(1, group);
-                pass.DrawIndexed(6);
-            });
+            DrawTextured(device, image, new RenderSamplerDescriptor(), texture);
             pixels = await RenderTest.ReadRgba8(context, demesne, texture);
         }
         await RenderTest.Settle(context, demesne);
