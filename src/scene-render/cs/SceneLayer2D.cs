@@ -12,7 +12,7 @@ namespace Buckminster.Scene;
 /// <summary>How a <see cref="SceneLayer2D"/> presents its tree: the colour it fills the tree's viewport with first (null fills nothing, so a layer stacks over another's drawing), whether it snaps to whole pixels as Godot's snap_2d_transforms_to_pixel does, and how images are filtered. The fit is the tree's own, on its <see cref="Camera2D"/>.</summary>
 public sealed record SceneLayer2DSettings(Color? Fill, bool SnapToPixel, RenderFilterMode Filter);
 
-/// <summary>Draws one of the stage's 2D trees into each frame of its main window, clipped to the tree's viewport: a stage layer (<see cref="ModuleStage.AddLayer"/>). It finds the tree by its lineage in the stage's trees each frame, reads it without changing it (<see cref="Scene2DExtractor"/>), and draws its sprites from <see cref="SceneImages"/>. Dispose it before the stage shuts down, as a layer's module does at its own shutdown.</summary>
+/// <summary>Draws one of the stage's 2D trees into each frame of its main window, clipped to the tree's viewport: a stage layer (<see cref="ModuleStage.AddLayer"/>). It finds the tree by its lineage in the stage's trees each frame, reads it without changing it (<see cref="Scene2DExtractor"/>), and draws its sprites from <see cref="SceneImages"/>. The stage's renderer releases what the layer made when it goes, so disposing the layer is for letting that go sooner, once it's off the stage.</summary>
 public sealed class SceneLayer2D : IStageLayer, IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]

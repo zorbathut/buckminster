@@ -2190,7 +2190,7 @@ public sealed class UiInput
     public InputResult Wheel(UiSurface surface, Pointer pointer, Vector2F delta, Vector2F position, KeyModifiers modifiers);
 }
 
-/// Draws UiRoots with an RHL Renderer. Each Draw is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.
+/// Draws UiRoots with an RHL Renderer. Each Draw is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Its GPU objects go with its renderer; disposing it lets go of them sooner. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.
 public sealed class UiRenderer : IDisposable
 {
     /// A UI renderer drawing with renderer.

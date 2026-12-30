@@ -17,7 +17,7 @@ public interface IUsergame
     {
     }
 
-    /// <summary>As the engine shuts down, before any module does, when <see cref="Started"/> completed: the game releases what it made with the modules' resources, such as layers drawing with the stage's renderer. The engine is shutting down, so Engine.Module no longer finds modules: keep what's needed from <see cref="Compose"/> or <see cref="Started"/>. A throw is logged and shutdown goes on. Never guaranteed: a closed browser tab or a killed process runs no shutdown at all.</summary>
+    /// <summary>As the engine shuts down, before any module does, when <see cref="Started"/> completed: the game's last chance to use the modules, such as to save. What it loaded through the stage's renderer goes with the renderer, so it needs no releasing here. The engine is shutting down, so Engine.Module no longer finds modules: keep what's needed from <see cref="Compose"/> or <see cref="Started"/>. A throw is logged and shutdown goes on. Never guaranteed: a closed browser tab or a killed process runs no shutdown at all.</summary>
     void Stopping()
     {
     }

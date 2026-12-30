@@ -4,7 +4,7 @@ using Buckminster.Rll;
 
 namespace Buckminster.Rhl;
 
-/// <summary>The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it owns and everything queued, and refuses any later use; RHL objects must not outlive it. A renderer belongs to its context's thread, except one <see cref="WithoutGpu"/>, which any number of threads may share.</summary>
+/// <summary>The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it made that is still alive, and refuses any later use of it or them, so nothing needs disposing before it; an RHL object's own Dispose does nothing after that. A renderer belongs to its context's thread, except one <see cref="WithoutGpu"/>, which any number of threads may share.</summary>
 public sealed class Renderer : IDisposable
 {
     // WebGPU's minimum uniform buffer offset alignment, which every adapter supports: per-draw parameters sit at multiples of it in a pass's uniform buffer.
@@ -178,7 +178,7 @@ public sealed class Renderer : IDisposable
         Entries.Drain();
     }
 
-    /// <summary>Releases the shader sets with their pipelines and layouts, and everything queued for release. RHL objects still alive keep their GPU objects until the demesne tears down, which reports them as leaks.</summary>
+    /// <summary>Releases everything the renderer made that is still alive: textures, materials, meshes, samplers, depth targets, and the shader sets with their pipelines and layouts. That is the ordinary end for them, so none of it is reported.</summary>
     public void Dispose()
     {
         if (disposed)
@@ -190,15 +190,18 @@ public sealed class Renderer : IDisposable
             throw new InvalidOperationException("the renderer has a pass open; end or abandon it before disposing the renderer");
         }
         disposed = true;
+        Entries.Close();
+        // Each step whatever the one before threw, since a second Dispose does nothing.
+        LoadedEntries.Every<Action>([Entries.Drain, ReleaseShaderSets], step => step());
+    }
+
+    private void ReleaseShaderSets()
+    {
         lock (shaderSetsLock)
         {
-            foreach (ShaderSet set in shaderSets.Values)
-            {
-                set.Release();
-            }
+            LoadedEntries.Every(shaderSets.Values, set => set.Release());
             shaderSets.Clear();
         }
-        Entries.Drain();
     }
 
     internal void PassEnded()

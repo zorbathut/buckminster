@@ -25,7 +25,7 @@ public readonly ref struct StageFrame
         Window = window;
     }
 
-    /// <summary>The stage's renderer, which every layer shares: a layer creates its resources through it, and disposes them before the stage shuts down.</summary>
+    /// <summary>The stage's renderer, which every layer shares: a layer creates its resources through it, and disposes those it's done with mid-run; the rest go with the renderer when the stage shuts down.</summary>
     public Renderer Renderer { get; }
 
     /// <summary>The frame's encoder, for the layer's passes.</summary>

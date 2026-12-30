@@ -38,7 +38,7 @@ public sealed class Scene2DFrame
     public FitResult Fit { get; }
 }
 
-/// The images 2D trees' sprites name by key (Image), which the game reads and decodes itself and registers here: the engine names no files. Each is premultiplied and uploaded the first time a layer draws it, then its pixels are let go. One registry may serve several layers drawing with one renderer; dispose it after them, before the stage's renderer goes.
+/// The images 2D trees' sprites name by key (Image), which the game reads and decodes itself and registers here: the engine names no files. Each is premultiplied and uploaded the first time a layer draws it, then its pixels are let go. One registry may serve several layers drawing with one renderer. The stage's renderer releases the uploaded images when it goes, so disposing the registry is for letting them go sooner, once nothing draws them.
 public sealed class SceneImages : IDisposable
 {
     public SceneImages();
@@ -53,7 +53,7 @@ public sealed class SceneImages : IDisposable
     public void Dispose();
 }
 
-/// Draws one of the stage's 2D trees into each frame of its main window, clipped to the tree's viewport: a stage layer (AddLayer). It finds the tree by its lineage in the stage's trees each frame, reads it without changing it (Scene2DExtractor), and draws its sprites from SceneImages. Dispose it before the stage shuts down, as a layer's module does at its own shutdown.
+/// Draws one of the stage's 2D trees into each frame of its main window, clipped to the tree's viewport: a stage layer (AddLayer). It finds the tree by its lineage in the stage's trees each frame, reads it without changing it (Scene2DExtractor), and draws its sprites from SceneImages. The stage's renderer releases what the layer made when it goes, so disposing the layer is for letting that go sooner, once it's off the stage.
 public sealed class SceneLayer2D : IDisposable, IStageLayer
 {
     /// A layer drawing tree, a lineage among stage's trees, with images.

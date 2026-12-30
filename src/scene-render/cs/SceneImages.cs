@@ -4,7 +4,7 @@ using Buckminster.Rhl;
 
 namespace Buckminster.Scene;
 
-/// <summary>The images 2D trees' sprites name by key (<see cref="Sprite2D.Image"/>), which the game reads and decodes itself and registers here: the engine names no files. Each is premultiplied and uploaded the first time a layer draws it, then its pixels are let go. One registry may serve several layers drawing with one renderer; dispose it after them, before the stage's renderer goes.</summary>
+/// <summary>The images 2D trees' sprites name by key (<see cref="Sprite2D.Image"/>), which the game reads and decodes itself and registers here: the engine names no files. Each is premultiplied and uploaded the first time a layer draws it, then its pixels are let go. One registry may serve several layers drawing with one renderer. The stage's renderer releases the uploaded images when it goes, so disposing the registry is for letting them go sooner, once nothing draws them.</summary>
 public sealed class SceneImages : IDisposable
 {
     // Registered and not yet uploaded.

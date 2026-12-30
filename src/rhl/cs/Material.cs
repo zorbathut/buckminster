@@ -40,6 +40,7 @@ public sealed class Material : IDisposable
     /// <summary>Sets the material parameter `name` (a member of the set's material cbuffer, nested members as `outer.inner`) to `value`, whose size must be the member's: a float for a float, a Vector4 for a float4, a Matrix4x4 written as is for a float4x4.</summary>
     public void Set<T>(string name, T value) where T : unmanaged
     {
+        ObjectDisposedException.ThrowIf(Released, this);
         ShaderSetDocument.ResourceInfo block = ShaderSet.MaterialParameters ?? throw new ArgumentException($"{ShaderSet.Document.Name} has no material parameters, so it has no '{name}'", nameof(name));
         (uint offset, uint size) = Locate(block, name);
         if (size != (uint)Unsafe.SizeOf<T>())
@@ -53,6 +54,7 @@ public sealed class Material : IDisposable
     /// <summary>Sets the texture `name` (a Texture2D of the set) to `texture`.</summary>
     public void SetTexture(string name, Texture texture)
     {
+        ObjectDisposedException.ThrowIf(Released, this);
         Require(name, "texture");
         textures[name] = texture;
         Retire();
@@ -61,6 +63,7 @@ public sealed class Material : IDisposable
     /// <summary>Sets the sampler `name` (a SamplerState of the set) to `sampler`.</summary>
     public void SetSampler(string name, Sampler sampler)
     {
+        ObjectDisposedException.ThrowIf(Released, this);
         Require(name, "sampler");
         samplers[name] = sampler;
         Retire();

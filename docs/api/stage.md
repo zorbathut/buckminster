@@ -25,7 +25,7 @@ public sealed class ModuleStage : IModule, IModuleRender, IModuleStart
     /// The stage's render context; null before the stage initializes and on a run with no windows. Its Status says whether rendering came up.
     public RenderContext? Context { get; }
 
-    /// The stage's renderer, which its layers share: what a game makes its textures, shader sets, materials and meshes with, from its usergame's Started on, and disposes before the stage shuts down. On a run with no windows, and when the GPU failed to start, it has no GPU and only makes them (CanDraw). Throws before the stage has started and once it has shut down.
+    /// The stage's renderer, which its layers share: what a game makes its textures, shader sets, materials and meshes with, from its usergame's Started on. The stage releases whatever is still loaded when it shuts down. On a run with no windows, and when the GPU failed to start, it has no GPU and only makes them (CanDraw). Throws before the stage has started and once it has shut down.
     public Renderer Renderer { get; }
 
     /// The run's scene trees, which the stage starts just before the usergame's Started and ticks each tick before the game's modules. Add the game's trees to it before boot or any time after.
@@ -70,7 +70,7 @@ public readonly struct StageFrame
     /// The frame's height in device pixels.
     public uint Height { get; }
 
-    /// The stage's renderer, which every layer shares: a layer creates its resources through it, and disposes them before the stage shuts down.
+    /// The stage's renderer, which every layer shares: a layer creates its resources through it, and disposes those it's done with mid-run; the rest go with the renderer when the stage shuts down.
     public Renderer Renderer { get; }
 
     /// The frame's color target.

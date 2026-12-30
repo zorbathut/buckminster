@@ -8,7 +8,7 @@ using Buckminster.Rll;
 
 namespace Buckminster.Ui;
 
-/// <summary>Draws <see cref="UiRoot"/>s with an RHL <see cref="Renderer"/>. Each <see cref="Draw"/> is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Dispose it before its renderer: that releases its own GPU objects and every image material it made. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.</summary>
+/// <summary>Draws <see cref="UiRoot"/>s with an RHL <see cref="Renderer"/>. Each <see cref="Draw"/> is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Its GPU objects go with its renderer; disposing it lets go of them sooner. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.</summary>
 public sealed class UiRenderer : IDisposable
 {
     private readonly Renderer renderer;

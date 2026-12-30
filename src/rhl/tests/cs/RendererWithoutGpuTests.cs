@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -172,4 +173,41 @@ public class RendererWithoutGpuTests
         }
         await RenderTest.Settle(context, demesne);
     }
+
+#pragma warning disable CA1416 // The analyzer knows only single-threaded browser-wasm, where blocking throws; [RequiresMultithreading] keeps this test off it.
+    // Another thread disposes the renderer while this one is still loading through it: each creation either works or is refused, and nothing it made stays alive. The loading, which catches the refusal, is on the test's own thread (WAITING.md, dotnet/runtime#138322).
+    [Test]
+    [RequiresMultithreading]
+    public void DisposedWhileAnotherThreadLoads_LeavesNothingAlive()
+    {
+        if (OperatingSystem.IsBrowser())
+        {
+            // WAITING.md ".NET's threaded wasm runtime: finalizable objects made while another thread allocates corrupt the heap".
+            Assert.Ignore("the RHL's objects have finalizers, and .NET's threaded wasm runtime corrupts its heap when such an object is made while another thread allocates");
+        }
+        for (int round = 0; round < 20; ++round)
+        {
+            Renderer renderer = Renderer.WithoutGpu();
+            List<Texture> made = new List<Texture>();
+            using ManualResetEventSlim loading = new ManualResetEventSlim();
+            Thread disposing = new Thread(() =>
+            {
+                loading.Wait();
+                renderer.Dispose();
+            });
+            disposing.Start();
+            Assert.Throws<ObjectDisposedException>(() =>
+            {
+                while (true)
+                {
+                    made.Add(renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.R8Unorm, new byte[1], TextureContents.Data));
+                    loading.Set();
+                }
+            });
+            disposing.Join();
+            Assert.That(made, Is.Not.Empty);
+            Assert.That(made.Where(texture => !texture.IsDisposed), Is.Empty);
+        }
+    }
+#pragma warning restore CA1416
 }

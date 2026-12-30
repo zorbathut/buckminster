@@ -65,7 +65,7 @@ public sealed class ModuleStage : IModule, IModuleStart, IModuleRender
     /// <summary>The stage's render context; null before the stage initializes and on a run with no windows. Its <see cref="RenderContext.Status"/> says whether rendering came up.</summary>
     public RenderContext? Context { get; private set; }
 
-    /// <summary>The stage's renderer, which its layers share: what a game makes its textures, shader sets, materials and meshes with, from its usergame's Started on, and disposes before the stage shuts down. On a run with no windows, and when the GPU failed to start, it has no GPU and only makes them (<see cref="Rhl.Renderer.CanDraw"/>). Throws before the stage has started and once it has shut down.</summary>
+    /// <summary>The stage's renderer, which its layers share: what a game makes its textures, shader sets, materials and meshes with, from its usergame's Started on. The stage releases whatever is still loaded when it shuts down. On a run with no windows, and when the GPU failed to start, it has no GPU and only makes them (<see cref="Rhl.Renderer.CanDraw"/>). Throws before the stage has started and once it has shut down.</summary>
     public Renderer Renderer
     {
         get { return (started ? renderer : null) ?? throw new InvalidOperationException("the stage has no renderer now: it has one from when it has started (the usergame's Started, or a Start of a module that depends on the stage) until it shuts down"); }
@@ -281,13 +281,19 @@ public sealed class ModuleStage : IModule, IModuleStart, IModuleRender
         surface?.Destroy();
         surface = null;
         surfaceAttempted = false;
-        // The layers' modules depend on the stage, so they shut down first and have released what they made with the renderer.
-        renderer?.Dispose();
-        renderer = null;
-        Demesne.Current = null;
-        demesne?.Dispose();
-        demesne = null;
-        Context = null;
+        try
+        {
+            // Releases whatever the game and the layers still have loaded.
+            renderer?.Dispose();
+        }
+        finally
+        {
+            renderer = null;
+            Demesne.Current = null;
+            demesne?.Dispose();
+            demesne = null;
+            Context = null;
+        }
     }
 
     private static string ProjectName()

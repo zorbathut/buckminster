@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 
 namespace Buckminster.Rhl;
@@ -12,6 +13,7 @@ internal sealed class LoadedEntries
     private readonly Dictionary<ulong, LoadedEntry> entries = new Dictionary<ulong, LoadedEntry>();
     private readonly Queue<IDisposable> releases = new Queue<IDisposable>();
     private ulong nextId = 1;
+    private bool closed;
 
     /// <summary>How many GPU objects wait to be released.</summary>
     public int ReleasesQueued
@@ -30,6 +32,8 @@ internal sealed class LoadedEntries
     {
         lock (gate)
         {
+            // Another thread sharing a renderer without a GPU can dispose it at any time.
+            ObjectDisposedException.ThrowIf(closed, typeof(Renderer));
             LoadedEntry entry = new LoadedEntry(nextId++, Present(gpu));
             entries.Add(entry.Id, entry);
             return new LoadedHandle(this, entry);
@@ -67,6 +71,19 @@ internal sealed class LoadedEntries
             entry.Released = true;
             entries.Remove(entry.Id);
             QueueRelease(entry);
+        }
+    }
+
+    /// <summary>Releases every entry left, newest first, since objects are built on earlier ones, and refuses new ones. A handle disposed or finalized after this finds its entry released.</summary>
+    public void Close()
+    {
+        lock (gate)
+        {
+            closed = true;
+            foreach (LoadedEntry entry in entries.Values.OrderByDescending(entry => entry.Id).ToArray())
+            {
+                Release(entry);
+            }
         }
     }
 

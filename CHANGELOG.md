@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 
 - With the stage, `IUsergame.Started`, the scene trees added before it and the first tick wait for the GPU, and events may come before them: the window's, and `Engine.Lifecycle`'s `Suspended`, when a game has nothing loaded to save.
 - Exporting as `web-release-aot-threads`, and `./tool.bat serve --threads`, need `--allow-unsafe-threads`, since a bug in .NET can crash threaded web builds at random.
+- `Material.Set`, `SetTexture` and `SetSampler` refuse a disposed material.
 - Rust: `buckminster_windowing::phone::PhoneApp` takes the host's own ids for keys and mouse buttons as type parameters, beside a finger's.
 - A project's tests no longer get an engine started and stopped around each one, or a check on what their async tests use; a suite that relied on the first adds `[assembly: Buckminster.Tests.EngineScopeAfterEachTest]`.
 
@@ -31,12 +32,14 @@ All notable changes to this project will be documented in this file.
 - An app that the tools run in the iOS Simulator has (dev) after its name.
 - Browsers that can't run threaded web games because of a WebKit bug, Safari 26.2 among them, say so and how to update.
 - The coverage report (`./tool.bat coverage`) is of what Linux desktop can test, the desktop host included, with other platforms' hosts listed apart.
+- A disposed `Renderer` releases every texture, material, mesh, sampler and depth target still loaded.
 - Low-level GPU objects left alive when their demesne is destroyed are reported as a logged warning.
 
 ### Fixed
 
 - UTF-16 license texts garbled in a game's notices.
 - Exports incorrectly refused over build paths inside NuGet packages, as on GitHub's runners.
+- A crash in the renderer after it refused to make a sampler or depth target.
 - In the iOS Simulator, a suspension and return incorrectly reported to a game whose app was hidden before its first frame.
 - Game time incorrectly jumping ahead by up to 8 ticks right after a slow start.
 - Textures garbled, with no error, when given more texel data than their size and format take.

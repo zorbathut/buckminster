@@ -118,7 +118,7 @@ public sealed class Pass : IDisposable
     public void SetScissor(Rect2I rect);
 }
 
-/// The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it owns and everything queued, and refuses any later use; RHL objects must not outlive it. A renderer belongs to its context's thread, except one WithoutGpu, which any number of threads may share.
+/// The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it made that is still alive, and refuses any later use of it or them, so nothing needs disposing before it; an RHL object's own Dispose does nothing after that. A renderer belongs to its context's thread, except one WithoutGpu, which any number of threads may share.
 public sealed class Renderer : IDisposable
 {
     /// A renderer for a context whose initialization is Ready.
@@ -154,7 +154,7 @@ public sealed class Renderer : IDisposable
     /// A texture shaders can sample, with one mip level holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; Texels converts straight colour before upload).
     public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged;
 
-    /// Releases the shader sets with their pipelines and layouts, and everything queued for release. RHL objects still alive keep their GPU objects until the demesne tears down, which reports them as leaks.
+    /// Releases everything the renderer made that is still alive: textures, materials, meshes, samplers, depth targets, and the shader sets with their pipelines and layouts. That is the ordinary end for them, so none of it is reported.
     public void Dispose();
 
     /// The shader set a document (a ShaderSet class's Document constant) describes, compiled the first time it's asked for and the same set after that. Sets live as long as the renderer.

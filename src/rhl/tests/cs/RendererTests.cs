@@ -896,6 +896,72 @@ public class RendererTests
         await RenderTest.Settle(context, demesne);
     }
 
+    // What a game never disposed goes with its renderer: the demesne's teardown would log a warning for any GPU object left, which would fail the test.
+    [Test]
+    public async Task Dispose_ReleasesWhateverIsStillAlive()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 4, 4);
+            Texture texture = White(renderer);
+            Sampler sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            DepthTarget depth = renderer.CreateDepthTarget(4, 4);
+            Mesh quad = UnitQuad(renderer);
+            ShaderSetQuad.Material material = new ShaderSetQuad.Material(renderer);
+            material.SetImage(texture);
+            material.SetImageSampler(sampler);
+            Action<Pass> draw = pass => new Drawable(quad, material).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = Matrix4x4.Identity, DrawTint = Vector4.One });
+            material.SetTint(Vector4.One);
+            Render(renderer, context.Device, target, depth, ModeRequest.None, draw);
+            // Changed since, so one bind group waits for release while its successor is in use.
+            material.SetTint(Vector4.Zero);
+            Render(renderer, context.Device, target, depth, ModeRequest.None, draw);
+            material.SetTint(Vector4.One);
+            Render(renderer, context.Device, target, depth, ModeRequest.None, draw);
+
+            renderer.Dispose();
+            Assert.That(renderer.Entries.ReleasesQueued, Is.EqualTo(0));
+            Assert.That(texture.IsDisposed, Is.True);
+            Assert.Throws<ObjectDisposedException>(() => texture.Write<byte>(new Rect2U(Vector2U.Zero, new Vector2U(1, 1)), new byte[4]));
+            Assert.Throws<ObjectDisposedException>(() => material.SetTint(Vector4.One));
+            Assert.Throws<ObjectDisposedException>(() => material.SetImage(texture));
+            Assert.Throws<ObjectDisposedException>(() => material.SetImageSampler(sampler));
+            Assert.Throws<ObjectDisposedException>(() => ShaderSetQuad.Load(renderer));
+            foreach (IDisposable late in new IDisposable[] { texture, sampler, depth, quad, material, renderer })
+            {
+                Assert.DoesNotThrow(late.Dispose);
+            }
+            Assert.That(renderer.Entries.ReleasesQueued, Is.EqualTo(0));
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // Finalizers keep arriving from their own thread while the renderer goes, and each object is released by one side or the other: one missed is the demesne's warning. On single-threaded web builds finalizers run on a later turn, so nothing races there.
+    [Test]
+    public async Task Dispose_WhileFinalizersRun_MissesNothing()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        for (int round = 0; round < 20; ++round)
+        {
+            Renderer renderer = new Renderer(context);
+            for (int i = 0; i < 20; ++i)
+            {
+                MakeAndDrop(renderer);
+            }
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
+            renderer.Dispose();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            Assert.That(renderer.Entries.ReleasesQueued, Is.EqualTo(0));
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
     // Draws are recorded at End, so a mesh or material disposed after its draw but before End still draws: the release waits for a moment no pass is open.
     [Test]
     public async Task Dispose_AfterDrawBeforeEnd_StillDraws()

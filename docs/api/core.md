@@ -1286,7 +1286,7 @@ public interface IUsergame
     /// Once every module has started, before any ticks or renders and before Engine.IsReady: the game's setup and its loading, which may take as long as it needs, though the system may call an app that takes seconds unresponsive. If a module took several pumps to start (IModuleStart), modules have pumped events before it, Lifecycle's Suspended possibly among them. It never runs when the run ends before that. A throw stops the engine as a module's failed initialization would, and then Stopping isn't called, so fallible work goes first, before anything needs releasing.
     void Started();
 
-    /// As the engine shuts down, before any module does, when Started completed: the game releases what it made with the modules' resources, such as layers drawing with the stage's renderer. The engine is shutting down, so Engine.Module no longer finds modules: keep what's needed from Compose or Started. A throw is logged and shutdown goes on. Never guaranteed: a closed browser tab or a killed process runs no shutdown at all.
+    /// As the engine shuts down, before any module does, when Started completed: the game's last chance to use the modules, such as to save. What it loaded through the stage's renderer goes with the renderer, so it needs no releasing here. The engine is shutting down, so Engine.Module no longer finds modules: keep what's needed from Compose or Started. A throw is logged and shutdown goes on. Never guaranteed: a closed browser tab or a killed process runs no shutdown at all.
     void Stopping();
 }
 
