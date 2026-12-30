@@ -669,13 +669,29 @@ def shipped_packages(assets: dict[str, object]) -> list[tuple[str, str]]:
     return shipped
 
 
-def package_component(package_folders: list[str], name: str, version: str) -> Component:
-    """A NuGet package's notices, identified by its .nuspec's SPDX `<license type="expression">`: its license-like files, which it must carry. Found in the first of `package_folders` holding it, the order NuGet searched them."""
-    owner = f"NuGet package {name} {version}"
+def restored_packages(extensions_dir: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """What the restore in `extensions_dir` (an executable's MSBuildProjectExtensionsPath) recorded in its project.assets.json: the package folders, in the order NuGet searched them, and the packages that ship (shipped_packages)."""
+    with open(os.path.join(extensions_dir, "project.assets.json"), "r", encoding="utf-8") as handle:
+        assets = _json_object(json.load(handle), "project.assets.json")
+    folders = _json_object(assets.get("packageFolders", {}), "project.assets.json's packageFolders")
+    if not folders:
+        raise NoticesError(f"{extensions_dir}/project.assets.json names no package folder")
+    return list(folders), shipped_packages(assets)
+
+
+def package_directory(package_folders: list[str], name: str, version: str) -> str:
+    """Where a restored package is: the first of `package_folders` holding it."""
     candidates = [os.path.join(folder, name.lower(), version.lower()) for folder in package_folders]
     directory = next((candidate for candidate in candidates if os.path.isfile(os.path.join(candidate, f"{name.lower()}.nuspec"))), None)
     if directory is None:
-        raise NoticesError(f"{owner}: no {name.lower()}.nuspec in any package folder the restore used ({', '.join(package_folders)})")
+        raise NoticesError(f"NuGet package {name} {version}: no {name.lower()}.nuspec in any package folder the restore used ({', '.join(package_folders)})")
+    return directory
+
+
+def package_component(package_folders: list[str], name: str, version: str) -> Component:
+    """A NuGet package's notices, identified by its .nuspec's SPDX `<license type="expression">`: its license-like files, which it must carry."""
+    owner = f"NuGet package {name} {version}"
+    directory = package_directory(package_folders, name, version)
     nuspec = os.path.join(directory, f"{name.lower()}.nuspec")
     license = None
     for element in ElementTree.parse(nuspec).getroot().iter():
@@ -707,15 +723,9 @@ NO_GAME = GameNotices(own=None)
 
 def dotnet_notices(extensions_dir: str, title: str) -> str:
     """The .NET half for one executable build, from its restore's project.assets.json and the packs record beside it in `extensions_dir` (its MSBuildProjectExtensionsPath)."""
-    with open(os.path.join(extensions_dir, "project.assets.json"), "r", encoding="utf-8") as handle:
-        assets = _json_object(json.load(handle), "project.assets.json")
-    folders = _json_object(assets.get("packageFolders", {}), "project.assets.json's packageFolders")
-    if not folders:
-        raise NoticesError(f"{extensions_dir}/project.assets.json names no package folder")
-    # In the order NuGet searched them, which project.assets.json keeps.
-    package_folders = list(folders)
+    package_folders, shipped = restored_packages(extensions_dir)
     components = pack_components(read_resolved_packs(os.path.join(extensions_dir, RESOLVED_PACKS_FILE)))
-    components += [package_component(package_folders, name, version) for name, version in shipped_packages(assets)]
+    components += [package_component(package_folders, name, version) for name, version in shipped]
     return render(title, components)
 
 
