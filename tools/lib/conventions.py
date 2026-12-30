@@ -56,10 +56,20 @@ _USING_ITEM_ALIAS = re.compile(r"\bAlias\s*=")
 _CS_COMMENTS = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 
 
+# Where the repository's own Buckminster projects sit, each a directory under one of these, relative to the repo root and '/'-separated: the demos, and the projects that exist to test the engine. The latter are under src/ without being engine code: built from outside the engine, as anyone's project is.
+DEMOS_DIR = "demo"
+TEST_PROJECTS_DIR = "src/test-projects"
+PROJECT_DIRS = (DEMOS_DIR, TEST_PROJECTS_DIR)
+
+
+def _in_project(path: str) -> bool:
+    return path.startswith(tuple(f"{directory}/" for directory in PROJECT_DIRS))
+
+
 def _is_cs_test_code(path: str) -> bool:
     parts = path.split("/")
-    # Engine test projects sit at src/<module>/tests/cs; a project's at demo/<project>/tests/<name>.
-    in_tests = "tests" in parts and ("cs" in parts or parts[0] == "demo")
+    # Engine test projects sit at src/<module>/tests/cs; a project's at tests/<name> in the project.
+    in_tests = "tests" in parts and ("cs" in parts or _in_project(path))
     return path.endswith(".cs") and (in_tests or (len(parts) > 2 and parts[1].startswith("test-support")))
 
 
@@ -123,10 +133,10 @@ def bare_test_violations(files: dict[str, str], allowed: frozenset[str]) -> list
 
 
 def internals_visible_to_violations(files: dict[str, str]) -> list[str]:
-    """Engine assemblies reach each other through public binding- and host-facing APIs (Buckminster.Ffi, Buckminster.Host), never each other's internals: InternalsVisibleTo names only a Buckminster.Tests* assembly. A project's grants to its own tests are its business, so only src/ is checked."""
+    """Engine assemblies reach each other through public binding- and host-facing APIs (Buckminster.Ffi, Buckminster.Host), never each other's internals: InternalsVisibleTo names only a Buckminster.Tests* assembly. A project's grants to its own tests are its business, so only the engine's own code in src/ is checked."""
     violations: list[str] = []
     for path, text in sorted(files.items()):
-        if not path.startswith("src/") or not (path.endswith(_MSBUILD_SUFFIXES) or path.endswith(".cs")):
+        if not path.startswith("src/") or _in_project(path) or not (path.endswith(_MSBUILD_SUFFIXES) or path.endswith(".cs")):
             continue
         code = _COMMENTS.sub(lambda comment: "\n" * comment.group(0).count("\n"), text)
         for pattern in _IVT_GRANTS:
@@ -398,7 +408,7 @@ def isolated_python_violations(files: dict[str, str]) -> list[str]:
 
 
 # The engine, and the engine's own projects, whose tests ride the same harness rules.
-_SOURCE_ROOTS = ("src", "demo")
+_SOURCE_ROOTS = ("src", DEMOS_DIR)
 
 
 def _read_sources(root: str) -> dict[str, str]:

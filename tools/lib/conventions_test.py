@@ -29,10 +29,11 @@ class EngineInitialize(unittest.TestCase):
         self.assertIn(_TEST_FILE, found[0])
 
     def test_a_projects_tests_are_test_code(self) -> None:
-        path = "demo/testproject/tests/Unit/ProbeTests.cs"
-        found = conventions.engine_initialize_violations({path: _cs_test("        Engine.Initialize(EngineScope.ConfigTest, record => { }, modules);")})
-        self.assertEqual(len(found), 1)
-        self.assertIn(path, found[0])
+        for directory in conventions.PROJECT_DIRS:
+            path = f"{directory}/testproject/tests/Unit/ProbeTests.cs"
+            found = conventions.engine_initialize_violations({path: _cs_test("        Engine.Initialize(EngineScope.ConfigTest, record => { }, modules);")})
+            self.assertEqual(len(found), 1, path)
+            self.assertIn(path, found[0])
 
     def test_engine_scope_and_product_code_are_exempt(self) -> None:
         files = {
@@ -121,7 +122,8 @@ class InternalsVisibleTo(unittest.TestCase):
         self.assertEqual(len(conventions.internals_visible_to_violations({"src/core/cs/Buckminster.Core.csproj": '<InternalsVisibleTo Include="Buckminster.TestsHelper" />'})), 1)
 
     def test_a_projects_grants_are_its_own(self) -> None:
-        self.assertEqual(conventions.internals_visible_to_violations({"demo/usergame/Usergame.csproj": '<InternalsVisibleTo Include="Usergame.Tests" />'}), [])
+        for directory in conventions.PROJECT_DIRS:
+            self.assertEqual(conventions.internals_visible_to_violations({f"{directory}/testproject/Test.csproj": '<InternalsVisibleTo Include="Usergame.Tests" />'}), [], directory)
 
 
 class FormatModule(unittest.TestCase):

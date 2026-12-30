@@ -16,10 +16,11 @@
         <PropertyGroup>
             <_BuckminsterFilteredDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'buckminster-refs'))</_BuckminsterFilteredDir>
             <_BuckminsterEngineSource>$([MSBuild]::NormalizeDirectory('$(BuckminsterRoot)', 'src'))</_BuckminsterEngineSource>
+            <_BuckminsterTestProjects>$([MSBuild]::NormalizeDirectory('$(BuckminsterRoot)', 'src', 'test-projects'))</_BuckminsterTestProjects>
         </PropertyGroup>
-        <!-- Every reference built from the engine's src/, packages or not (test support, for the tests), judged by its source project's path, case-insensitively so a path spelled differently can't slip past: an untagged assembly comes back as its own bytes. -->
+        <!-- Every reference built from the engine's src/, packages or not (test support, for the tests), but not the libraries of the projects in src/test-projects/, which are games, judged by its source project's path, case-insensitively so a path spelled differently can't slip past: an untagged assembly comes back as its own bytes. -->
         <ItemGroup>
-            <_BuckminsterFilterInput Include="@(ReferencePathWithRefAssemblies)" Condition="'%(ReferencePathWithRefAssemblies.MSBuildSourceProjectFile)' != '' and $([MSBuild]::NormalizePath('%(ReferencePathWithRefAssemblies.MSBuildSourceProjectFile)').ToLowerInvariant().StartsWith('$(_BuckminsterEngineSource.ToLowerInvariant())'))" />
+            <_BuckminsterFilterInput Include="@(ReferencePathWithRefAssemblies)" Condition="'%(ReferencePathWithRefAssemblies.MSBuildSourceProjectFile)' != '' and $([MSBuild]::NormalizePath('%(ReferencePathWithRefAssemblies.MSBuildSourceProjectFile)').ToLowerInvariant().StartsWith('$(_BuckminsterEngineSource.ToLowerInvariant())')) and !$([MSBuild]::NormalizePath('%(ReferencePathWithRefAssemblies.MSBuildSourceProjectFile)').ToLowerInvariant().StartsWith('$(_BuckminsterTestProjects.ToLowerInvariant())'))" />
         </ItemGroup>
         <!-- A library or its tests always reference the engine, so finding none means the selection above has gone wrong, which would otherwise hide nothing. -->
         <Error Condition="'@(_BuckminsterFilterInput)' == ''" Text="The Buckminster reference filter found no reference built from the engine's src/ ($(_BuckminsterEngineSource)) among $(MSBuildProjectName)'s references, so it would hide nothing; this is a bug in src/RefFilter.targets." />

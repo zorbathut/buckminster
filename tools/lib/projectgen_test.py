@@ -12,6 +12,7 @@ from lib import features
 from lib import androidprocessor
 from lib import appinfo
 from lib import appinfo_test
+from lib import conventions
 from lib import notices
 from lib import projectgen
 from lib import util
@@ -57,6 +58,26 @@ _ANY_PACKAGES = "<packages><li>testgeneral</li></packages>"
 
 def _project_xml(body: str, name: str = "Test Game") -> str:
     return f'<project format="2"><name>{name}</name>{body}</project>'
+
+
+class Discovery(unittest.TestCase):
+    def test_every_projects_dir_is_searched_and_only_for_projects(self) -> None:
+        with tempfile.TemporaryDirectory() as engine:
+            expected: list[str] = []
+            for directory in conventions.PROJECT_DIRS:
+                for name in ("testgame", "testleftovers"):
+                    os.makedirs(os.path.join(engine, *directory.split("/"), name))
+                project = os.path.join(engine, *directory.split("/"), "testgame")
+                with open(os.path.join(project, projectgen.PROJECT_FILE), "w", encoding="utf-8") as handle:
+                    handle.write(_project_xml(_ANY_PACKAGES))
+                expected.append(project)
+            self.assertEqual(projectgen.discover(engine), sorted(expected))
+
+    def test_the_engines_build_settings_stop_short_of_the_test_projects(self) -> None:
+        # MSBuild takes the nearest of each file above a project, so without these the projects would build as engine code, and without a word.
+        for name in ("Directory.Build.props", "Directory.Build.targets"):
+            stop = ElementTree.parse(os.path.join(util.repo_root(), *conventions.TEST_PROJECTS_DIR.split("/"), name)).getroot()
+            self.assertEqual(list(stop), [], f"{name} is there to end the walk, so it imports and sets nothing")
 
 
 class ParseProject(unittest.TestCase):
@@ -640,6 +661,16 @@ class Plan(unittest.TestCase):
             # Lowercased on Windows, where the walk compares normcased paths.
             self.assertIn("test.testsupport.csproj", str(raised.exception).lower())
 
+    def test_a_project_kept_in_the_engine_may_have_libraries_of_its_own(self) -> None:
+        for home in conventions.PROJECT_DIRS:
+            with self.subTest(home=home), tempfile.TemporaryDirectory() as directory:
+                engine = _engine(directory)
+                project = os.path.join(engine, *home.split("/"), "testproject")
+                _write(os.path.join(project, projectgen.PROJECT_FILE), _project_xml(_ANY_PACKAGES))
+                _write(os.path.join(project, "Test.Game.csproj"), _csproj(["libs/Test.Lib.csproj"]))
+                _write(os.path.join(project, "libs", "Test.Lib.csproj"), _csproj([]))
+                projectgen.plan(project, engine)
+
     def test_an_engine_package_reached_through_the_projects_own_csproj_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             engine = _engine(directory)
@@ -755,7 +786,7 @@ class NativeDesktop(unittest.TestCase):
         src = os.path.join(util.repo_root(), "src")
         importers: list[str] = []
         for directory, subdirs, names in os.walk(src):
-            subdirs[:] = sorted(name for name in subdirs if name not in ("bin", "obj", "target", "node_modules"))
+            subdirs[:] = sorted(name for name in subdirs if name not in ("bin", "obj", "target", "node_modules", projectgen.GENERATED_DIR))
             for name in sorted(names):
                 if name.endswith((".csproj", ".props", ".targets")):
                     root = ElementTree.parse(os.path.join(directory, name)).getroot()

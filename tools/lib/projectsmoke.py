@@ -332,7 +332,7 @@ def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector
         host.wait(timeout=_EXIT_TIMEOUT)
     except subprocess.TimeoutExpired:
         asked = "it was asked to quit" if ending is Ending.QUIT else "each of its windows was asked to close"
-        return f"the desktop host was still running {_EXIT_TIMEOUT}s after {asked}: it ignores close requests, which the engine's demos must honor, or its loop hung"
+        return f"the desktop host was still running {_EXIT_TIMEOUT}s after {asked}: it ignores close requests, which the engine's own projects must honor, or its loop hung"
     return None
 
 

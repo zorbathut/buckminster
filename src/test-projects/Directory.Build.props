@@ -1,0 +1,3 @@
+<Project>
+    <!-- Ends MSBuild's walk up from the projects here, so src/Directory.Build.props, the engine's own build settings, doesn't reach them: each builds as a game kept anywhere else does, from its generated glue alone. -->
+</Project>

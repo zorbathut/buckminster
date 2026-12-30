@@ -486,7 +486,7 @@ def _build_shaders() -> int:
     return _build_shader_trees(shadergen.discover_engine_tests(util.repo_root()))
 
 
-# The engine's own projects (demo/*): generate each one's glue and build its solution, which builds its library, tests and executor against the engine projects build-dotnet just built.
+# The engine's own projects (demo/*, src/test-projects/*): generate each one's glue and build its solution, which builds its library, tests and executor against the engine projects build-dotnet just built.
 def _build_projects() -> int:
     for project_dir in projectgen.discover(util.repo_root()):
         try:
@@ -586,7 +586,7 @@ TARGETS = (
     BuildTarget("build-shaders", "the engine tests' shader classes", _build_shaders, compiles_webgpu_sys=False),
     BuildTarget("build-ref-filter", "the reference filter a project's build runs", _build_ref_filter, compiles_webgpu_sys=False),
     BuildTarget("build-dotnet", "the engine's C# solution", _build_dotnet, compiles_webgpu_sys=False),
-    BuildTarget("build-projects", "the engine's projects (demo/*)", _build_projects, compiles_webgpu_sys=False),
+    BuildTarget("build-projects", "the engine's projects (demo/*, src/test-projects/*)", _build_projects, compiles_webgpu_sys=False),
 )
 # What a bare scons builds: the whole tree, but none of the targets only a variant, an export or coverage asks for.
 BUILD_GROUP = "build"
