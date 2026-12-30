@@ -123,7 +123,8 @@ class _DemoDrive:
     def _turned(self) -> None:
         width, height = androidemulator.SCREEN
         for turned, size in ((1, (height, width)), (0, (width, height))):
-            self._device.shell(f"settings put system user_rotation {turned}")
+            # Which turns auto-rotation off too: a device just booted has it back on after its reset.
+            self._device.shell(f"wm user-rotation lock {turned}")
             self._await_but_focus(f"resized to {size[0]}x{size[1]}")
             self._drawing(f"turned-{turned}", size)
 
