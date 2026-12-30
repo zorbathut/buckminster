@@ -244,6 +244,14 @@ Entries are grouped by the project they wait on. A new one goes in its project's
 - **Check:** iOS 26.2 and 26.3 together are below 0.2% of iOS use worldwide on [StatCounter](https://gs.statcounter.com/ios-version-market-share/mobile-tablet/worldwide), whose CSV download lists every version (2.4% in December 2026).
 - **Then:** remove what `git grep -n "303387\|refuseUnseenGrowth\|shared-memory-bug\|growth-"` finds: the check in `src/host-web/cs/wwwroot/Buckminster.Host.Web.lib.module.js`, whose `onRuntimeConfigLoaded` then needs no `async`; the diagnosis in `page-start.js`, and its comment's sentence on a check that is a condition of starting; the `growth-` breakages in `tools/lib/websmoke.py`, with `Breakage.logged`, which only they use; and what the docs say of it (docs/wasm-toolchain.md, ARCHITECTURE.md "Start failure").
 
+### Safari: a thread made while shared memory grows
+
+- **Since:** 2026-12-30.
+- **Waiting on:** WebKit [bug 330591](https://bugs.webkit.org/show_bug.cgi?id=330591) (fixed on main 2026-11-19, 327337@main) in every Safari the threaded web builds support. When one thread grows a shared WebAssembly memory just as another gets its instance of the module, that instance can keep the old size: it runs, until it copies or fills memory past that size, which then traps. Safari 27.3.1 has it, by [another project's measurements](https://github.com/Automattic/kandelo/pull/2184).
+- **What we do meanwhile:** nothing. The demo's memory grew while a worker's instance was being made in 30 of 3,200 cases (200 loads in Safari 27.2 on GitHub's runner), all as the page starts, when the 16 workers load beside the runtime; every load ran on. That is how often the bug has a chance, not how often it struck, which wasn't measured. A game that crashes in Safari with "Out of bounds memory access" soon after its start would be a reason to work around it, as that project does: read `memory.grow(0)` before and after making an instance, and make it again if the two differ.
+- **Check:** the notes of a new Safari, or that project's standalone reproduction in it, linked from its pull request.
+- **Then:** remove this entry, and the workaround if there is one by then.
+
 ### Safari: lost wakeups in workers
 
 - **Since:** 2026-12-14.
