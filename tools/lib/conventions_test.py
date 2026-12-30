@@ -24,14 +24,14 @@ public class ProbeTests
 
 class EngineInitialize(unittest.TestCase):
     def test_test_code_outside_engine_scope_is_flagged(self) -> None:
-        found = conventions.engine_initialize_violations({_TEST_FILE: _cs_test("        Engine.Initialize(EngineScope.ConfigTest, record => { }, modules);")})
+        found = conventions.engine_initialize_violations({_TEST_FILE: _cs_test("        Engine.Initialize(EngineScope.ConfigTest, record => { }, modules);")}, frozenset())
         self.assertEqual(len(found), 1)
         self.assertIn(_TEST_FILE, found[0])
 
     def test_a_projects_tests_are_test_code(self) -> None:
         for directory in conventions.PROJECT_DIRS:
             path = f"{directory}/testproject/tests/Unit/ProbeTests.cs"
-            found = conventions.engine_initialize_violations({path: _cs_test("        Engine.Initialize(EngineScope.ConfigTest, record => { }, modules);")})
+            found = conventions.engine_initialize_violations({path: _cs_test("        Engine.Initialize(EngineScope.ConfigTest, record => { }, modules);")}, frozenset())
             self.assertEqual(len(found), 1, path)
             self.assertIn(path, found[0])
 
@@ -41,7 +41,15 @@ class EngineInitialize(unittest.TestCase):
             "src/host-desktop/cs/HostDesktop.cs": "Engine.Initialize(config, sink, modules);",
             "demo/testproject/Main.cs": "Engine.Initialize(config, sink, modules);",
         }
-        self.assertEqual(conventions.engine_initialize_violations(files), [])
+        self.assertEqual(conventions.engine_initialize_violations(files, frozenset()), [])
+
+    def test_a_listed_file_passes_until_it_stops_calling_it(self) -> None:
+        path = f"{conventions.TEST_PROJECTS_DIR}/testproject/tests/Shared/Engine.cs"
+        self.assertEqual(conventions.engine_initialize_violations({path: "Engine.Initialize(config, sink, modules);"}, frozenset({path})), [])
+        for files in ({path: _cs_test("")}, {}):
+            found = conventions.engine_initialize_violations(files, frozenset({path}))
+            self.assertEqual(len(found), 1)
+            self.assertIn("stale", found[0])
 
 
 class EngineScopeAfterEach(unittest.TestCase):

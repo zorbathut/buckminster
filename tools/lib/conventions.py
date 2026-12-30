@@ -1,12 +1,14 @@
-"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope, each project's test assembly carries [EngineScopeAfterEachTest], raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, no public static conversion is named result-last (`XToY`), every Python the tools start with -I also passes -X utf8, emcc's extra flags quote what they splice in, and Rust never bakes in its crate's dir. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
+"""Source conventions `./tool.bat check` enforces, because review let them slip: C# tests call Engine.Initialize only through EngineScope or in a named suite that shares one engine, each project's test assembly carries [EngineScopeAfterEachTest], raw (unchecked) log sinks appear only in named tests whose subject is the sink, every Rust test runs under the strict log guard, engine assemblies grant InternalsVisibleTo only to tests, no file in a Buckminster.* namespace has a file-level `using Godot;`, emscripten JS library functions declare their signatures, no public static conversion is named result-last (`XToY`), every Python the tools start with -I also passes -X utf8, emcc's extra flags quote what they splice in, and Rust never bakes in its crate's dir. Each rule is a pure function over {repo-relative path: text}, so the tests in conventions_test.py can feed it fixtures."""
 
 import html
 import os
 import re
 import shlex
 
-# The one file in C# test code that may call Engine.Initialize: EngineScope is the only way tests run an engine cycle.
+# EngineScope, the one way the engine's own tests run an engine cycle.
 _ENGINE_INITIALIZE_HOME = "src/test-support/cs/EngineScope.cs"
+# The other files in C# test code that may call Engine.Initialize: a suite that shares one engine, with a sink of its own.
+ENGINE_INITIALIZE_ALLOWED: frozenset[str] = frozenset({"src/test-projects/usergame/tests/SharedEngine/SharedEngine.cs"})
 
 # (file, test method) pairs allowed to call EngineScope.CreateSinkRaw: tests whose subject is the sink itself (a throwing sink, residue rejection, records drained between cycles). Entries name the enclosing member, so listing a helper would exempt all its callers; list tests only.
 CREATE_SINK_RAW_ALLOWED: frozenset[tuple[str, str]] = frozenset({
@@ -27,7 +29,10 @@ BARE_TEST_ALLOWED: frozenset[str] = frozenset({
 })
 
 # The test projects of this repo's own projects that run without [EngineScopeAfterEachTest], because their tests run in parallel or share an engine.
-ENGINE_SCOPE_AFTER_EACH_EXEMPT: frozenset[str] = frozenset()
+ENGINE_SCOPE_AFTER_EACH_EXEMPT: frozenset[str] = frozenset({
+    "src/test-projects/usergame/tests/NoEngine",
+    "src/test-projects/usergame/tests/SharedEngine",
+})
 
 _ENGINE_SCOPE_AFTER_EACH = re.compile(r"^\[assembly:\s*(?:Buckminster\.Tests\.)?EngineScopeAfterEachTest(?:Attribute)?\]", re.M)
 _ENGINE_INITIALIZE = re.compile(r"\bEngine\.Initialize\(")
@@ -89,14 +94,17 @@ def _enclosing_member(lines: list[str], index: int) -> str | None:
     return None
 
 
-def engine_initialize_violations(files: dict[str, str]) -> list[str]:
+def engine_initialize_violations(files: dict[str, str], allowed: frozenset[str]) -> list[str]:
     violations: list[str] = []
+    for path in sorted(allowed):
+        if not _ENGINE_INITIALIZE.search(files.get(path, "")):
+            violations.append(f"{path}: stale ENGINE_INITIALIZE_ALLOWED entry (tools/lib/conventions.py): it no longer calls Engine.Initialize")
     for path, text in sorted(files.items()):
-        if not _is_cs_test_code(path) or path == _ENGINE_INITIALIZE_HOME:
+        if not _is_cs_test_code(path) or path == _ENGINE_INITIALIZE_HOME or path in allowed:
             continue
         for number, line in enumerate(text.splitlines(), start=1):
             if _ENGINE_INITIALIZE.search(line):
-                violations.append(f"{path}:{number}: Engine.Initialize in test code; run the cycle through EngineScope (src/test-support/cs/EngineScope.cs), whose strict sink fails the test on unexpected Warn/Error records")
+                violations.append(f"{path}:{number}: Engine.Initialize in test code; run the cycle through EngineScope (src/test-support/cs/EngineScope.cs), whose strict sink fails the test on unexpected Warn/Error records, or list the file in ENGINE_INITIALIZE_ALLOWED (tools/lib/conventions.py) if its suite shares one engine")
     return violations
 
 
@@ -477,4 +485,4 @@ def _read_tools(root: str) -> dict[str, str]:
 
 def violations(root: str) -> list[str]:
     files = _read_sources(root) | _read_api_dumps(root) | _read_tools(root)
-    return engine_initialize_violations(files) + engine_scope_after_each_violations(files, ENGINE_SCOPE_AFTER_EACH_EXEMPT) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files) + manifest_dir_violations(files) + emcc_flag_quoting_violations(files) + isolated_python_violations(files)
+    return engine_initialize_violations(files, ENGINE_INITIALIZE_ALLOWED) + engine_scope_after_each_violations(files, ENGINE_SCOPE_AFTER_EACH_EXEMPT) + create_sink_raw_violations(files, CREATE_SINK_RAW_ALLOWED) + bare_test_violations(files, BARE_TEST_ALLOWED) + internals_visible_to_violations(files) + godot_using_violations(files) + js_library_signature_violations(files) + format_module_violations(files) + conversion_name_violations(files, CONVERSION_NAME_ALLOWED) + git_ls_files_violations(files) + manifest_dir_violations(files) + emcc_flag_quoting_violations(files) + isolated_python_violations(files)

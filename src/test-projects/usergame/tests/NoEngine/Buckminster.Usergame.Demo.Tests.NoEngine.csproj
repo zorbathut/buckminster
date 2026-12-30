@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Tests that run in parallel with no engine, beside a few that each run one (ARCHITECTURE.md "A project's tests"). -->
+    <Import Project="../../.buckminster/ProjectTests.props" />
+
+    <PropertyGroup>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+</Project>
