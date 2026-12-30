@@ -87,5 +87,14 @@ class Refusals(unittest.TestCase):
         records = reader.parse("<test><r/><r/></test>", "test", None)
         self.assertEqual(len(reader.records(records, "r", "")), 2)
 
+    def test_a_path_stays_inside_its_folder(self) -> None:
+        reader = _reader()
+
+        def path(value: str) -> str:
+            return reader.inner_path(reader.parse(f"<file>{value}</file>", "file", None), "the place", "the project's folder")
+
+        self.assertEqual(path(" art/a b.png "), "art/a b.png")
+        self._assert_refused({value: (lambda value=value: path(value), "the project's folder") for value in ("/a.png", "../a.png", "art/../../a.png", "art\\a.png", "C:/a.png", "./a.png", "art//a.png", "art/")})
+
 if __name__ == "__main__":
     unittest.main()

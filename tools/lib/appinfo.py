@@ -90,10 +90,7 @@ def parse(reader: strictxml.Reader, element: ElementTree.Element) -> App:
 
 def _parse_icon(reader: strictxml.Reader, element: ElementTree.Element) -> Icon:
     where = "<app>, <icon>"
-    layers = {name: reader.text(field, where) for name, field in reader.fields(element, {"foreground", "background"}, set(), "<app>").items()}
-    for name, path in layers.items():
-        if "\\" in path or ":" in path or any(part in ("", ".", "..") for part in path.split("/")):
-            raise reader.fail_at(where, f"<{name}>{path}</{name}> must be a file's path from the project's folder, inside it, with / between folders")
+    layers = {name: reader.inner_path(field, where, "the project's folder") for name, field in reader.fields(element, {"foreground", "background"}, set(), "<app>").items()}
     return Icon(foreground=layers["foreground"], background=layers["background"])
 
 

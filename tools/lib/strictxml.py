@@ -88,6 +88,13 @@ class Reader:
             raise self.fail_at(where, f"<{element.tag}> is empty")
         return value
 
+    def inner_path(self, element: ElementTree.Element, where: str, folder: str) -> str:
+        """A leaf field naming a file inside `folder` (as messages call it), relative to it, with / between folders on every platform."""
+        path = self.text(element, where)
+        if "\\" in path or ":" in path or any(part in ("", ".", "..") for part in path.split("/")):
+            raise self.fail_at(where, f"<{element.tag}>{path}</{element.tag}> must be a file's path from {folder}, inside it, with / between folders")
+        return path
+
     def _leaf(self, element: ElementTree.Element, where: str) -> str:
         """A leaf's trimmed text, possibly empty: one line, since element text keeps the line breaks an attribute's value would have normalized away."""
         self._refuse_attributes(element, where)
