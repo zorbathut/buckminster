@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using NUnit.Framework;
-using NUnit.Framework.Interfaces;
-using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
@@ -22,32 +20,17 @@ public sealed class EngineScope : IDisposable
         Disposing,
     }
 
-    private sealed class Expectation
-    {
-        public readonly LogLevel Level;
-        public readonly Func<LogRecord, bool> Match;
-        public readonly string DeclaredAt;
-        public bool Met;
-
-        public Expectation(LogLevel level, Func<LogRecord, bool> match, string declaredAt)
-        {
-            Level = level;
-            Match = match;
-            DeclaredAt = declaredAt;
-        }
-    }
-
     // False only for CreateSinkRaw scopes, whose sink is the caller's own.
     private readonly bool strict;
     private readonly Action<LogRecord>? observe;
     // Volatile because drains on other threads (concurrent demesnes) read it.
     private volatile Phase phase = Phase.Initializing;
     private bool disposed;
-    // Guards the three lists below, for the same reason. Initialize's residue goes to its own list, since it fails the construction rather than the test body.
+    // Guards the three collections below, for the same reason. Initialize's residue goes to its own list, since it fails the construction rather than the test body.
     private readonly object gate = new object();
     private readonly List<LogRecord> failures = new List<LogRecord>();
     private readonly List<LogRecord> residue = new List<LogRecord>();
-    private readonly List<Expectation> expectations = new List<Expectation>();
+    private readonly LogExpectations expectations = new LogExpectations();
 
     // An observer sees every record that reaches the sink, at every level, after the strict check has classified it; an exception it throws propagates like a sink exception.
     public EngineScope(IReadOnlyList<IModule>? modules = null, EngineConfig? config = null, Action<LogRecord>? observe = null)
@@ -87,17 +70,13 @@ public sealed class EngineScope : IDisposable
     // Declares one Warn or Error record this test emits deliberately. Each arriving record consumes the first-declared unmet expectation it satisfies, so declare before the emitting call; one expectation absorbs one record, from now through Shutdown. Prefer matching on level plus category or file, and use the message only where those are ambiguous. Unmet expectations fail the test at Dispose.
     public void Expect(LogLevel level, Func<LogRecord, bool> match, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        if (level != LogLevel.Error && level != LogLevel.Warn)
-        {
-            throw new ArgumentOutOfRangeException(nameof(level), level, "Expect takes Warn or Error; records below Warn never fail a test, so there is nothing to declare");
-        }
         if (!strict)
         {
             throw new InvalidOperationException("a CreateSinkRaw scope checks nothing, so it has nothing to expect");
         }
         lock (gate)
         {
-            expectations.Add(new Expectation(level, match, $"{file}:{line}"));
+            expectations.Add(level, match, file, line);
         }
     }
 
@@ -133,30 +112,20 @@ public sealed class EngineScope : IDisposable
                 {
                     reports.Add((Describe(record), record.Trace));
                 }
-                foreach (Expectation expectation in expectations)
+                foreach (string unmet in expectations.Unmet())
                 {
-                    if (!expectation.Met)
-                    {
-                        reports.Add(($"no {expectation.Level} record matched the EngineScope expectation declared at {expectation.DeclaredAt}", null));
-                    }
+                    reports.Add((unmet, null));
                 }
                 failures.Clear();
-                expectations.Clear();
             }
-            foreach ((string message, string? trace) in reports)
-            {
-                // NUnit's own Assert.Fail recording path, minus the throw: the result fails without replacing whatever is unwinding.
-                TestExecutionContext.CurrentContext.CurrentResult.RecordAssertion(AssertionStatus.Failed, message, trace);
-                // The runner's summary shows only the primary failure when it is a failed Assert, so each failure also goes to the console.
-                TestContext.Error.WriteLine(message);
-            }
+            TestFailures.Record(false, reports);
         }
     }
 
     private void SinkStrict(LogRecord record)
     {
         bool unexpected = false;
-        if (record.Level == LogLevel.Error || record.Level == LogLevel.Warn)
+        if (LogExpectations.Fails(record.Level))
         {
             lock (gate)
             {
@@ -164,7 +133,7 @@ public sealed class EngineScope : IDisposable
                 {
                     residue.Add(record);
                 }
-                else if (!Consume(record))
+                else if (!expectations.Consume(record))
                 {
                     failures.Add(record);
                     unexpected = true;
@@ -176,20 +145,6 @@ public sealed class EngineScope : IDisposable
         {
             throw new AssertionException(Describe(record));
         }
-    }
-
-    // Caller holds gate.
-    private bool Consume(LogRecord record)
-    {
-        foreach (Expectation expectation in expectations)
-        {
-            if (!expectation.Met && expectation.Level == record.Level && expectation.Match(record))
-            {
-                expectation.Met = true;
-                return true;
-            }
-        }
-        return false;
     }
 
     private static string Describe(LogRecord record)

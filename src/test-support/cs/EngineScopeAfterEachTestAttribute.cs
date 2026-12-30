@@ -1,7 +1,6 @@
 using System;
 using NUnit.Framework;
 using NUnit.Framework.Interfaces;
-using NUnit.Framework.Internal;
 
 namespace Buckminster.Tests;
 
@@ -36,23 +35,11 @@ public sealed class EngineScopeAfterEachTestAttribute : Attribute, ITestAction
         {
             // An engine the test left running: shut it down so the leak fails this test alone instead of cascading through every later one.
             Engine.Shutdown();
-            Record(resultCompleted, $"the test left an engine initialized (open every engine through a using EngineScope), or the suite runs tests in parallel or on a shared engine, which [EngineScopeAfterEachTest] can't be used with: {exception.Message}");
+            TestFailures.Record(resultCompleted, new[] { ($"the test left an engine initialized (open every engine through a using EngineScope), or the suite runs tests in parallel or on a shared engine, which [EngineScopeAfterEachTest] can't be used with: {exception.Message}", (string?)null) });
         }
         catch (AssertionException exception)
         {
-            Record(resultCompleted, exception.Message);
+            TestFailures.Record(resultCompleted, new[] { (exception.Message, (string?)null) });
         }
-    }
-
-    // Recorded, not thrown, as EngineScope.Dispose does, so a test that already failed keeps its own failure as the primary one. After the body NUnit has already derived the result from its assertions, so a test that hadn't failed gets it derived again; one that had keeps its primary failure, and the message still reaches the console.
-    private static void Record(bool resultCompleted, string message)
-    {
-        TestResult result = TestExecutionContext.CurrentContext.CurrentResult;
-        result.RecordAssertion(AssertionStatus.Failed, message);
-        if (resultCompleted && result.ResultState.Status != TestStatus.Failed)
-        {
-            result.RecordTestCompletion();
-        }
-        TestContext.Error.WriteLine(message);
     }
 }
