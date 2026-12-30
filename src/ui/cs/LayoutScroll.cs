@@ -168,18 +168,18 @@ public sealed class LayoutScroll : Layout
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
-            return [NodeSlot.Content];
+            return [Slot.Content];
         }
     }
 
     /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
-        LayoutChildren slot = context.Children(NodeSlot.Content);
+        LayoutChildren slot = context.Children(Slot.Content);
         if (slot.Count == 0)
         {
             return default;
@@ -193,7 +193,7 @@ public sealed class LayoutScroll : Layout
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        LayoutChildren slot = context.Children(NodeSlot.Content);
+        LayoutChildren slot = context.Children(Slot.Content);
         if (slot.Count == 0)
         {
             return default;
@@ -205,7 +205,7 @@ public sealed class LayoutScroll : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        LayoutChildren slot = context.Children(NodeSlot.Content);
+        LayoutChildren slot = context.Children(Slot.Content);
         if (slot.Count == 0)
         {
             viewportWidth = size.X;

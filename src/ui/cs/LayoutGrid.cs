@@ -126,26 +126,26 @@ public sealed class LayoutGrid : Layout
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
-            return [NodeSlot.Items];
+            return [Slot.Children];
         }
     }
 
     /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
-        Track[] tracks = ColumnTracks(context.Children(NodeSlot.Items));
+        Track[] tracks = ColumnTracks(context.Children(Slot.Children));
         return Sum(tracks, columnGap);
     }
 
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        float[] columnSizes = Distribute(ColumnTracks(context.Children(NodeSlot.Items)), width, columnGap);
-        Track[] rowTracks = RowTracks(context.Children(NodeSlot.Items), columnSizes);
+        float[] columnSizes = Distribute(ColumnTracks(context.Children(Slot.Children)), width, columnGap);
+        Track[] rowTracks = RowTracks(context.Children(Slot.Children), columnSizes);
         Extent sum = Sum(rowTracks, rowGap);
         return new ExtentHeight(sum.Min, sum.Natural, null);
     }
@@ -153,9 +153,9 @@ public sealed class LayoutGrid : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        float[] columnSizes = Distribute(ColumnTracks(context.Children(NodeSlot.Items)), size.X, columnGap);
-        float[] rowSizes = Distribute(RowTracks(context.Children(NodeSlot.Items), columnSizes), size.Y, rowGap);
-        LayoutChildren children = context.Children(NodeSlot.Items);
+        float[] columnSizes = Distribute(ColumnTracks(context.Children(Slot.Children)), size.X, columnGap);
+        float[] rowSizes = Distribute(RowTracks(context.Children(Slot.Children), columnSizes), size.Y, rowGap);
+        LayoutChildren children = context.Children(Slot.Children);
         for (int i = 0; i < children.Count; i++)
         {
             LayoutChild child = children[i];

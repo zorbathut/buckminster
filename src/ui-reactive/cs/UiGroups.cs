@@ -144,7 +144,7 @@ internal sealed class UiStateEntry : UiEntry
 // The children a run gave one slot of one node, in order; reconciled against the node's children once the run is done.
 internal sealed class UiFrame
 {
-    public UiFrame(Node parent, NodeSlot slot)
+    public UiFrame(Node parent, Slot slot)
     {
         Parent = parent;
         Slot = slot;
@@ -153,7 +153,7 @@ internal sealed class UiFrame
     public Node Parent { get; }
 
     // The slot as its node's layout declares it this run: a swap may keep the name but change whether it holds a list.
-    public NodeSlot Slot;
+    public Slot Slot;
 
     public List<Node> Children { get; } = new List<Node>();
 
@@ -286,7 +286,7 @@ internal class UiGroup : UiEntry
 // A widget's content in one slot of its node or of a node beneath it (UiWidget.Open).
 internal sealed class UiContentGroup : UiGroup
 {
-    public UiContentGroup(Node into, NodeSlot slot)
+    public UiContentGroup(Node into, Slot slot)
     {
         Into = into;
         Slot = slot;
@@ -294,7 +294,7 @@ internal sealed class UiContentGroup : UiGroup
 
     public Node Into { get; }
 
-    public NodeSlot Slot { get; }
+    public Slot Slot { get; }
 }
 
 // A component's group: its body, whose method is its kind, and the arguments it last ran with.

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Buckminster;
 
-/// <summary>A named place for a node's children, holding one child or a list. A kind of node declares the slots it has (<see cref="NodeBase{TNode}.DeclareSlots"/>), and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; <see cref="Children"/> is the name the engine's kinds use for a plain list.</summary>
+/// <summary>A named place for a node's children, holding one child or a list. A kind of node declares the slots it has (<see cref="NodeBase{TNode}.DeclareSlots"/>), and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; <see cref="Children"/> and <see cref="Content"/> are the names the engine's kinds use.</summary>
 public sealed class Slot : IEquatable<Slot>
 {
     private Slot(string name, bool many)
@@ -27,6 +27,9 @@ public sealed class Slot : IEquatable<Slot>
 
     /// <summary>The list of children a plain container holds.</summary>
     public static Slot Children { get; } = Many("children");
+
+    /// <summary>The one child a kind shows as its content: what a scroll view scrolls, a check box's label.</summary>
+    public static Slot Content { get; } = One("content");
 
     /// <summary>The slot's name, unique among its kind's slots.</summary>
     public string Name { get; }

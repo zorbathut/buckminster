@@ -657,11 +657,14 @@ public sealed class RngStream
     public ulong NextUInt64();
 }
 
-/// A named place for a node's children, holding one child or a list. A kind of node declares the slots it has (DeclareSlots), and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; Children is the name the engine's kinds use for a plain list.
+/// A named place for a node's children, holding one child or a list. A kind of node declares the slots it has (DeclareSlots), and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; Children and Content are the names the engine's kinds use.
 public sealed class Slot : IEquatable<Slot>
 {
     /// The list of children a plain container holds.
     public static Slot Children { get; }
+
+    /// The one child a kind shows as its content: what a scroll view scrolls, a check box's label.
+    public static Slot Content { get; }
 
     /// Whether the slot holds any number of children rather than at most one.
     public bool IsMany { get; }

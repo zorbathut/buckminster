@@ -90,7 +90,7 @@ internal static class IndicatorRow
     public static Extent MeasureWidth(MeasureContext context, StyleIndicator style)
     {
         float lead = style.Size;
-        LayoutChildren slot = context.Children(NodeSlot.Content);
+        LayoutChildren slot = context.Children(Slot.Content);
         if (slot.Count == 0)
         {
             return new Extent(lead, lead);
@@ -102,7 +102,7 @@ internal static class IndicatorRow
 
     public static ExtentHeight MeasureHeight(MeasureContext context, float width, StyleIndicator style)
     {
-        LayoutChildren slot = context.Children(NodeSlot.Content);
+        LayoutChildren slot = context.Children(Slot.Content);
         if (slot.Count == 0)
         {
             return new ExtentHeight(style.Size, style.Size, null);
@@ -116,7 +116,7 @@ internal static class IndicatorRow
 
     public static void Arrange(ArrangeContext context, Vector2F size, StyleIndicator style)
     {
-        LayoutChildren slot = context.Children(NodeSlot.Content);
+        LayoutChildren slot = context.Children(Slot.Content);
         if (slot.Count == 0)
         {
             return;

@@ -51,18 +51,18 @@ public sealed class LayoutStack : Layout
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
-            return [NodeSlot.Items];
+            return [Slot.Children];
         }
     }
 
     /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
-        LayoutChildren children = context.Children(NodeSlot.Items);
+        LayoutChildren children = context.Children(Slot.Children);
         float min = 0;
         float natural = 0;
         for (int i = 0; i < children.Count; i++)
@@ -91,7 +91,7 @@ public sealed class LayoutStack : Layout
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        LayoutChildren children = context.Children(NodeSlot.Items);
+        LayoutChildren children = context.Children(Slot.Children);
         int count = children.Count;
         float min = 0;
         float natural = 0;
@@ -121,7 +121,7 @@ public sealed class LayoutStack : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        LayoutChildren children = context.Children(NodeSlot.Items);
+        LayoutChildren children = context.Children(Slot.Children);
         int count = children.Count;
         float[] sizes = new float[count];
         if (axis == Axis.Horizontal)

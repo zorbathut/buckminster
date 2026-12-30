@@ -57,11 +57,11 @@ public sealed class LayoutCheck : Layout
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
-            return [NodeSlot.Content];
+            return [Slot.Content];
         }
     }
 

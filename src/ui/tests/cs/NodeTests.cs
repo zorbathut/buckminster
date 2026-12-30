@@ -80,7 +80,7 @@ public class UiTreeTests
         Node a = UiTest.Add(row, new UiBox(0, 10, 0, 10));
         Node b = UiTest.Add(row, new UiBox(0, 20, 0, 10));
         Node c = UiTest.Leaf(root, new UiBox(0, 30, 0, 10));
-        row.Insert(NodeSlot.Items, 0, c);
+        row.Insert(Slot.Children, 0, c);
         root.UpdateLayout();
         Assert.That(a.Bounds.Min.X, Is.EqualTo(30));
         row.Move(c, 2);

@@ -100,11 +100,11 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
-            return [NodeSlot.Items];
+            return [Slot.Children];
         }
     }
 
@@ -140,7 +140,7 @@ public sealed class LayoutPin : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        LayoutChildren children = context.Children(NodeSlot.Items);
+        LayoutChildren children = context.Children(Slot.Children);
         int count = children.Count;
         Span[] inline = new Span[count];
         Span[] block = new Span[count];

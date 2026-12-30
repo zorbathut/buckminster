@@ -20,7 +20,7 @@ public sealed class UiReactive : IDisposable
     // The nodes this layer made and hasn't taken down, telling them from children someone else added.
     private readonly HashSet<Node> made = new HashSet<Node>();
     // Frames by parent node, and in the order runs first opened them; ones a run didn't open are dropped after it.
-    private readonly Dictionary<(Node, NodeSlot), UiFrame> frames = new Dictionary<(Node, NodeSlot), UiFrame>();
+    private readonly Dictionary<(Node, Slot), UiFrame> frames = new Dictionary<(Node, Slot), UiFrame>();
     private readonly List<UiFrame> frameOrder = new List<UiFrame>();
     // The popups this run built, in the order it built them, opened or moved once it is done.
     private readonly List<UiPopupGroup> popupsBuilt = new List<UiPopupGroup>();
@@ -116,7 +116,7 @@ public sealed class UiReactive : IDisposable
     }
 
     // This run's frame for parent's slot (as parent's layout declares it), cleared on the run's first visit.
-    internal UiFrame FrameFor(Node parent, NodeSlot slot)
+    internal UiFrame FrameFor(Node parent, Slot slot)
     {
         if (!frames.TryGetValue((parent, slot), out UiFrame? frame))
         {
@@ -298,7 +298,7 @@ public sealed class UiReactive : IDisposable
     private void Reconcile(UiFrame frame)
     {
         Node parent = frame.Parent;
-        NodeSlot slot = frame.Slot;
+        Slot slot = frame.Slot;
         IReadOnlyList<Node> current = parent.ChildrenIn(slot);
         int at = 0;
         foreach (Node child in frame.Children)
@@ -314,7 +314,7 @@ public sealed class UiReactive : IDisposable
             }
             else
             {
-                if (!slot.Many && current.Count > 0)
+                if (!slot.IsMany && current.Count > 0)
                 {
                     // Something the layer didn't make holds the slot (a node the app added, or one a create function put there): it stays, and the built node waits outside.
                     ReportForeign(current[0], parent, slot);
@@ -340,11 +340,11 @@ public sealed class UiReactive : IDisposable
         }
     }
 
-    private void ReportForeign(Node other, Node parent, NodeSlot slot)
+    private void ReportForeign(Node other, Node parent, Slot slot)
     {
         if (!made.Contains(other) && !other.IsRealized && reportedForeign.Add(other))
         {
-            Log.Error($"UI reactive: node {other.Id} is a child of node {parent.Id}, in its {slot.Name} slot, whose children the reactive layer builds, but the layer didn't make it; it stays, {(slot.Many ? "after the built children" : "and the node built there is left out")}. Build it with the layer, or put it under an island (UiBuilder.Island).", "ui");
+            Log.Error($"UI reactive: node {other.Id} is a child of node {parent.Id}, in its {slot.Name} slot, whose children the reactive layer builds, but the layer didn't make it; it stays, {(slot.IsMany ? "after the built children" : "and the node built there is left out")}. Build it with the layer, or put it under an island (UiBuilder.Island).", "ui");
         }
     }
 }

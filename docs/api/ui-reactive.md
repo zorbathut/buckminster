@@ -272,7 +272,7 @@ public readonly struct UiWidget<TState> : IUiModifiable
     public UiScope Open(object? enclosing);
 
     /// Opens content built into slot of into, the widget's node or a node beneath it that its create function made (refused for one the layer built): how a composite widget puts what's built inside where it belongs (a frame's body, not beside its title). The scope's modifiers still go to the widget's node. Each node and slot opens at most once a run, and content a run doesn't open goes, as Leaf takes it all. Calls inside find enclosing as with Open.
-    public UiScope Open(object? enclosing, Node into, NodeSlot slot);
+    public UiScope Open(object? enclosing, Node into, Slot slot);
 }
 
 /// What a widget's create function (UiCreate) makes its node with: the root, and the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.

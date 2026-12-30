@@ -22,7 +22,7 @@ public class UiNodeSlotTests
         Node second = Box(root, 10);
         box.Add(first);
         Assert.Throws<InvalidOperationException>(() => box.Add(second));
-        Assert.Throws<InvalidOperationException>(() => box.Insert(NodeSlot.Content, 0, second));
+        Assert.Throws<InvalidOperationException>(() => box.Insert(Slot.Content, 0, second));
         Assert.That(second.Parent, Is.Null);
         Assert.That(box.Children, Is.EqualTo(new[] { first }));
     }
@@ -34,7 +34,7 @@ public class UiNodeSlotTests
         Node label = UiTest.Leaf(root, new LayoutText("text"));
         Node child = Box(root, 10);
         Assert.Throws<InvalidOperationException>(() => label.Add(child));
-        Assert.Throws<InvalidOperationException>(() => label.Add(NodeSlot.Items, child));
+        Assert.Throws<InvalidOperationException>(() => label.Add(Slot.Children, child));
         Assert.That(child.Parent, Is.Null);
     }
 
@@ -45,8 +45,8 @@ public class UiNodeSlotTests
         Node row = UiTest.Leaf(root, new UiTwoSlots());
         Node child = Box(root, 10);
         Assert.Throws<InvalidOperationException>(() => row.Add(child));
-        Assert.Throws<InvalidOperationException>(() => row.Add(NodeSlot.Items, child));
-        Assert.Throws<InvalidOperationException>(() => row.ChildrenIn(NodeSlot.Items));
+        Assert.Throws<InvalidOperationException>(() => row.Add(Slot.Children, child));
+        Assert.Throws<InvalidOperationException>(() => row.ChildrenIn(Slot.Children));
         Assert.That(child.Parent, Is.Null);
     }
 
@@ -118,7 +118,7 @@ public class UiNodeSlotTests
         Node a = UiTest.Add(page, new UiBox(0, 10, 0, 10));
         Node b = UiTest.Add(page, new UiBox(0, 10, 0, 10));
         page.Layout = new LayoutFlow();
-        Assert.That(page.ChildrenIn(NodeSlot.Items), Is.EqualTo(new[] { a, b }));
+        Assert.That(page.ChildrenIn(Slot.Children), Is.EqualTo(new[] { a, b }));
         root.UpdateLayout();
         Assert.That(b.Bounds.Min.X, Is.EqualTo(10));
     }
@@ -135,10 +135,10 @@ public class UiNodeSlotTests
         Assert.Throws<InvalidOperationException>(() => node.Layout = new LayoutText("text"));
         Assert.Throws<InvalidOperationException>(() => node.Layout = null);
         Assert.That(node.Layout, Is.SameAs(stack));
-        Assert.That(node.Slots, Is.EqualTo(new[] { NodeSlot.Items }));
+        Assert.That(node.Slots, Is.EqualTo(new[] { Slot.Children }));
         Assert.That(node.Children, Is.EqualTo(new[] { child }));
         Assert.That(child.Parent, Is.SameAs(node));
-        Assert.That(child.ParentSlot, Is.SameAs(NodeSlot.Items));
+        Assert.That(child.ParentSlot, Is.SameAs(Slot.Children));
         node.Remove(child);
         node.Layout = new LayoutText("text");
         Assert.That(node.Layout, Is.InstanceOf<LayoutText>());
@@ -173,10 +173,10 @@ public class UiNodeSlotTests
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(200, 100);
         Node page = UiTest.Layer(root, Axis.Vertical);
-        UiProbeLayout layout = new UiProbeLayout { SlotList = single ? [NodeSlot.Content] : UiTest.ItemsOnly };
+        UiProbeLayout layout = new UiProbeLayout { SlotList = single ? [Slot.Content] : UiTest.ItemsOnly };
         Node probe = UiTest.Add(page, layout);
         Node realized = Box(root, 10);
-        layout.OnArrange = context => context.Realize(NodeSlot.Content, realized);
+        layout.OnArrange = context => context.Realize(Slot.Content, realized);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {probe.Id}'s layout"));
         root.UpdateLayout();
         Assert.That(realized.Parent, Is.Null);
@@ -195,13 +195,13 @@ public class UiNodeSlotTests
         {
             if (realized.Parent == null)
             {
-                context.Realize(NodeSlot.Items, realized);
+                context.Realize(Slot.Children, realized);
             }
         };
         root.UpdateLayout();
-        Assert.That(probe.ChildrenIn(NodeSlot.Items), Is.EqualTo(new[] { authored, realized }));
+        Assert.That(probe.ChildrenIn(Slot.Children), Is.EqualTo(new[] { authored, realized }));
         Assert.That(realized.IsRealized, Is.True);
-        Assert.That(realized.ParentSlot, Is.SameAs(NodeSlot.Items));
+        Assert.That(realized.ParentSlot, Is.SameAs(Slot.Children));
         Assert.Throws<InvalidOperationException>(() => probe.Remove(realized));
         Assert.That(realized.IsPlaced, Is.True);
     }
@@ -232,10 +232,10 @@ public class UiNodeSlotTests
         Node node = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
         Node child = Box(root, 10);
         node.Add(child);
-        NodeSlot own = NodeSlot.List("Items");
+        Slot own = Slot.Many("children");
         node.Layout = new UiProbeLayout { SlotList = [own] };
         Assert.That(node.Children, Is.EqualTo(new[] { child }));
-        Assert.That(node.ChildrenIn(NodeSlot.Items), Is.EqualTo(new[] { child }));
+        Assert.That(node.ChildrenIn(Slot.Children), Is.EqualTo(new[] { child }));
         Assert.That(child.ParentSlot, Is.SameAs(own));
     }
 
@@ -248,13 +248,13 @@ public class UiNodeSlotTests
         Node second = Box(root, 10);
         node.Add(first);
         node.Add(second);
-        NodeSlot single = NodeSlot.Single("Items");
+        Slot single = Slot.One("children");
         Assert.Throws<InvalidOperationException>(() => node.Layout = new UiProbeLayout { SlotList = [single] });
         Assert.That(node.Layout, Is.InstanceOf<LayoutStack>());
         node.Remove(second);
         node.Layout = new UiProbeLayout { SlotList = [single] };
-        Assert.Throws<InvalidOperationException>(() => node.Add(NodeSlot.Items, second));
-        Assert.That(first.ParentSlot!.Many, Is.False);
+        Assert.Throws<InvalidOperationException>(() => node.Add(Slot.Children, second));
+        Assert.That(first.ParentSlot!.IsMany, Is.False);
     }
 
     [Test]
@@ -269,7 +269,7 @@ public class UiNodeSlotTests
         {
             if (realized.Parent == null)
             {
-                context.Realize(NodeSlot.Items, realized);
+                context.Realize(Slot.Children, realized);
             }
         };
         root.UpdateLayout();
@@ -303,7 +303,7 @@ public class UiNodeSlotTests
         Node probe = UiTest.Add(page, layout);
         Node realized = Box(root, 10);
         realized.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 10, 10));
-        layout.OnArrange = context => context.Realize(NodeSlot.Items, realized);
+        layout.OnArrange = context => context.Realize(Slot.Children, realized);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {probe.Id}'s layout") && record.Message.Contains(nameof(UiPlaceParams)));
         root.UpdateLayout();
         Assert.That(realized.Parent, Is.Null);
@@ -312,15 +312,15 @@ public class UiNodeSlotTests
     [Test]
     public void SlotEquality_IsByName_WhateverTheShape()
     {
-        NodeSlot list = NodeSlot.List("Body");
-        NodeSlot single = NodeSlot.Single("Body");
-        NodeSlot? none = null;
+        Slot list = Slot.Many("Body");
+        Slot single = Slot.One("Body");
+        Slot? none = null;
         Assert.That(list == single, Is.True);
-        Assert.That(list != NodeSlot.List("Header"), Is.True);
+        Assert.That(list != Slot.Many("Header"), Is.True);
         Assert.That(none == null, Is.True);
         Assert.That(list == none, Is.False);
         Assert.That(none == list, Is.False);
-        Dictionary<NodeSlot, int> keyed = new Dictionary<NodeSlot, int> { [list] = 1 };
+        Dictionary<Slot, int> keyed = new Dictionary<Slot, int> { [list] = 1 };
         Assert.That(keyed[single], Is.EqualTo(1));
     }
 }

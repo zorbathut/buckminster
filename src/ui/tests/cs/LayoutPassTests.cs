@@ -161,7 +161,7 @@ public class UiLayoutScopeTests
         ArrangeContext? stashed = null;
         layout.OnArrange = context => stashed = context;
         root.UpdateLayout();
-        Assert.Throws<InvalidOperationException>(() => stashed!.Realize(NodeSlot.Items, root.CreateNode()));
+        Assert.Throws<InvalidOperationException>(() => stashed!.Realize(Slot.Children, root.CreateNode()));
     }
 
     [Test]
@@ -192,7 +192,7 @@ public class UiLayoutScopeTests
     {
         using EngineScope scope = new EngineScope();
         (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node child, Node _) = Setup();
-        layout.OnArrange = context => context.Children(NodeSlot.Items)[0].Place(0, 0, 1, 1);
+        layout.OnArrange = context => context.Children(Slot.Children)[0].Place(0, 0, 1, 1);
         ExpectFailure(scope, probe, $"placed or skipped child {child.Id} twice");
         root.UpdateLayout();
     }

@@ -16,11 +16,11 @@ public abstract class Layout
     public abstract Type? ParamsType { get; }
 
     /// <summary>The slots its node keeps children in (<see cref="Node.ChildrenIn"/>), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.</summary>
-    public virtual IReadOnlyList<NodeSlot> Slots
+    public virtual IReadOnlyList<Slot> Slots
     {
         get
         {
-            return Array.Empty<NodeSlot>();
+            return Array.Empty<Slot>();
         }
     }
 

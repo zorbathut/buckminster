@@ -31,8 +31,8 @@ public sealed class Node
     private readonly System.Collections.ObjectModel.ReadOnlyCollection<Node> childrenView;
     // The layout's slots in its order, as read when it was set.
     private ChildSlot[] slots = Array.Empty<ChildSlot>();
-    private IReadOnlyList<NodeSlot> slotList = Array.Empty<NodeSlot>();
-    private NodeSlot? parentSlot;
+    private IReadOnlyList<Slot> slotList = Array.Empty<Slot>();
+    private Slot? parentSlot;
     private Node? parent;
     private Node? realizedBy;
     private Layout? layout;
@@ -136,7 +136,7 @@ public sealed class Node
     }
 
     /// <summary>The slots this node keeps its children in: its layout's (<see cref="Layout.Slots"/>) as read when the layout was set, none without one.</summary>
-    public IReadOnlyList<NodeSlot> Slots
+    public IReadOnlyList<Slot> Slots
     {
         get
         {
@@ -145,13 +145,13 @@ public sealed class Node
     }
 
     /// <summary>The children in <paramref name="slot"/>, one of this node's layout's slots.</summary>
-    public IReadOnlyList<Node> ChildrenIn(NodeSlot slot)
+    public IReadOnlyList<Node> ChildrenIn(Slot slot)
     {
         return SlotFor(slot).View;
     }
 
     /// <summary>Which of its parent's slots this node sits in, or null while it has no parent.</summary>
-    public NodeSlot? ParentSlot
+    public Slot? ParentSlot
     {
         get
         {
@@ -159,7 +159,7 @@ public sealed class Node
         }
     }
 
-    internal List<Node> ChildList(NodeSlot slot)
+    internal List<Node> ChildList(Slot slot)
     {
         return SlotFor(slot).Nodes;
     }
@@ -931,7 +931,7 @@ public sealed class Node
 
     // ---------- Tree
 
-    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree, to the one slot this node's layout has. Refused if it has none or several: name the slot with <see cref="Add(NodeSlot, Node)"/> then.</summary>
+    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree, to the one slot this node's layout has. Refused if it has none or several: name the slot with <see cref="Add(Slot, Node)"/> then.</summary>
     public void Add(Node child)
     {
         if (slots.Length != 1)
@@ -942,14 +942,14 @@ public sealed class Node
     }
 
     /// <summary>Appends <paramref name="child"/>, a detached node of the same tree, to <paramref name="slot"/>, one of this node's layout's slots.</summary>
-    public void Add(NodeSlot slot, Node child)
+    public void Add(Slot slot, Node child)
     {
         ArgumentNullException.ThrowIfNull(slot);
         Insert(slot, SlotFor(slot).Nodes.Count, child);
     }
 
     /// <summary>Inserts <paramref name="child"/>, a detached node of the same tree, at <paramref name="index"/> among the children in <paramref name="slot"/>, one of this node's layout's slots. A slot that holds one child refuses a second.</summary>
-    public void Insert(NodeSlot slot, int index, Node child)
+    public void Insert(Slot slot, int index, Node child)
     {
         ArgumentNullException.ThrowIfNull(slot);
         root.CheckMutation(this, Invalidation.Measure, "Add");
@@ -1018,11 +1018,11 @@ public sealed class Node
         paintDirty = true;
     }
 
-    internal void AttachRealized(NodeSlot slot, Node child)
+    internal void AttachRealized(Slot slot, Node child)
     {
         CheckAttachable(child);
         ChildSlot target = SlotFor(slot);
-        if (!target.Slot.Many)
+        if (!target.Slot.IsMany)
         {
             throw new InvalidOperationException($"UI layout: node {Id}'s layout can only realize children into a slot that holds a list, and {slot.Name} holds one child.");
         }
@@ -1058,7 +1058,7 @@ public sealed class Node
 
     private void CheckRoom(ChildSlot target, Node child)
     {
-        if (!target.Slot.Many && target.Nodes.Count > 0)
+        if (!target.Slot.IsMany && target.Nodes.Count > 0)
         {
             throw new InvalidOperationException($"UI tree: node {Id}'s {target.Slot.Name} slot holds one child, node {target.Nodes[0].Id}, so it can't take node {child.Id} as well.");
         }
@@ -1093,7 +1093,7 @@ public sealed class Node
         layout.ValidateChildParams(child, parameters);
     }
 
-    private ChildSlot SlotFor(NodeSlot slot)
+    private ChildSlot SlotFor(Slot slot)
     {
         foreach (ChildSlot candidate in slots)
         {
@@ -1123,12 +1123,12 @@ public sealed class Node
     // The slots a node with `next` as its layout keeps its children in, carrying over the lists of those it keeps. Refuses a layout with malformed slots, and one that would strand a child: no slot for it, or parameters it doesn't read.
     private ChildSlot[] SlotsFor(Layout? next)
     {
-        IReadOnlyList<NodeSlot> declared = next == null ? Array.Empty<NodeSlot>() : next.Slots;
+        IReadOnlyList<Slot> declared = next == null ? Array.Empty<Slot>() : next.Slots;
         string nextName = next == null ? "no layout" : $"a {next.GetType().Name}";
         ChildSlot[] result = new ChildSlot[declared.Count];
         for (int i = 0; i < declared.Count; i++)
         {
-            NodeSlot? slot = declared[i];
+            Slot? slot = declared[i];
             if (slot == null)
             {
                 throw new InvalidOperationException($"UI layout: {nextName}'s slots include null.");
@@ -1148,7 +1148,7 @@ public sealed class Node
                     kept = current;
                 }
             }
-            if (kept != null && !slot.Many && Authored(kept) > 1)
+            if (kept != null && !slot.IsMany && Authored(kept) > 1)
             {
                 throw new InvalidOperationException($"UI tree: node {Id} can't take {nextName}, whose {slot.Name} slot holds one child, while the node has {Authored(kept)} there; remove all but one first.");
             }
@@ -1215,14 +1215,14 @@ public sealed class Node
     // One slot's children, kept across a layout swap to one with a slot of the same name.
     private sealed class ChildSlot
     {
-        public ChildSlot(NodeSlot slot)
+        public ChildSlot(Slot slot)
         {
             Slot = slot;
             Nodes = new List<Node>();
             View = Nodes.AsReadOnly();
         }
 
-        private ChildSlot(NodeSlot slot, ChildSlot kept)
+        private ChildSlot(Slot slot, ChildSlot kept)
         {
             Slot = slot;
             Nodes = kept.Nodes;
@@ -1230,14 +1230,14 @@ public sealed class Node
         }
 
         // The new layout's slot of this name, holding these children.
-        public NodeSlot Slot { get; }
+        public Slot Slot { get; }
 
         public List<Node> Nodes { get; }
 
         public System.Collections.ObjectModel.ReadOnlyCollection<Node> View { get; }
 
         // This slot's children, under the slot of the same name a new layout declares.
-        public ChildSlot Declared(NodeSlot slot)
+        public ChildSlot Declared(Slot slot)
         {
             return new ChildSlot(slot, this);
         }

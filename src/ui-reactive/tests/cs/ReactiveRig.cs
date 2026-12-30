@@ -80,11 +80,11 @@ internal sealed class RxRig : IDisposable
 // A column that counts its measures, to show whether anything under it changed size.
 internal sealed class RxCountingColumn : Layout
 {
-    private static readonly IReadOnlyList<NodeSlot> ItemsOnly = new[] { NodeSlot.Items };
+    private static readonly IReadOnlyList<Slot> ItemsOnly = new[] { Slot.Children };
 
     public int Measures { get; private set; }
 
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
@@ -105,9 +105,9 @@ internal sealed class RxCountingColumn : Layout
         Measures++;
         float min = 0;
         float natural = 0;
-        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
+        for (int i = 0; i < context.Children(Slot.Children).Count; i++)
         {
-            Extent child = context.Children(NodeSlot.Items)[i].MeasureWidth();
+            Extent child = context.Children(Slot.Children)[i].MeasureWidth();
             min = Math.Max(min, child.Min);
             natural = Math.Max(natural, child.Natural);
         }
@@ -118,9 +118,9 @@ internal sealed class RxCountingColumn : Layout
     {
         Measures++;
         float height = 0;
-        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
+        for (int i = 0; i < context.Children(Slot.Children).Count; i++)
         {
-            height += context.Children(NodeSlot.Items)[i].MeasureHeight(width).Natural;
+            height += context.Children(Slot.Children)[i].MeasureHeight(width).Natural;
         }
         return new ExtentHeight(height, height, null);
     }
@@ -128,9 +128,9 @@ internal sealed class RxCountingColumn : Layout
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
         float y = 0;
-        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
+        for (int i = 0; i < context.Children(Slot.Children).Count; i++)
         {
-            LayoutChild child = context.Children(NodeSlot.Items)[i];
+            LayoutChild child = context.Children(Slot.Children)[i];
             float height = child.MeasureHeight(size.X).Natural;
             child.Place(0, y, size.X, height);
             y += height;
@@ -285,7 +285,7 @@ internal static class RxWidgets
     {
         UiWidget<RxFrameParts> frame = ui.Widget(static (UiWidgetContext context) => RxFrameParts.Make(context.Root), file, line);
         frame.State.Title.Text = title;
-        return frame.Open(null, into ?? (aside ? frame.State.Aside : frame.State.Body), NodeSlot.Items);
+        return frame.Open(null, into ?? (aside ? frame.State.Aside : frame.State.Body), Slot.Children);
     }
 
     // A composite with two slots its caller fills, through a handle of its own.
@@ -372,11 +372,11 @@ internal readonly ref struct RxSplitHandle
 // Two single slots side by side, Start then End, each at its natural width.
 internal sealed class RxSplitLayout : Layout
 {
-    public static NodeSlot Start { get; } = NodeSlot.Single("Start");
+    public static Slot Start { get; } = Slot.One("Start");
 
-    public static NodeSlot End { get; } = NodeSlot.Single("End");
+    public static Slot End { get; } = Slot.One("End");
 
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
@@ -395,7 +395,7 @@ internal sealed class RxSplitLayout : Layout
     public override Extent MeasureWidth(MeasureContext context)
     {
         float natural = 0;
-        foreach (NodeSlot slot in Slots)
+        foreach (Slot slot in Slots)
         {
             LayoutChildren children = context.Children(slot);
             if (children.Count > 0)
@@ -414,7 +414,7 @@ internal sealed class RxSplitLayout : Layout
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
         float inline = 0;
-        foreach (NodeSlot slot in Slots)
+        foreach (Slot slot in Slots)
         {
             LayoutChildren children = context.Children(slot);
             if (children.Count > 0)

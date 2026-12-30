@@ -45,18 +45,18 @@ public sealed class LayoutFlow : Layout
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
-            return [NodeSlot.Items];
+            return [Slot.Children];
         }
     }
 
     /// <inheritdoc/>
     public override Extent MeasureWidth(MeasureContext context)
     {
-        LayoutChildren children = context.Children(NodeSlot.Items);
+        LayoutChildren children = context.Children(Slot.Children);
         float min = 0;
         float natural = 0;
         for (int i = 0; i < children.Count; i++)
@@ -75,7 +75,7 @@ public sealed class LayoutFlow : Layout
     /// <inheritdoc/>
     public override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        List<Line> lines = Lines(context.Children(NodeSlot.Items), width);
+        List<Line> lines = Lines(context.Children(Slot.Children), width);
         float min = 0;
         float natural = 0;
         foreach (Line line in lines)
@@ -90,7 +90,7 @@ public sealed class LayoutFlow : Layout
     /// <inheritdoc/>
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        LayoutChildren children = context.Children(NodeSlot.Items);
+        LayoutChildren children = context.Children(Slot.Children);
         List<Line> lines = Lines(children, size.X);
         float block = 0;
         foreach (Line line in lines)

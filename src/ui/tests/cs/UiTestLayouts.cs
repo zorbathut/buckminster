@@ -157,7 +157,7 @@ internal sealed class UiProbeLayout : Layout
 
     public bool PlaceChildren { get; set; } = true;
 
-    public IReadOnlyList<NodeSlot> SlotList { get; init; } = UiTest.ItemsOnly;
+    public IReadOnlyList<Slot> SlotList { get; init; } = UiTest.ItemsOnly;
 
     // The parameters it reads, and whether it refuses every one it's shown.
     public Type? ParamsOf { get; init; }
@@ -172,7 +172,7 @@ internal sealed class UiProbeLayout : Layout
         }
     }
 
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
@@ -204,7 +204,7 @@ internal sealed class UiProbeLayout : Layout
         OnArrange?.Invoke(context);
         if (PlaceChildren)
         {
-            foreach (NodeSlot slot in SlotList)
+            foreach (Slot slot in SlotList)
             {
                 LayoutChildren children = context.Children(slot);
                 for (int i = 0; i < children.Count; i++)
@@ -252,7 +252,7 @@ internal sealed class UiVirtualList : Layout
         }
     }
 
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
@@ -295,7 +295,7 @@ internal sealed class UiVirtualList : Layout
             if (!realized.ContainsKey(row))
             {
                 Node node = context.Root.CreateNode();
-                context.Realize(NodeSlot.Items, node);
+                context.Realize(Slot.Children, node);
                 // A fresh row may be configured freely during this arrange.
                 node.Layout = new UiBox(0, 100, RowHeight, RowHeight);
                 node.Width = SizeSpec.Grow(1);
@@ -303,9 +303,9 @@ internal sealed class UiVirtualList : Layout
                 Created++;
             }
         }
-        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
+        for (int i = 0; i < context.Children(Slot.Children).Count; i++)
         {
-            LayoutChild child = context.Children(NodeSlot.Items)[i];
+            LayoutChild child = context.Children(Slot.Children)[i];
             int row = RowOf(child);
             if (row < 0)
             {
@@ -424,7 +424,7 @@ internal sealed class UiPaintProbe : Layout
         }
     }
 
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
@@ -459,9 +459,9 @@ internal sealed class UiPaintProbe : Layout
         {
             throw new InvalidOperationException("UiPaintProbe told to throw");
         }
-        for (int index = 0; index < context.Children(NodeSlot.Items).Count; index++)
+        for (int index = 0; index < context.Children(Slot.Children).Count; index++)
         {
-            context.Children(NodeSlot.Items)[index].Skip();
+            context.Children(Slot.Children)[index].Skip();
         }
     }
 
@@ -476,7 +476,7 @@ internal sealed class UiPaintProbe : Layout
 internal static class UiTest
 {
     // The slot list of a test layout that places a list of children.
-    public static IReadOnlyList<NodeSlot> ItemsOnly { get; } = new[] { NodeSlot.Items };
+    public static IReadOnlyList<Slot> ItemsOnly { get; } = new[] { Slot.Children };
 
     public static UiRoot Root(float width, float height)
     {
@@ -518,7 +518,7 @@ internal sealed record UiPlaceParams(Rect2F Rect) : ILayoutParams;
 // Places each child exactly at its UiPlaceParams, so input tests can lay out overlapping and nested rectangles directly; its own size is the space it gets.
 internal sealed class UiPlaceLayout : Layout
 {
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
@@ -546,9 +546,9 @@ internal sealed class UiPlaceLayout : Layout
 
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
-        for (int i = 0; i < context.Children(NodeSlot.Items).Count; i++)
+        for (int i = 0; i < context.Children(Slot.Children).Count; i++)
         {
-            LayoutChild child = context.Children(NodeSlot.Items)[i];
+            LayoutChild child = context.Children(Slot.Children)[i];
             Rect2F rect = child.Params<UiPlaceParams>().Rect;
             child.PlaceExact(rect.Min.X, rect.Min.Y, rect.Size.X, rect.Size.Y);
         }
@@ -558,17 +558,17 @@ internal sealed class UiPlaceLayout : Layout
 // Two slots: a single Lead and a list of Rest, laid in a row lead first, each child at its natural width and the row's height; Duplicate names its slots alike, to be refused.
 internal sealed class UiTwoSlots : Layout
 {
-    public static NodeSlot Lead { get; } = NodeSlot.Single("Lead");
+    public static Slot Lead { get; } = Slot.One("Lead");
 
-    public static NodeSlot Rest { get; } = NodeSlot.List("Rest");
+    public static Slot Rest { get; } = Slot.Many("Rest");
 
     public bool Duplicate { get; init; }
 
-    public override IReadOnlyList<NodeSlot> Slots
+    public override IReadOnlyList<Slot> Slots
     {
         get
         {
-            return Duplicate ? new[] { Lead, NodeSlot.List("Lead") } : new[] { Lead, Rest };
+            return Duplicate ? new[] { Lead, Slot.Many("Lead") } : new[] { Lead, Rest };
         }
     }
 
@@ -583,7 +583,7 @@ internal sealed class UiTwoSlots : Layout
     public override Extent MeasureWidth(MeasureContext context)
     {
         float natural = 0;
-        foreach (NodeSlot slot in Slots)
+        foreach (Slot slot in Slots)
         {
             LayoutChildren children = context.Children(slot);
             for (int i = 0; i < children.Count; i++)
@@ -602,7 +602,7 @@ internal sealed class UiTwoSlots : Layout
     public override void Arrange(ArrangeContext context, Vector2F size)
     {
         float inline = 0;
-        foreach (NodeSlot slot in Slots)
+        foreach (Slot slot in Slots)
         {
             LayoutChildren children = context.Children(slot);
             for (int i = 0; i < children.Count; i++)

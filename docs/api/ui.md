@@ -32,13 +32,13 @@ public sealed class ArrangeContext
     public UiRoot Root { get; }
 
     /// The children in slot, one of the layout's own slots, including any this layout realized there.
-    public LayoutChildren Children(NodeSlot slot);
+    public LayoutChildren Children(Slot slot);
 
     /// The arranging node's value of an inherited property.
     public T GetInherited<T>(InheritedProperty<T> property);
 
     /// Adds child, a detached node of the same tree, to slot, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.
-    public LayoutChild Realize(NodeSlot slot, Node child);
+    public LayoutChild Realize(Slot slot, Node child);
 
     /// Removes a child this layout realized. Children added through the tree API can't be released.
     public void Release(Node child);
@@ -437,7 +437,7 @@ public abstract class Layout
     public Type? ParamsType { get; }
 
     /// The slots its node keeps children in (ChildrenIn), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.
-    public IReadOnlyList<NodeSlot> Slots { get; }
+    public IReadOnlyList<Slot> Slots { get; }
 
     /// Places every child within a content box of size, in logical coordinates (inline start, block start).
     public abstract void Arrange(ArrangeContext context, Vector2F size);
@@ -480,7 +480,7 @@ public sealed class LayoutCheck : Layout
     /// Whether it is checked, which the user toggles and the app may set too.
     public UserValue<bool> Checked { get; }
     public Type? ParamsType { get; }
-    public IReadOnlyList<NodeSlot> Slots { get; }
+    public IReadOnlyList<Slot> Slots { get; }
 
     /// The indicator's look, or null (the default) for the theme's (CheckBoxParts).
     public StyleIndicator? Style { get; set; }
@@ -591,7 +591,7 @@ public sealed class LayoutFlow : Layout
     /// The space between lines. Finite and non-negative.
     public float LineGap { get; set; }
     public Type? ParamsType { get; }
-    public IReadOnlyList<NodeSlot> Slots { get; }
+    public IReadOnlyList<Slot> Slots { get; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
@@ -615,7 +615,7 @@ public sealed class LayoutGrid : Layout
 
     /// Rules for the first rows; rows past the list, and all rows by default, are Fit.
     public IReadOnlyList<SizeSpec> Rows { get; set; }
-    public IReadOnlyList<NodeSlot> Slots { get; }
+    public IReadOnlyList<Slot> Slots { get; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
@@ -649,7 +649,7 @@ public sealed class LayoutPin : Layout
     public LayoutPin();
     public bool MeasuresWithoutChildren { get; }
     public Type? ParamsType { get; }
-    public IReadOnlyList<NodeSlot> Slots { get; }
+    public IReadOnlyList<Slot> Slots { get; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
@@ -697,7 +697,7 @@ public sealed class LayoutRadio<T> : Layout
     /// Whether it shows as checked: inside its group's node, with the group's value its own.
     public bool IsChecked { get; }
     public Type? ParamsType { get; }
-    public IReadOnlyList<NodeSlot> Slots { get; }
+    public IReadOnlyList<Slot> Slots { get; }
 
     /// The indicator's look, or null (the default) for the theme's (RadioParts).
     public StyleIndicator? Style { get; set; }
@@ -735,7 +735,7 @@ public sealed class LayoutScroll : Layout
     /// How far the content is scrolled, from its top, which the user changes by scrolling and the app may set too. Applied clamped to the scrollable range; the stored value is kept as set.
     public UserValue<float> Offset { get; }
     public Type? ParamsType { get; }
-    public IReadOnlyList<NodeSlot> Slots { get; }
+    public IReadOnlyList<Slot> Slots { get; }
 
     /// The bar's look, or null (the default) for the theme's (ScrollBar).
     public StyleScrollBar? Style { get; set; }
@@ -793,7 +793,7 @@ public sealed class LayoutStack : Layout
     /// The space between adjacent children. Finite and non-negative.
     public float Gap { get; set; }
     public Type? ParamsType { get; }
-    public IReadOnlyList<NodeSlot> Slots { get; }
+    public IReadOnlyList<Slot> Slots { get; }
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
@@ -914,7 +914,7 @@ public readonly struct MeasureContext
     public SizeSpec Width { get; }
 
     /// The children in slot, one of the layout's own slots.
-    public LayoutChildren Children(NodeSlot slot);
+    public LayoutChildren Children(Slot slot);
 
     /// The measuring node's value of an inherited property, which must be measure-class: a change to any other kind wouldn't remeasure the nodes that read it.
     public T GetInherited<T>(InheritedProperty<T> property);
@@ -1114,7 +1114,7 @@ public sealed class Node
     public Node? Parent { get; }
 
     /// Which of its parent's slots this node sits in, or null while it has no parent.
-    public NodeSlot? ParentSlot { get; }
+    public Slot? ParentSlot { get; }
 
     /// The tree this node belongs to.
     public UiRoot Root { get; }
@@ -1126,7 +1126,7 @@ public sealed class Node
     public Action<SizeChange>? SizeChanged { get; set; }
 
     /// The slots this node keeps its children in: its layout's (Slots) as read when the layout was set, none without one.
-    public IReadOnlyList<NodeSlot> Slots { get; }
+    public IReadOnlyList<Slot> Slots { get; }
 
     /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in the root's logical units.
     public Rect2F SnappedRect { get; }
@@ -1153,10 +1153,10 @@ public sealed class Node
     public void Add(Node child);
 
     /// Appends child, a detached node of the same tree, to slot, one of this node's layout's slots.
-    public void Add(NodeSlot slot, Node child);
+    public void Add(Slot slot, Node child);
 
     /// The children in slot, one of this node's layout's slots.
-    public IReadOnlyList<Node> ChildrenIn(NodeSlot slot);
+    public IReadOnlyList<Node> ChildrenIn(Slot slot);
 
     /// Removes this node's own value of property, so it inherits again.
     public void ClearInherited<T>(InheritedProperty<T> property);
@@ -1168,7 +1168,7 @@ public sealed class Node
     public T GetInherited<T>(InheritedProperty<T> property);
 
     /// Inserts child, a detached node of the same tree, at index among the children in slot, one of this node's layout's slots. A slot that holds one child refuses a second.
-    public void Insert(NodeSlot slot, int index, Node child);
+    public void Insert(Slot slot, int index, Node child);
 
     /// Whether user's focus is on this node or inside it (through popup owners).
     public bool IsFocusWithin(UiUser user);
@@ -1199,40 +1199,6 @@ public readonly struct NodeId : IEquatable<NodeId>
     public NodeId(int Value);
     public int Value { get; set; }
     public override string ToString();
-}
-
-/// A named place for children that a layout declares (Slots), holding one child or a list. Each child of a node sits in one of its layout's slots, and a child a slot can't take is refused when it is added. Slots are the same slot when their names are, ordinally, so a node whose layout is swapped for another with a slot of the same name keeps the children there, and data can name a slot; Items and Content are the names the engine's layouts use.
-public sealed class NodeSlot : IEquatable<NodeSlot>
-{
-    /// The one child a scroll view scrolls, or a check box or radio button shows as its label.
-    public static NodeSlot Content { get; }
-
-    /// The list of children a stack, flow, grid or pin container places.
-    public static NodeSlot Items { get; }
-
-    /// Whether the slot holds a list of children rather than at most one. Slots named alike may differ in this, so it is the declaring layout's: ask a node's own slot (Slots, ParentSlot).
-    public bool Many { get; }
-
-    /// The slot's name, unique among its layout's slots.
-    public string Name { get; }
-
-    /// Whether other is named alike, which makes it the same slot whether or not it holds a list.
-    public bool Equals(NodeSlot? other);
-    public override bool Equals(object? obj);
-    public override int GetHashCode();
-
-    /// A slot named name holding a list of children.
-    public static NodeSlot List(string name);
-
-    /// A slot named name holding at most one child.
-    public static NodeSlot Single(string name);
-    public override string ToString();
-
-    /// Whether a and b are the same slot: both null, or named alike.
-    public static bool operator ==(NodeSlot? a, NodeSlot? b);
-
-    /// Whether a and b are different slots.
-    public static bool operator !=(NodeSlot? a, NodeSlot? b);
 }
 
 /// Where a painter or a layout's Paint puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.
