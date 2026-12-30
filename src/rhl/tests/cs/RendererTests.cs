@@ -52,6 +52,23 @@ public class RendererTests
         return Matrix4x4.CreateScale(2f * width / targetWidth, -2f * height / targetHeight, 1f) * Matrix4x4.CreateTranslation(-1f + 2f * x / targetWidth, 1f - 2f * y / targetHeight, 0f);
     }
 
+    // Sets whether renderers made within it warn about what was collected, over what the test run sets.
+    private sealed class WarnCollected : IDisposable
+    {
+        private readonly bool before;
+
+        public WarnCollected(bool on)
+        {
+            Assert.That(AppContext.TryGetSwitch(Renderer.OptionWarnCollected, out before), Is.True, "the engine's test projects set the option");
+            AppContext.SetSwitch(Renderer.OptionWarnCollected, on);
+        }
+
+        public void Dispose()
+        {
+            AppContext.SetSwitch(Renderer.OptionWarnCollected, before);
+        }
+    }
+
     private sealed class Target : IDisposable
     {
         public RenderTexture Texture { get; }
@@ -873,11 +890,23 @@ public class RendererTests
         await RenderTest.Settle(context, demesne);
     }
 
-    // An RHL object collected without Dispose hands its GPU objects to the renderer, which releases them at its next Pump, quietly: the demesne's teardown then finds nothing leaked. In the browser, finalizers run on a later event-loop turn rather than in WaitForPendingFinalizers, and an AOT build scans wasm memory conservatively, so a dropped object can survive the first collections; the wait collects on every turn until it goes.
+    // An RHL object collected without Dispose hands its GPU objects to the renderer, which releases them at its next Pump: the demesne's teardown then finds nothing leaked. With the option on, as in all of the engine's tests, that Pump also warns, against the line that made the object; without it, nothing is said. In the browser, finalizers run on a later event-loop turn rather than in WaitForPendingFinalizers, and an AOT build scans wasm memory conservatively, so a dropped object can survive the first collections; the wait collects on every turn until it goes.
     [Test]
-    public async Task Collected_UndisposedMesh_IsReleasedWithoutALeakReport()
+    public Task Collected_UndisposedMesh_IsReleased_AndWarnedAbout()
+    {
+        return CollectAMesh(warn: true);
+    }
+
+    [Test]
+    public Task Collected_UndisposedMesh_WithTheOptionOff_IsReleasedSilently()
+    {
+        return CollectAMesh(warn: false);
+    }
+
+    private static async Task CollectAMesh(bool warn)
     {
         using EngineScope scope = new EngineScope();
+        using WarnCollected option = new WarnCollected(warn);
         using Demesne demesne = new Demesne();
         RenderContext context = await RenderTest.ReadyContext(demesne);
         {
@@ -890,6 +919,10 @@ public class RendererTests
                 return renderer.Entries.ReleasesQueued >= 2;
             }, "the collected mesh's finalizer never queued its buffers");
             Assert.That(renderer.Entries.ReleasesQueued, Is.EqualTo(2), "the collected mesh's vertex and index buffers");
+            if (warn)
+            {
+                scope.Expect(LogLevel.Warn, record => record.Category == "rhl" && record.Message.Contains("Mesh", StringComparison.Ordinal) && record.File.EndsWith("RendererTests.cs", StringComparison.Ordinal));
+            }
             renderer.Pump();
             Assert.That(renderer.Entries.ReleasesQueued, Is.EqualTo(0));
         }
@@ -944,6 +977,8 @@ public class RendererTests
     public async Task Dispose_WhileFinalizersRun_MissesNothing()
     {
         using EngineScope scope = new EngineScope();
+        // How many the collector reaches first is up to it.
+        using WarnCollected option = new WarnCollected(false);
         using Demesne demesne = new Demesne();
         RenderContext context = await RenderTest.ReadyContext(demesne);
         for (int round = 0; round < 20; ++round)
@@ -967,6 +1002,8 @@ public class RendererTests
     public async Task Material_DisposeWith_GoesWithItsTexture()
     {
         using EngineScope scope = new EngineScope();
+        // For the texture dropped at the end; its material isn't warned about.
+        scope.Expect(LogLevel.Warn, record => record.Category == "rhl" && record.Message.Contains("Texture", StringComparison.Ordinal));
         using Demesne demesne = new Demesne();
         RenderContext context = await RenderTest.ReadyContext(demesne);
         {
@@ -1011,6 +1048,26 @@ public class RendererTests
         Material material = set.CreateMaterial();
         material.SetTexture("image", texture);
         material.DisposeWith(texture);
+    }
+
+    // What holds the engine's own code to its rules in every test: an engine part's leftovers are reported when their renderer goes, all of them, and a game's aren't.
+    [Test]
+    public async Task Dispose_WarnsOfWhatAnEnginePartLeft()
+    {
+        using EngineScope scope = new EngineScope();
+        scope.Expect(LogLevel.Warn, record => record.Message.Contains("\"first\"", StringComparison.Ordinal));
+        scope.Expect(LogLevel.Warn, record => record.Message.Contains("\"second\"", StringComparison.Ordinal));
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            Sampler first = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge, "first", "TestPart");
+            Sampler second = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge, "second", "TestPart");
+            Sampler game = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge, "game");
+            renderer.Dispose();
+            GC.KeepAlive((first, second, game));
+        }
+        await RenderTest.Settle(context, demesne);
     }
 
     // Draws are recorded at End, so a mesh or material disposed after its draw but before End still draws: the release waits for a moment no pass is open.

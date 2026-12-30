@@ -13,7 +13,7 @@ All notable changes to this project will be documented in this file.
 - Frames shown while a game loads, which tests waiting for its first frame pass over (`RenderFrame.PresentLoading`).
 - A texture format's texel size (`RenderTextureFormat.TexelBytes`).
 - Loading a game's textures, shaders, materials and meshes before its first frame, behind a loading picture (`ModuleStage.Renderer`, `StageSettings.LoadingPicture`), and with no GPU, for headless runs and tests, from any thread (`Renderer.WithoutGpu`, `Renderer.CanDraw`).
-- A list of everything a renderer has loaded, with its size and the line that made it, and what changed between two such lists (`Renderer.Loaded`, `LoadedSnapshot`).
+- A list of everything a renderer has loaded, with its size and the line that made it, what changed between two such lists, and an optional warning for what the garbage collector had to reclaim (`Renderer.Loaded`, `LoadedSnapshot`, `Renderer.OptionWarnCollected`).
 - Materials that go with the texture they were made for (`Material.DisposeWith`).
 - Modules whose start takes several frames, which the engine's readiness and a game's setup wait for (`IModuleStart`).
 - Host-facing API for what a phone's game presents to its window through, for where a host puts a game's content and storage, and for putting an app in the background (`buckminster_rll::windowsurfaces`, `HostContent`, `HostStorage`, `IPlatformBackground`).

@@ -11,8 +11,11 @@ public sealed class Renderer : IDisposable
     // WebGPU's minimum uniform buffer offset alignment, which every adapter supports: per-draw parameters sit at multiples of it in a pass's uniform buffer.
     internal const uint UniformAlignment = 256;
 
+    /// <summary>The runtime option (an AppContext switch) that has a renderer log a warning for each thing the garbage collector reclaimed that was never disposed (<see cref="LoadedSnapshot.Collected"/>), naming it and the line that made it. Off unless set, since letting the collector clean up is allowed; the engine's own tests set it, since the engine's code disposes what it makes. Read when a renderer is made. The warnings come from <see cref="BeginPass"/>, <see cref="Pump"/> and <see cref="Dispose"/>, so with the option on, dispose the renderer while the engine is alive. A renderer <see cref="WithoutGpu"/> only counts them, having no engine it can rely on to log to.</summary>
+    public const string OptionWarnCollected = "Buckminster.WarnCollected";
+
     // Everything the renderer made: every RHL object is made through here (LoadedEntries.Own), before the object itself, so nothing is left behind if making it fails.
-    internal LoadedEntries Entries { get; } = new LoadedEntries();
+    internal LoadedEntries Entries { get; }
 
     // Null without a GPU.
     private readonly RenderDevice? device;
@@ -42,10 +45,12 @@ public sealed class Renderer : IDisposable
             throw new InvalidOperationException($"a renderer needs a Ready render context; this one is {context.Status}");
         }
         device = context.Device;
+        Entries = new LoadedEntries(warns: true);
     }
 
     private Renderer()
     {
+        Entries = new LoadedEntries(warns: false);
     }
 
     /// <summary>A renderer with no GPU, for a run or a test that loads what it would draw and never draws it. It makes every kind of resource with the checks a renderer with a GPU makes itself, keeps none of the data, and refuses passes; what only a GPU's driver checks (whether a shader compiles, the largest texture) goes unchecked. It needs no engine, and any number of threads may share it, each using its own materials. Not yet in a threaded web build, though, where .NET corrupts its heap when a thread makes objects with finalizers, as these are, while another allocates anything (dotnet/runtime#137903).</summary>
@@ -166,6 +171,7 @@ public sealed class Renderer : IDisposable
             throw new ArgumentException("the pass's depth target was made by a renderer with no GPU", nameof(depth));
         }
         Entries.Drain();
+        Entries.Warn();
         passOpen = true;
         return new Pass(this, encoder, target, format, clear, depth, modes);
     }
@@ -179,6 +185,7 @@ public sealed class Renderer : IDisposable
             throw new InvalidOperationException("Pump runs between passes; end the open pass first");
         }
         Entries.Drain();
+        Entries.Warn();
     }
 
     /// <summary>Lists everything the renderer has loaded: what was made through it and neither disposed nor collected yet. Two lists compare (<see cref="LoadedSnapshot.Since"/>), so one from before a level and one from after show what the level left behind. Something disposed leaves the list at once, though its GPU memory goes at the next <see cref="BeginPass"/> or <see cref="Pump"/>. What a pass makes for itself isn't listed. Sim code can't read it, since when the garbage collector runs shows in it.</summary>
@@ -203,7 +210,7 @@ public sealed class Renderer : IDisposable
         disposed = true;
         Entries.Close();
         // Each step whatever the one before threw, since a second Dispose does nothing.
-        LoadedEntries.Every<Action>([Entries.Drain, ReleaseShaderSets], step => step());
+        LoadedEntries.Every<Action>([Entries.Drain, ReleaseShaderSets, Entries.Warn], step => step());
     }
 
     private void ReleaseShaderSets()

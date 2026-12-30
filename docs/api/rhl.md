@@ -184,6 +184,9 @@ public sealed class Pass : IDisposable
 /// The RHL for one render context: it creates shader sets, materials, meshes, textures and samplers, and begins passes. It owns what those share (pipelines, layouts) and releases what they leave behind: an RHL object disposed, or collected without being disposed, hands its GPU objects to its renderer, which releases them when no pass is open (at BeginPass and Pump). So RHL objects need no Dispose to be released, only to be released promptly. Disposing the renderer releases everything it made that is still alive, and refuses any later use of it or them, so nothing needs disposing before it; an RHL object's own Dispose does nothing after that. A renderer belongs to its context's thread, except one WithoutGpu, which any number of threads may share.
 public sealed class Renderer : IDisposable
 {
+    /// The runtime option (an AppContext switch) that has a renderer log a warning for each thing the garbage collector reclaimed that was never disposed (Collected), naming it and the line that made it. Off unless set, since letting the collector clean up is allowed; the engine's own tests set it, since the engine's code disposes what it makes. Read when a renderer is made. The warnings come from BeginPass, Pump and Dispose, so with the option on, dispose the renderer while the engine is alive. A renderer WithoutGpu only counts them, having no engine it can rely on to log to.
+    public const string OptionWarnCollected = "Buckminster.WarnCollected";
+
     /// A renderer for a context whose initialization is Ready.
     public Renderer(RenderContext context);
 

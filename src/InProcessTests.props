@@ -12,6 +12,9 @@
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support/cs/Buckminster.Tests.Support.csproj" />
         <!-- The in-process half of the after-each-test engine cycle the test-project autodetect applies (src/Directory.Build.props). -->
         <AssemblyAttribute Include="Buckminster.Tests.EngineScopeAfterEachTestAttribute" />
+        <!-- As every engine test project sets it (src/Directory.Build.props). -->
+        <RuntimeHostConfigurationOption Include="Buckminster.WarnCollected" Value="true" />
+        <RuntimeHostConfigurationOption Include="Buckminster.CheckEngineLoads" Value="true" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-windowing/cs/Buckminster.Tests.Support.Windowing.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-rll/cs/Buckminster.Tests.Support.Rll.csproj" />
         <ProjectReference Include="$(MSBuildThisFileDirectory)test-support-text/cs/Buckminster.Tests.Support.Text.csproj" />

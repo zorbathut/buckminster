@@ -26,6 +26,9 @@
         <AssemblyAttribute Include="Buckminster.Tests.EngineScopeAfterEachTestAttribute" />
         <!-- And the meta-tests each runs over itself (the async-test subset), compiled in rather than written per assembly, where one would be forgotten. -->
         <Compile Include="$(MSBuildThisFileDirectory)test-support/meta/*.cs" Link="Meta/%(Filename)%(Extension)" />
+        <!-- The engine's own code disposes what it loads, so what the garbage collector reclaims instead (Renderer.OptionWarnCollected), and what an engine part leaves loaded when its renderer goes (LoadedEntries), are warnings, which fail the test. The in-process test hosts carry the same items. -->
+        <RuntimeHostConfigurationOption Include="Buckminster.WarnCollected" Value="true" />
+        <RuntimeHostConfigurationOption Include="Buckminster.CheckEngineLoads" Value="true" />
     </ItemGroup>
 
     <!-- Rust-half autodetect: a module with a sibling Cargo.toml is a crate+bindings pair, so its cs half is FFI-bearing. The other half of the convention is ffigen's _CRATES table (tools/lib/ffigen.py); a new Rust-half module joins both, or overrides these properties if its cs half has no FFI. -->

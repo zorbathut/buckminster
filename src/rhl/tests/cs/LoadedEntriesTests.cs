@@ -34,7 +34,7 @@ public class LoadedEntriesTests
     [Test]
     public void Drain_WhenAReleaseThrows_ReleasesTheRestAndThrows()
     {
-        LoadedEntries entries = new LoadedEntries();
+        LoadedEntries entries = new LoadedEntries(warns: false);
         GpuObject[] objects = [new GpuObject(false), new GpuObject(true), new GpuObject(false)];
         foreach (GpuObject gpu in objects)
         {
@@ -58,7 +58,7 @@ public class LoadedEntriesTests
         }
         for (int round = 0; round < 50; ++round)
         {
-            LoadedEntries entries = new LoadedEntries();
+            LoadedEntries entries = new LoadedEntries(warns: false);
             GpuObject[] objects = Enumerable.Range(0, 200).Select(_ => new GpuObject(false)).ToArray();
             LoadedHandle[] handles = objects.Select(gpu => entries.Own(typeof(Texture), new LoadedSite(null, null, "", 0), 0, gpu)).ToArray();
             using Barrier together = new Barrier(3);

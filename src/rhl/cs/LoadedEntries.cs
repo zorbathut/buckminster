@@ -8,6 +8,13 @@ namespace Buckminster.Rhl;
 /// <summary>What a renderer made and hasn't released: an entry for each RHL object, and the GPU objects of those disposed or collected, waiting for a moment no pass is open. Any thread may call in: finalizers have one of their own, and a renderer without a GPU is shared. GPU objects are only ever released by <see cref="Drain"/>, on the thread driving the renderer.</summary>
 internal sealed class LoadedEntries
 {
+    // The runtime option the engine's own test projects set, to hold engine code to disposing what it makes and to saying it made it (LoadedItem.Owner). Unlike what the collector reclaims, both show every time.
+    private const string OptionCheckEngine = "Buckminster.CheckEngineLoads";
+
+    private readonly bool warnCollected;
+    private readonly bool warnLeft;
+    private readonly bool checkOwners;
+
     // Guards everything below, and what's in the entries. Nothing is called under it that takes another lock.
     private readonly object gate = new object();
     private readonly Dictionary<ulong, LoadedEntry> entries = new Dictionary<ulong, LoadedEntry>();
@@ -16,8 +23,18 @@ internal sealed class LoadedEntries
     private bool closed;
     // How many objects the garbage collector reclaimed that were never disposed.
     private ulong collected;
+    // What to warn about at the next Warn: a finalizer can't, being on no thread of the engine's.
+    private readonly List<(string Why, LoadedItem Item)> unwarned = new List<(string Why, LoadedItem Item)>();
     // What tells these snapshots from another renderer's.
     private readonly object identity = new object();
+
+    /// <summary>`warns` is whether there is an engine to log to, which a renderer without a GPU can't rely on.</summary>
+    public LoadedEntries(bool warns)
+    {
+        checkOwners = IsOn(OptionCheckEngine);
+        warnLeft = warns && checkOwners;
+        warnCollected = warns && IsOn(Renderer.OptionWarnCollected);
+    }
 
     /// <summary>How many GPU objects wait to be released.</summary>
     public int ReleasesQueued
@@ -38,6 +55,10 @@ internal sealed class LoadedEntries
         {
             // Another thread sharing a renderer without a GPU can dispose it at any time.
             ObjectDisposedException.ThrowIf(closed, typeof(Renderer));
+            if (checkOwners && site.Owner == null && IsEngineCode(site.File))
+            {
+                throw new InvalidOperationException($"engine code made a {type.Name} for a game without naming itself as its owner, so the game's list would call it the game's ({site.File}:{site.Line})");
+            }
             LoadedEntry entry = new LoadedEntry(nextId++, type, site, bytes, Present(gpu));
             entries.Add(entry.Id, entry);
             return new LoadedHandle(this, entry);
@@ -77,6 +98,10 @@ internal sealed class LoadedEntries
             if (fromFinalizer && entry.With == null)
             {
                 ++collected;
+                if (warnCollected)
+                {
+                    unwarned.Add(("garbage collected without being disposed, so its memory was held until then", entry.Describe()));
+                }
             }
             QueueRelease(entry);
             entry.With?.Dependents?.Remove(entry);
@@ -114,9 +139,26 @@ internal sealed class LoadedEntries
             closed = true;
             foreach (LoadedEntry entry in entries.Values.OrderByDescending(entry => entry.Id).ToArray())
             {
+                LoadedItem item = entry.Describe();
+                if (warnLeft && item.Owner != null && item.Type != typeof(ShaderSet))
+                {
+                    unwarned.Add(("made by the engine and still loaded when its renderer was disposed", item));
+                }
                 Release(entry, fromFinalizer: false);
             }
         }
+    }
+
+    /// <summary>Logs what there is to warn about, against the lines that made it. Called with everything waiting released, since the log's sink may throw.</summary>
+    public void Warn()
+    {
+        (string Why, LoadedItem Item)[] waiting;
+        lock (gate)
+        {
+            waiting = unwarned.ToArray();
+            unwarned.Clear();
+        }
+        Every(waiting, static warning => Log.Warn($"{warning.Why}: {warning.Item}", "rhl", warning.Item.File, warning.Item.Line));
     }
 
     /// <summary>Everything alive now, oldest first.</summary>
@@ -163,6 +205,18 @@ internal sealed class LoadedEntries
             }
             ExceptionDispatchInfo.Throw(thrown[0]);
         }
+    }
+
+    private static bool IsOn(string option)
+    {
+        return AppContext.TryGetSwitch(option, out bool on) && on;
+    }
+
+    // Engine sources are under src/ (the build maps paths to the repository's), its tests under a tests/ or test-support there.
+    private static bool IsEngineCode(string file)
+    {
+        string path = file.Replace('\\', '/');
+        return path.StartsWith("./src/", StringComparison.Ordinal) && !path.Contains("/tests/", StringComparison.Ordinal) && !path.StartsWith("./src/test-", StringComparison.Ordinal);
     }
 
     private void QueueRelease(LoadedEntry entry)

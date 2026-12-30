@@ -100,6 +100,17 @@ public class LoadedTests
         Assert.Throws<ArgumentException>(() => renderer.Loaded().Since(other.Loaded()));
     }
 
+    // In the engine's own tests, engine code that doesn't say it made something is refused; a game's file isn't engine code.
+    [Test]
+    public void EngineCode_ThatDoesntNameItself_IsRefused()
+    {
+        using Renderer renderer = Renderer.WithoutGpu();
+        Assert.Throws<InvalidOperationException>(() => renderer.CreateDepthTarget(1, 1, file: "./src/ui/cs/UiRenderer.cs"));
+        Assert.Throws<InvalidOperationException>(() => renderer.CreateDepthTarget(1, 1, file: "./src\\ui\\cs\\UiRenderer.cs"));
+        Assert.DoesNotThrow(() => renderer.CreateDepthTarget(1, 1, owner: "UiRenderer", file: "./src/ui/cs/UiRenderer.cs"));
+        Assert.DoesNotThrow(() => renderer.CreateDepthTarget(1, 1, file: "./Game.cs"));
+    }
+
     [Test]
     public void Loaded_IsRefusedToSimCode()
     {
