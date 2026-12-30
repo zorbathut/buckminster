@@ -51,6 +51,21 @@ public class InputSamplerTests
     }
 
     [Test]
+    public void DroppedEdges_AreNeverSeen_AndWhatIsHeldStays()
+    {
+        InputSampler sampler = new InputSampler();
+        sampler.AddKey(new KeyEventData(KeyCode.Space, default, true, false, false, KeyModifiers.None));
+        sampler.AddMouseButton(new MouseButtonEventData(MouseButton.Left, true, false, new Vector2F(1, 2), KeyModifiers.None));
+        sampler.EndPump();
+        sampler.AddMouseButton(new MouseButtonEventData(MouseButton.Left, false, false, new Vector2F(1, 2), KeyModifiers.None));
+        sampler.DropEdges();
+        sampler.EndPump();
+        InputFrame frame = sampler.NextTick();
+        Assert.That((frame.IsKeyPressed(KeyCode.Space), frame.IsKeyHeld(KeyCode.Space)), Is.EqualTo((false, true)));
+        Assert.That((frame.IsMouseButtonPressed(MouseButton.Left), frame.IsMouseButtonReleased(MouseButton.Left), frame.IsMouseButtonHeld(MouseButton.Left)), Is.EqualTo((false, false, false)));
+    }
+
+    [Test]
     public void ATapWithinOnePump_IsPressedAndReleased()
     {
         InputSampler sampler = new InputSampler();

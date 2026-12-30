@@ -16,15 +16,18 @@ public interface IStageLayer
     void Draw(in StageFrame frame);
 }
 
-/// The stage: a project's game shell, its scene trees and its main window and what presents to it, so a game writes only its nodes and its drawing. Every project that lists the stage package boots it; a game finds it with From. It owns the run's scene trees (Scene), which it ticks ahead of the game's modules, each tick with the main window's input as one InputFrame. On a run with windows (ModuleWindow.CanCreateWindows) it also owns the render residency (a Demesne, published as Current, and its RenderContext), the one Renderer every layer shares, the main window with its close policy (StageSettings), and the main window's frame: each frame it clears to black, then calls its layers in order. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame: its layers are kept and never drawn, its settings do nothing, its trees tick with Empty, and nothing in it quits, so the game queues exit.
-public sealed class ModuleStage : IModule, IModuleRender
+/// The stage: a project's game shell, its scene trees and its main window and what presents to it, so a game writes only its nodes and its drawing. Every project that lists the stage package boots it; a game finds it with From. It owns the run's scene trees (Scene), which it ticks ahead of the game's modules, each tick with the main window's input as one InputFrame. On a run with windows (ModuleWindow.CanCreateWindows) it also owns the render residency (a Demesne, published as Current, and its RenderContext), the one Renderer every layer shares, the main window with its close policy (StageSettings), and the main window's frame: each frame it clears to black, then calls its layers in order. The engine isn't ready until the GPU is (IModuleStart), so a usergame's Started loads what it draws through Renderer, behind a black frame the stage shows meanwhile. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame, and its renderer has no GPU (WithoutGpu): its layers are kept and never drawn, its settings do nothing, its trees tick with Empty, and nothing in it quits, so the game queues exit.
+public sealed class ModuleStage : IModule, IModuleRender, IModuleStart
 {
     public ModuleStage();
 
     /// The stage's render context; null before the stage initializes and on a run with no windows. Its Status says whether rendering came up.
     public RenderContext? Context { get; }
 
-    /// The run's scene trees, which the stage starts at its initialization and ticks each tick before the game's modules. Add the game's trees to it before boot or any time after.
+    /// The stage's renderer, which its layers share: what a game makes its textures, shader sets, materials and meshes with, from its usergame's Started on, and disposes before the stage shuts down. On a run with no windows, and when the GPU failed to start, it has no GPU and only makes them (CanDraw). Throws before the stage has started and once it has shut down.
+    public Renderer Renderer { get; }
+
+    /// The run's scene trees, which the stage starts just before the usergame's Started and ticks each tick before the game's modules. Add the game's trees to it before boot or any time after.
     public SceneTrees Scene { get; }
 
     /// The main window's settings, set before boot.

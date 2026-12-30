@@ -9,11 +9,14 @@ using Buckminster.Scene;
 
 namespace Buckminster.Stage;
 
-/// <summary>The stage: a project's game shell, its scene trees and its main window and what presents to it, so a game writes only its nodes and its drawing. Every project that lists the stage package boots it; a game finds it with <see cref="From"/>. It owns the run's scene trees (<see cref="Scene"/>), which it ticks ahead of the game's modules, each tick with the main window's input as one <see cref="InputFrame"/>. On a run with windows (ModuleWindow.CanCreateWindows) it also owns the render residency (a <see cref="Demesne"/>, published as <see cref="Demesne.Current"/>, and its <see cref="RenderContext"/>), the one <see cref="Rhl.Renderer"/> every layer shares, the main window with its close policy (<see cref="StageSettings"/>), and the main window's frame: each frame it clears to black, then calls its layers in order. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame: its layers are kept and never drawn, its settings do nothing, its trees tick with <see cref="InputFrame.Empty"/>, and nothing in it quits, so the game queues exit.</summary>
-public sealed class ModuleStage : IModule, IModuleRender
+/// <summary>The stage: a project's game shell, its scene trees and its main window and what presents to it, so a game writes only its nodes and its drawing. Every project that lists the stage package boots it; a game finds it with <see cref="From"/>. It owns the run's scene trees (<see cref="Scene"/>), which it ticks ahead of the game's modules, each tick with the main window's input as one <see cref="InputFrame"/>. On a run with windows (ModuleWindow.CanCreateWindows) it also owns the render residency (a <see cref="Demesne"/>, published as <see cref="Demesne.Current"/>, and its <see cref="RenderContext"/>), the one <see cref="Rhl.Renderer"/> every layer shares, the main window with its close policy (<see cref="StageSettings"/>), and the main window's frame: each frame it clears to black, then calls its layers in order. The engine isn't ready until the GPU is (<see cref="IModuleStart"/>), so a usergame's Started loads what it draws through <see cref="Renderer"/>, behind a black frame the stage shows meanwhile. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame, and its renderer has no GPU (<see cref="Rhl.Renderer.WithoutGpu"/>): its layers are kept and never drawn, its settings do nothing, its trees tick with <see cref="InputFrame.Empty"/>, and nothing in it quits, so the game queues exit.</summary>
+public sealed class ModuleStage : IModule, IModuleStart, IModuleRender
 {
     // The runtime option the generated project glue sets (tools/lib/projectgen.py).
     private const string ProjectNameOption = "Buckminster.ProjectName";
+
+    // How long the GPU may take to answer before a warning says what the start waits for.
+    private static readonly TimeSpan GpuPatience = TimeSpan.FromSeconds(10);
 
     // In the order added, which the stable sort in Reorder keeps among equal orders.
     private readonly List<(IStageLayer Layer, int Order)> layers = new List<(IStageLayer, int)>();
@@ -21,9 +24,19 @@ public sealed class ModuleStage : IModule, IModuleRender
     private IStageLayer[] drawOrder = Array.Empty<IStageLayer>();
     private Demesne? demesne;
     private RenderSurface? surface;
+    // The GPU's, or one without: set once it's known which.
     private Renderer? renderer;
     // A null from CreateSurface (already logged) must not retry per frame.
     private bool surfaceAttempted;
+    // When the start began to wait for the GPU, by Time; null while the app is suspended, whose time doesn't count.
+    private long? gpuWaitStart;
+    private bool gpuWaitWarned;
+    // Shown until the engine is ready.
+    private readonly StageLoading loading = new StageLoading();
+    // Whether the stage's start is done, though the engine may not be ready yet.
+    private bool started;
+    // Whether input reaches the trees: from the engine's readiness on.
+    private bool inputTaken;
     // A close request the stage's policy acts on once every handler has seen it.
     private bool closeRequested;
     // Set while the layers draw, when the main window can't go: its frame is out, and must be presented before its surface goes.
@@ -31,10 +44,13 @@ public sealed class ModuleStage : IModule, IModuleRender
     // The main window's input, sampled per tick; null on a run with no windows.
     private InputSampler? sampler;
 
+    // What the wait for the GPU is measured by, for a test to replace.
+    internal TimeProvider Time { get; set; } = TimeProvider.System;
+
     /// <summary>The main window's settings, set before boot.</summary>
     public StageSettings Settings { get; } = new StageSettings();
 
-    /// <summary>The run's scene trees, which the stage starts at its initialization and ticks each tick before the game's modules. Add the game's trees to it before boot or any time after.</summary>
+    /// <summary>The run's scene trees, which the stage starts just before the usergame's Started and ticks each tick before the game's modules. Add the game's trees to it before boot or any time after.</summary>
     public SceneTrees Scene { get; } = new SceneTrees();
 
     /// <summary>The main window; null before the stage initializes and on a run with no windows. Stays set once destroyed.</summary>
@@ -42,6 +58,12 @@ public sealed class ModuleStage : IModule, IModuleRender
 
     /// <summary>The stage's render context; null before the stage initializes and on a run with no windows. Its <see cref="RenderContext.Status"/> says whether rendering came up.</summary>
     public RenderContext? Context { get; private set; }
+
+    /// <summary>The stage's renderer, which its layers share: what a game makes its textures, shader sets, materials and meshes with, from its usergame's Started on, and disposes before the stage shuts down. On a run with no windows, and when the GPU failed to start, it has no GPU and only makes them (<see cref="Rhl.Renderer.CanDraw"/>). Throws before the stage has started and once it has shut down.</summary>
+    public Renderer Renderer
+    {
+        get { return (started ? renderer : null) ?? throw new InvalidOperationException("the stage has no renderer now: it has one from when it has started (the usergame's Started, or a Start of a module that depends on the stage) until it shuts down"); }
+    }
 
     Type[] IModule.Dependencies
     {
@@ -83,13 +105,12 @@ public sealed class ModuleStage : IModule, IModuleRender
     void IModule.Initialize()
     {
         Settings.Freeze();
-        // What can refuse (a tree's hook, no title) refuses before anything needs releasing, since a module whose Initialize threw gets no Shutdown. The trees' hooks run with no window yet, and can't read one anyway (SimLockout).
-        Scene.Start();
         ModuleWindow windows = Engine.Module<ModuleWindow>();
         if (!windows.CanCreateWindows)
         {
             return;
         }
+        // Ahead of what takes longer, so the player sees it soon: the GPU's start, the trees' and the game's load.
         Window window = windows.CreateWindow(Settings.Title ?? ProjectName(), Settings.Width, Settings.Height, Settings.Unit);
         Window = window;
         window.CloseRequested += OnCloseRequested;
@@ -110,6 +131,29 @@ public sealed class ModuleStage : IModule, IModuleRender
         Context = new RenderContext(demesne);
     }
 
+    bool IModuleStart.Start()
+    {
+        if (Context != null && Context.Status == RenderInitStatus.Pending)
+        {
+            gpuWaitStart ??= Time.GetTimestamp();
+            if (!gpuWaitWarned && Time.GetElapsedTime(gpuWaitStart.Value) > GpuPatience)
+            {
+                gpuWaitWarned = true;
+                Log.Warn($"the GPU hasn't answered in {GpuPatience.TotalSeconds} s; the game starts once it does");
+            }
+            return false;
+        }
+        if (surface != null && !loading.Show(surface, Context!.Device))
+        {
+            return false;
+        }
+        // No windows, or a GPU that failed to start, which the RLL has logged: the game loads all the same, and runs undrawn.
+        renderer ??= Renderer.WithoutGpu();
+        Scene.Start();
+        started = true;
+        return true;
+    }
+
     void IModule.PumpEvents()
     {
         // The platform's modules dispatch this pump's events before the stage pumps, so every game handler has seen the request by now, and one that destroyed the window has made this a no-op.
@@ -120,6 +164,12 @@ public sealed class ModuleStage : IModule, IModuleRender
         }
         // Every event of this pump has been dispatched.
         sampler?.EndPump();
+        if (!inputTaken)
+        {
+            // The trees don't hear of clicks on what shows while the game loads. The window's own events reach whoever subscribed, since a game may act on them while it loads.
+            sampler?.DropEdges();
+            inputTaken = Engine.IsReady;
+        }
         if (Context == null || Context.Status == RenderInitStatus.Failed)
         {
             return;
@@ -128,12 +178,31 @@ public sealed class ModuleStage : IModule, IModuleRender
         if (Context.Status == RenderInitStatus.Ready && !surfaceAttempted && Window != null && !Window.IsDestroyed)
         {
             surfaceAttempted = true;
+            renderer = new Renderer(Context);
             surface = Context.CreateSurface(Window);
             if (surface != null)
             {
-                renderer = new Renderer(Context);
                 Configure(Window);
             }
+        }
+        ShowLoading();
+    }
+
+    // Keeps the loading frame up while the modules after the stage start, whatever the window goes through; until the stage has started, its own start does.
+    private void ShowLoading()
+    {
+        if (Engine.IsReady)
+        {
+            return;
+        }
+        if (Engine.IsSuspended)
+        {
+            loading.Suspended();
+            gpuWaitStart = null;
+        }
+        else if (started && surface != null)
+        {
+            loading.Show(surface, Context!.Device);
         }
     }
 
@@ -158,13 +227,7 @@ public sealed class ModuleStage : IModule, IModuleRender
         RenderDevice device = Context.Device;
         // Every frame object in a using, so an exception mid-frame releases them all; each Dispose is a no-op once its normal end (End, Finish, Present) ran.
         using RenderCommandEncoder encoder = device.CreateCommandEncoder();
-        using (RenderPassEncoder clear = encoder.BeginRenderPass(new RenderPassDescriptor
-        {
-            ColorAttachments = [new RenderPassColorAttachment { View = frame.View, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = Color.Linear(0f, 0f, 0f, 1f) }],
-        }))
-        {
-            clear.End();
-        }
+        Clear(encoder, frame, Color.Linear(0f, 0f, 0f, 1f));
         StageFrame stageFrame = new StageFrame(renderer, encoder, frame.View, frame.Format, frame.Texture.Width, frame.Texture.Height, Window);
         drawing = true;
         try
@@ -180,6 +243,15 @@ public sealed class ModuleStage : IModule, IModuleRender
         }
         device.Queue.Submit([encoder.Finish()]);
         frame.Present();
+    }
+
+    internal static void Clear(RenderCommandEncoder encoder, RenderFrame frame, Color color)
+    {
+        using RenderPassEncoder clear = encoder.BeginRenderPass(new RenderPassDescriptor
+        {
+            ColorAttachments = [new RenderPassColorAttachment { View = frame.View, LoadOp = RenderLoadOp.Clear, StoreOp = RenderStoreOp.Store, ClearValue = color }],
+        });
+        clear.End();
     }
 
     void IModule.Shutdown()
@@ -198,6 +270,7 @@ public sealed class ModuleStage : IModule, IModuleRender
             Window.MouseInsideChanged -= OnMouseInsideChanged;
             Window.Touch -= OnTouch;
         }
+        started = false;
         surface?.Destroy();
         surface = null;
         surfaceAttempted = false;
@@ -283,6 +356,7 @@ public sealed class ModuleStage : IModule, IModuleRender
     private void Configure(Window window)
     {
         sampler!.SetView(window.Width, window.Height);
+        loading.Resized();
         surface?.Configure(new RenderSurfaceConfiguration { Format = surface.PreferredFormat, Usage = RenderTextureUsage.RenderAttachment, Width = window.Width, Height = window.Height });
     }
 }

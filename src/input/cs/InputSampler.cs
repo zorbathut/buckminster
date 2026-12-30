@@ -132,6 +132,13 @@ public sealed class InputSampler
         pumpSafeArea = safeArea;
     }
 
+    /// <summary>Forgets the presses, releases and wheel turns no tick has taken, for input that came when nothing ticked and is too old to act on. What is held stays held.</summary>
+    public void DropEdges()
+    {
+        arriving.Clear();
+        untaken.Clear();
+    }
+
     /// <summary>The frame for the next tick: the last pump's state, with every edge no tick has taken yet.</summary>
     public InputFrame NextTick()
     {

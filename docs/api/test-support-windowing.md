@@ -59,6 +59,9 @@ public sealed class WindowingHarness
     public void PushCloseRequested(Window window);
     public void PushFocusChanged(Window window, bool focused);
     public void PushKey(Window window, KeyEventData key);
+
+    /// The app leaving the screen or coming back, as a phone or a hidden page tells it (Lifecycle).
+    public void PushLifecycle(LifecycleEvent lifecycleEvent);
     public void PushLost(Window window);
     public void PushMouseButton(Window window, MouseButtonEventData button);
     public void PushMouseInsideChanged(Window window, bool inside);

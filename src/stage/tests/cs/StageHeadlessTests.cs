@@ -61,5 +61,8 @@ public class StageHeadlessTests
         Assert.That(ticker.Seen, Is.EqualTo(new[] { "ready", "tick empty=True", "tick empty=True" }));
         Assert.That((stage.Window, stage.Context, layer.Draws), Is.EqualTo(((Window?)null, (Rll.RenderContext?)null, 0)));
         Assert.That(Engine.ExitQueued, Is.False);
+        // A game loads here as anywhere.
+        Assert.That(stage.Renderer.CanDraw, Is.False);
+        using Rhl.Sampler sampler = stage.Renderer.CreateSampler(Rll.RenderFilterMode.Nearest, Rll.RenderAddressMode.Repeat);
     }
 }

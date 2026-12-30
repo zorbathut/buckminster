@@ -57,6 +57,12 @@ public sealed class WindowingHarness
         events.PumpEvents();
     }
 
+    /// <summary>The app leaving the screen or coming back, as a phone or a hidden page tells it (<see cref="Engine.Lifecycle"/>).</summary>
+    public void PushLifecycle(LifecycleEvent lifecycleEvent)
+    {
+        Platform.Source.Push(new EventLifecycle { Event = lifecycleEvent });
+    }
+
     public void PushResized(Window window, uint width, uint height)
     {
         Platform.Source.Push(new EventWindowResized { Window = window.NativeRid, Width = width, Height = height });

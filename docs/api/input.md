@@ -546,6 +546,9 @@ public sealed class InputSampler
     /// A touch in the window.
     public void AddTouch(TouchEventData touch);
 
+    /// Forgets the presses, releases and wheel turns no tick has taken, for input that came when nothing ticked and is too old to act on. What is held stays held.
+    public void DropEdges();
+
     /// Ends a pump: the ticks after it read what has arrived so far.
     public void EndPump();
 

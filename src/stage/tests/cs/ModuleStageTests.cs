@@ -57,6 +57,18 @@ public class ModuleStageTests
         }
     }
 
+    // Iterates until the engine is ready, the stage and so the GPU with it.
+    private static async Task Started(EngineScope scope)
+    {
+        Stopwatch clock = Stopwatch.StartNew();
+        while (!Engine.IsReady)
+        {
+            scope.IterateWithElapsed(0);
+            Assert.That(clock.Elapsed, Is.LessThan(bound), "the stage never started");
+            await TestTurn.Next();
+        }
+    }
+
     // Records each draw in a shared journal, and clears the frame to its color when it has one.
     private sealed class LayerFake : IStageLayer
     {
@@ -276,6 +288,288 @@ public class ModuleStageTests
         Assert.That(Engine.ExitQueued, Is.False);
     }
 
+    // Starts after the stage, as the usergame's module does, and does there what a game would in Started.
+    private sealed class ModuleGame : IModule, IModuleStart
+    {
+        public required Action OnStart { get; init; }
+
+        // How many more starts it takes, for a load in steps.
+        public int StepsLeft { get; set; }
+
+        public Type[] Dependencies
+        {
+            get { return new[] { typeof(ModuleStage) }; }
+        }
+
+        public void Initialize()
+        {
+        }
+
+        public bool Start()
+        {
+            OnStart();
+            return --StepsLeft < 0;
+        }
+
+        public void Shutdown()
+        {
+        }
+
+        public void PumpEvents()
+        {
+        }
+
+        public void Tick(double dt)
+        {
+        }
+    }
+
+    [Test]
+    public async Task TheGameLoads_WithTheRenderer_BehindAFrame_BeforeAnyTick()
+    {
+        Rig rig = Compose();
+        KeyWatcher watcher = new KeyWatcher();
+        rig.Stage.Scene.Add(watcher, 0);
+        List<string> journal = new List<string>();
+        Rhl.Texture? loaded = null;
+        int starts = 0;
+        ModuleGame game = new ModuleGame
+        {
+            OnStart = () =>
+            {
+                ++starts;
+                Rhl.Renderer renderer = rig.Stage.Renderer;
+                loaded = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8Unorm, new byte[4], Rhl.TextureContents.Data);
+                journal.Add($"can draw={renderer.CanDraw} shown={rig.Platform.HasPresentedLoading(rig.Stage.Window!)} trees={rig.Stage.Scene.Trees.Count} ticks={watcher.Seen.Count}");
+            },
+        };
+        Rhl.Renderer? drawn = null;
+        rig.Stage.AddLayer(new LayerCalling { OnDraw = renderer => drawn = renderer }, 0);
+        using EngineScope scope = new EngineScope(modules: rig.Modules.Append(game).ToArray());
+        scope.IterateWithElapsed(1);
+        Assert.That(rig.Stage.Window, Is.Not.Null, "the window doesn't wait for the GPU");
+        Assert.Throws<InvalidOperationException>(() => _ = rig.Stage.Renderer);
+        while (!Engine.IsReady)
+        {
+            // Never early, however far the GPU has come.
+            Assert.That(() => rig.Stage.Renderer, starts == 0 ? Throws.InvalidOperationException : Throws.Nothing);
+            scope.IterateWithElapsed(0);
+            await TestTurn.Next();
+        }
+        Assert.That(journal, Is.EqualTo(new[] { "can draw=True shown=True trees=1 ticks=0" }));
+        await Presented(rig, scope);
+        Assert.That(drawn, Is.SameAs(rig.Stage.Renderer));
+        loaded!.Dispose();
+    }
+
+    private sealed class LayerCalling : IStageLayer
+    {
+        public required Action<Rhl.Renderer> OnDraw { get; init; }
+
+        public void Draw(in StageFrame frame)
+        {
+            OnDraw(frame.Renderer);
+        }
+    }
+
+    // Iterates until the stage has shown what it does while the game loads, before the load.
+    private static async Task<Image<Rgba8>> Loading(Rig rig, EngineScope scope)
+    {
+        Stopwatch clock = Stopwatch.StartNew();
+        while (rig.Stage.Window == null || !rig.Platform.HasPresentedLoading(rig.Stage.Window))
+        {
+            scope.IterateWithElapsed(0);
+            Assert.That(clock.Elapsed, Is.LessThan(bound), "the stage never showed a loading frame");
+            await TestTurn.Next();
+        }
+        Assert.That(Engine.IsReady, Is.False);
+        return await rig.Platform.Capture(rig.Stage.Window);
+    }
+
+    // A tiling window manager sizes a new window as soon as it's shown, and a phone turns.
+    [Test]
+    public async Task AResizeWhileLoading_ShowsTheLoadingFrameAgain_BeforeTheLoadAndDuringIt()
+    {
+        Rig rig = Compose();
+        bool? shown = null;
+        ModuleGame game = new ModuleGame { OnStart = () => shown ??= rig.Platform.HasPresentedLoading(rig.Stage.Window!), StepsLeft = int.MaxValue };
+        using EngineScope scope = new EngineScope(modules: rig.Modules.Append(game).ToArray());
+        await Loading(rig, scope);
+        Window window = rig.Stage.Window!;
+        Assert.That(shown, Is.Null);
+        rig.Harness.PushResized(window, 20, 10);
+        scope.IterateWithElapsed(0);
+        Assert.That(shown, Is.Null, "the resize took the shown frame, and the next is up only once this iterate returns");
+        scope.IterateWithElapsed(0);
+        Assert.That(shown, Is.True);
+        rig.Harness.PushResized(window, 10, 20);
+        scope.IterateWithElapsed(0);
+        scope.IterateWithElapsed(0);
+        Image<Rgba8> image = await rig.Platform.Capture(window);
+        Assert.That((image.Width, image.Height), Is.EqualTo((10u, 20u)));
+        Assert.That(image.Pixels.ToArray().Distinct(), Is.EqualTo(new[] { new Rgba8(0, 0, 0, 255) }));
+        // A phone's window gone and back, with the app never told of a new size.
+        rig.Platform.ReleaseNativeWindow(window);
+        scope.IterateWithElapsed(0);
+        rig.Platform.ReturnNativeWindow(window);
+        scope.IterateWithElapsed(0);
+        Assert.That(rig.Platform.HasPresentedLoading(window), Is.True);
+        game.StepsLeft = 0;
+        await Presented(rig, scope);
+    }
+
+    private sealed class ClockFake : TimeProvider
+    {
+        public TimeSpan Now { get; set; }
+
+        public override long TimestampFrequency
+        {
+            get { return TimeSpan.TicksPerSecond; }
+        }
+
+        public override long GetTimestamp()
+        {
+            return Now.Ticks;
+        }
+    }
+
+    // The GPU never answers within two iterates, so the clock alone makes it slow.
+    [Test]
+    public void AGpuThatDoesntAnswer_IsWarnedOfOnce()
+    {
+        Rig rig = Compose();
+        ClockFake clock = new ClockFake();
+        rig.Stage.Time = clock;
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        scope.IterateWithElapsed(0);
+        Assert.That(rig.Stage.Context!.Status, Is.EqualTo(RenderInitStatus.Pending));
+        clock.Now = TimeSpan.FromSeconds(11);
+        scope.Expect(LogLevel.Warn, record => record.File.EndsWith("ModuleStage.cs", StringComparison.Ordinal));
+        scope.IterateWithElapsed(0);
+        clock.Now = TimeSpan.FromSeconds(22);
+        scope.IterateWithElapsed(0);
+    }
+
+    // A player who leaves the app as it starts and comes back later waited for nothing.
+    [Test]
+    public void TimeInTheBackground_IsntTheGpus()
+    {
+        Rig rig = Compose();
+        ClockFake clock = new ClockFake();
+        rig.Stage.Time = clock;
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        scope.IterateWithElapsed(0);
+        rig.Harness.PushLifecycle(LifecycleEvent.Suspended);
+        scope.IterateWithElapsed(0);
+        clock.Now = TimeSpan.FromSeconds(11);
+        rig.Harness.PushLifecycle(LifecycleEvent.Resumed);
+        scope.IterateWithElapsed(0);
+        Assert.That(Engine.IsSuspended, Is.False);
+    }
+
+    // The window never settles, so the load goes ahead rather than wait for ever.
+    [Test]
+    public async Task AWindowResizedEveryFrame_StillGetsItsLoad()
+    {
+        Rig rig = Compose();
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        await Loading(rig, scope);
+        Stopwatch clock = Stopwatch.StartNew();
+        for (uint i = 0; !Engine.IsReady; ++i)
+        {
+            rig.Harness.PushResized(rig.Stage.Window!, 20 + i % 2, 10);
+            scope.IterateWithElapsed(0);
+            Assert.That(clock.Elapsed, Is.LessThan(bound), "the stage never started");
+        }
+    }
+
+    // The window's own events reach whoever subscribed, unlike the trees' input: the game may act on them while it loads.
+    [Test]
+    public async Task AWindowsOwnEvents_ArriveWhileLoading()
+    {
+        Rig rig = Compose();
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        scope.IterateWithElapsed(0);
+        int wheels = 0;
+        rig.Stage.Window!.MouseWheel += (_, _) => ++wheels;
+        rig.Harness.PushMouseWheel(rig.Stage.Window!, new MouseWheelEventData(new Vector2F(0, 2), new Vector2F(7, 8), KeyModifiers.None));
+        scope.IterateWithElapsed(0);
+        Assert.That((wheels, Engine.IsReady), Is.EqualTo((1, false)));
+        await Started(scope);
+    }
+
+    [Test]
+    public async Task WhileLoading_TheWindowIsBlack()
+    {
+        Rig rig = Compose();
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        Image<Rgba8> image = await Loading(rig, scope);
+        Assert.That(image.Pixels.ToArray().Distinct(), Is.EqualTo(new[] { new Rgba8(0, 0, 0, 255) }));
+    }
+
+    // A window started minimized, which has no size.
+    [Test]
+    public async Task AWindowThatShowsNothing_HoldsTheLoadBriefly()
+    {
+        Rig rig = Compose();
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        scope.IterateWithElapsed(0);
+        rig.Harness.PushResized(rig.Stage.Window!, 0, 0);
+        await Started(scope);
+        Assert.That(rig.Platform.HasPresentedLoading(rig.Stage.Window!), Is.False);
+        rig.Harness.PushResized(rig.Stage.Window!, 32, 16);
+        await Presented(rig, scope);
+    }
+
+    // A minimized window opened again in time; a threaded web build's first frames are late too, since its canvas arrives a turn after its window.
+    [Test]
+    public async Task AWindowThatShowsItsFirstFramesLate_StillShowsTheLoadingFrame()
+    {
+        Rig rig = Compose();
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        scope.IterateWithElapsed(0);
+        rig.Harness.PushResized(rig.Stage.Window!, 0, 0);
+        Stopwatch clock = Stopwatch.StartNew();
+        while (rig.Stage.Context!.Status == RenderInitStatus.Pending)
+        {
+            scope.IterateWithElapsed(0);
+            Assert.That(clock.Elapsed, Is.LessThan(bound), "the GPU never started");
+            await TestTurn.Next();
+        }
+        rig.Harness.PushResized(rig.Stage.Window!, 32, 16);
+        await Loading(rig, scope);
+    }
+
+    [Test]
+    public void ClosedBeforeTheGameLoads_ItNeverDoes()
+    {
+        Rig rig = Compose();
+        ModuleGame game = new ModuleGame { OnStart = () => Assert.Fail("a closed game loaded") };
+        using EngineScope scope = new EngineScope(modules: rig.Modules.Append(game).ToArray());
+        scope.IterateWithElapsed(0);
+        rig.Harness.PushCloseRequested(rig.Stage.Window!);
+        scope.IterateWithElapsed(0);
+        Assert.That((Engine.ExitQueued, Engine.IsReady), Is.EqualTo((true, false)));
+        scope.IterateWithElapsed(0);
+    }
+
+    // Clicks on the loading frame are not the game's, however late in the load they come; what is still held is.
+    [Test]
+    public async Task InputWhileLoading_LeavesOnlyWhatIsHeld()
+    {
+        Rig rig = Compose();
+        KeyWatcher watcher = new KeyWatcher();
+        rig.Stage.Scene.Add(watcher, 0);
+        ModuleGame game = new ModuleGame { OnStart = () => rig.Harness.PushKey(rig.Stage.Window!, new KeyEventData(KeyCode.Space, default, true, false, false, KeyModifiers.None)) };
+        using EngineScope scope = new EngineScope(modules: rig.Modules.Append(game).ToArray());
+        scope.IterateWithElapsed(0);
+        rig.Harness.PushMouseWheel(rig.Stage.Window!, new MouseWheelEventData(new Vector2F(0, 2), new Vector2F(7, 8), KeyModifiers.None));
+        await Started(scope);
+        scope.IterateWithElapsed(MainLoop.FixedStep);
+        Assert.That(watcher.Seen, Is.EqualTo(new[] { "pressed=False held=True" }));
+        Assert.That(watcher.Mouse[0], Does.Contain("wheel=(0, 0)"));
+    }
+
     // Destroys the main window from inside its Draw, as a layer checking for Escape there would.
     private sealed class LayerDestroying : IStageLayer
     {
@@ -314,13 +608,13 @@ public class ModuleStageTests
 
     // The main window's events reach the trees as each tick's input.
     [Test]
-    public void TheTrees_ReadTheMainWindowsInput()
+    public async Task TheTrees_ReadTheMainWindowsInput()
     {
         Rig rig = Compose();
         KeyWatcher watcher = new KeyWatcher();
         rig.Stage.Scene.Add(watcher, 0);
         using EngineScope scope = new EngineScope(modules: rig.Modules);
-        scope.IterateWithElapsed(0);
+        await Started(scope);
         rig.Harness.PushKey(rig.Stage.Window!, new KeyEventData(KeyCode.Space, default, true, false, false, KeyModifiers.None));
         scope.IterateWithElapsed(MainLoop.FixedStep);
         scope.IterateWithElapsed(MainLoop.FixedStep);
@@ -329,13 +623,13 @@ public class ModuleStageTests
 
     // The mouse, and the view following the window's size.
     [Test]
-    public void TheTrees_ReadTheMainWindowsMouseAndView()
+    public async Task TheTrees_ReadTheMainWindowsMouseAndView()
     {
         Rig rig = Compose();
         KeyWatcher watcher = new KeyWatcher();
         rig.Stage.Scene.Add(watcher, 0);
         using EngineScope scope = new EngineScope(modules: rig.Modules);
-        scope.IterateWithElapsed(0);
+        await Started(scope);
         Window window = rig.Stage.Window!;
         rig.Harness.PushMouseButton(window, new MouseButtonEventData(MouseButton.Left, true, false, new Vector2F(5, 6), KeyModifiers.None));
         rig.Harness.PushMouseWheel(window, new MouseWheelEventData(new Vector2F(0, 2), new Vector2F(7, 8), KeyModifiers.None));
@@ -348,13 +642,13 @@ public class ModuleStageTests
 
     // Sim code reading the window live is refused: its input is the tick's frame.
     [Test]
-    public void ATreeReadingTheWindowLive_IsRefused()
+    public async Task ATreeReadingTheWindowLive_IsRefused()
     {
         Rig rig = Compose();
         KeyWatcher watcher = new KeyWatcher { Live = rig.Stage };
         rig.Stage.Scene.Add(watcher, 0);
         using EngineScope scope = new EngineScope(modules: rig.Modules);
-        scope.IterateWithElapsed(0);
+        await Started(scope);
         Assert.That(() => scope.IterateWithElapsed(MainLoop.FixedStep), Throws.InvalidOperationException.With.Message.Contains("Node.Input"));
     }
 }
