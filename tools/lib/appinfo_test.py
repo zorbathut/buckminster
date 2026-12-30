@@ -39,13 +39,13 @@ class Parse(unittest.TestCase):
         self.assertEqual(_parse(""), appinfo.App())
 
     def test_accepted_values(self) -> None:
-        for field in ("<id>a.b</id>", "<id>com.Studio2.Game3D</id>", "<id>com.classy.game</id>", "<version>1</version>", "<version>0.9</version>", "<version>10.20.30</version>", "<build>2100000000</build>", "<orientation>portrait</orientation>", f"<certificate>{_FINGERPRINT}</certificate>"):
+        for field in ("<id>a.b</id>", "<id>com.Studio2.Game3D</id>", "<id>com.classy.game</id>", "<id>studio.con.game</id>", "<version>1</version>", "<version>0.9</version>", "<version>10.20.30</version>", "<build>2100000000</build>", "<orientation>portrait</orientation>", f"<certificate>{_FINGERPRINT}</certificate>"):
             with self.subTest(field=field):
                 _parse(field)
 
     def test_refusals_name_the_field_and_the_file(self) -> None:
         cases = {
-            "id": ["mygame", "com.my-studio.game", "com.my_studio.game", "com.2fast.game", "com..game", ".com.game", "com.game.", "com.jeu\u00e9.game", "com.new.game", "com.null.game", "com.my studio.game", "buckminster.placeholder.Game"],
+            "id": ["mygame", "com.my-studio.game", "com.my_studio.game", "com.2fast.game", "com..game", ".com.game", "com.game.", "com.jeu\u00e9.game", "com.new.game", "com.null.game", "com.my studio.game", "con.studio.game", "Aux.studio.game", "com1.studio.game", "buckminster.placeholder.Game"],
             "version": ["1.2.0-beta", "v1.2", "1.2.3.4", "1.", "01.2", "1.02", "\u0661.2"],
             "build": ["0", "-1", "1.5", "07", "2100000001", "9" * 5000, "seven"],
             "orientation": ["Landscape", "sideways", "landscape-left"],

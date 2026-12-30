@@ -12,6 +12,8 @@ from lib import strictxml
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+")
 # An Android app's id names a Java package, whose parts can't be these.
 _JAVA_RESERVED = frozenset("abstract assert boolean break byte case catch char class const continue default do double else enum extends false final finally float for goto if implements import instanceof int interface long native new null package private protected public return short static strictfp super switch synchronized this throw throws transient true try void volatile while".split())
+# A game's folder is named by its id (Buckminster.Storage), and Windows takes a name of these for a device, whatever follows its first dot.
+_WINDOWS_RESERVED = frozenset(["con", "prn", "aux", "nul", *(f"{device}{number}" for device in ("com", "lpt") for number in range(1, 10))])
 # What a development app's id starts with, which the project's name follows.
 PLACEHOLDER_ID = "buckminster.placeholder"
 _WHOLE_NUMBER = r"(0|[1-9][0-9]*)"
@@ -65,6 +67,8 @@ def parse(reader: strictxml.Reader, element: ElementTree.Element) -> App:
         reserved = [part for part in texts["id"].split(".") if part in _JAVA_RESERVED]
         if reserved:
             raise refuse("id", f"has the part '{reserved[0]}', a word of the Java language, which Android refuses; use another")
+        if texts["id"].split(".")[0].lower() in _WINDOWS_RESERVED:
+            raise refuse("id", f"starts with '{texts['id'].split('.')[0]}', a name Windows keeps for itself, so it can't name the game's folder there; use another")
         if texts["id"].startswith(PLACEHOLDER_ID + "."):
             raise refuse("id", "is one that development apps have; give the game its own")
     if "version" in texts and not _VERSION.fullmatch(texts["version"]):
