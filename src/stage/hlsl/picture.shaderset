@@ -1,0 +1,15 @@
+<!-- The loading picture, premultiplied-alpha blended over its background. -->
+<shaderset format="2">
+    <shader>
+        <vertex>
+            <file>picture.hlsl</file>
+            <entry>vs_main</entry>
+        </vertex>
+        <fragment>
+            <file>picture.hlsl</file>
+            <entry>fs_main</entry>
+        </fragment>
+        <blend>premultiplied</blend>
+        <depth>none</depth>
+    </shader>
+</shaderset>

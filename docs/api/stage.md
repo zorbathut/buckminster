@@ -16,9 +16,10 @@ public interface IStageLayer
     void Draw(in StageFrame frame);
 }
 
-/// The stage: a project's game shell, its scene trees and its main window and what presents to it, so a game writes only its nodes and its drawing. Every project that lists the stage package boots it; a game finds it with From. It owns the run's scene trees (Scene), which it ticks ahead of the game's modules, each tick with the main window's input as one InputFrame. On a run with windows (ModuleWindow.CanCreateWindows) it also owns the render residency (a Demesne, published as Current, and its RenderContext), the one Renderer every layer shares, the main window with its close policy (StageSettings), and the main window's frame: each frame it clears to black, then calls its layers in order. The engine isn't ready until the GPU is (IModuleStart), so a usergame's Started loads what it draws through Renderer, behind a black frame the stage shows meanwhile. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame, and its renderer has no GPU (WithoutGpu): its layers are kept and never drawn, its settings do nothing, its trees tick with Empty, and nothing in it quits, so the game queues exit.
+/// The stage: a project's game shell, its scene trees and its main window and what presents to it, so a game writes only its nodes and its drawing. Every project that lists the stage package boots it; a game finds it with From. It owns the run's scene trees (Scene), which it ticks ahead of the game's modules, each tick with the main window's input as one InputFrame. On a run with windows (ModuleWindow.CanCreateWindows) it also owns the render residency (a Demesne, published as Current, and its RenderContext), the one Renderer every layer shares, the main window with its close policy (StageSettings), and the main window's frame: each frame it clears to black, then calls its layers in order. The engine isn't ready until the GPU is (IModuleStart), so a usergame's Started loads what it draws through Renderer, behind the loading picture the stage shows meanwhile (LoadingPicture). Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame, and its renderer has no GPU (WithoutGpu): its layers are kept and never drawn, its settings do nothing, its trees tick with Empty, and nothing in it quits, so the game queues exit.
 public sealed class ModuleStage : IModule, IModuleRender, IModuleStart
 {
+    /// A stage, which the host boots for a project that lists the stage package.
     public ModuleStage();
 
     /// The stage's render context; null before the stage initializes and on a run with no windows. Its Status says whether rendering came up.
@@ -90,6 +91,12 @@ public sealed class StageSettings
 
     /// The main window's height in Unit; 720 by default.
     public uint Height { get; set; }
+
+    /// What fills the main window around LoadingPicture and behind it; black by default. The window is opaque, so its alpha shows nothing.
+    public Color LoadingBackground { get; set; }
+
+    /// What the main window shows from its GPU's start until the game's first frame, whatever its size becomes, though not while the usergame's Started keeps the thread: a function returning straight-alpha sRGB pixels, such as a decoded file's, shown whole, centered and as large as fits, over LoadingBackground. It's called once, when the window is open and the GPU has started, so the time it takes delays the picture and the load but not the window, and not at all on a run that shows nothing. A throw stops the engine, as one from the usergame's Started does. The scene trees don't hear of what is clicked or pressed on it; what subscribes to the window's own events, the UI included, does, so a click on the picture can reach a button made in Started. Null, the default, shows the background alone.
+    public Func<Image<Rgba8>>? LoadingPicture { get; set; }
 
     /// The main window's title; null, the default, for the project's name.
     public string? Title { get; set; }

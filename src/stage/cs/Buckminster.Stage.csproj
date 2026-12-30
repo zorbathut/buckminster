@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-    <!-- The stage: a project's game shell, its scene trees, its main window, its render residency and its frame, which a game draws into through layers. Managed only; it does no FFI of its own. -->
+    <!-- The stage: a project's game shell, its scene trees, its main window, its render residency and its frame, which a game draws into through layers. Managed only; it does no FFI of its own. Its shaders are the module's hlsl/ tree, compiled into Generated.Shaders. -->
 
     <ItemGroup>
         <!-- Tests reach the internals (the in-process test hosts compile them under their own identities): the clock the wait for the GPU goes by. -->

@@ -386,11 +386,81 @@ public class ModuleStageTests
         return await rig.Platform.Capture(rig.Stage.Window);
     }
 
+    // Left half red, right half blue at half alpha, larger than the windows it's shown in.
+    private static Image<Rgba8> Picture()
+    {
+        Image<Rgba8> picture = new Image<Rgba8>(64, 32);
+        for (int i = 0; i < 64 * 32; ++i)
+        {
+            picture.Pixels[i] = i % 64 < 32 ? new Rgba8(255, 0, 0, 255) : new Rgba8(0, 0, 255, 128);
+        }
+        return picture;
+    }
+
+    // Shown whole and centered over the background, whatever the window's shape.
+    [Test]
+    public async Task TheLoadingPicture_IsFitted_InATallWindow()
+    {
+        await AssertPictureFitted(32, 32, 0, 8, 32, 24);
+    }
+
+    [Test]
+    public async Task TheLoadingPicture_IsFitted_InAWideWindow()
+    {
+        await AssertPictureFitted(64, 16, 16, 0, 48, 16);
+    }
+
+    private static async Task AssertPictureFitted(uint width, uint height, int left, int top, int right, int bottom)
+    {
+        Image<Rgba8> source = Picture();
+        Rig rig = Compose(settings =>
+        {
+            settings.Width = width;
+            settings.Height = height;
+            settings.LoadingPicture = () => source;
+            settings.LoadingBackground = Color.Linear(0f, 1f, 0f, 1f);
+        });
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        Image<Rgba8> image = await Loading(rig, scope);
+        Rgba8 green = new Rgba8(0, 255, 0, 255);
+        // Linear blue at alpha 128/255 over green; the encode may round either way.
+        byte half = image.PixelGet((uint)right - 1, (uint)top).B;
+        Assert.That(half, Is.InRange(187, 189));
+        int middle = (left + right) / 2;
+        for (int y = 0; y < height; ++y)
+        {
+            for (int x = 0; x < width; ++x)
+            {
+                if (Math.Abs(x - middle) <= 1)
+                {
+                    // Filtered between the halves.
+                    continue;
+                }
+                bool inside = x >= left && x < right && y >= top && y < bottom;
+                Rgba8 pixel = image.PixelGet((uint)x, (uint)y);
+                if (!inside)
+                {
+                    Assert.That(pixel, Is.EqualTo(green), $"({x}, {y})");
+                }
+                else if (x < middle)
+                {
+                    Assert.That(pixel, Is.EqualTo(new Rgba8(255, 0, 0, 255)), $"({x}, {y})");
+                }
+                else
+                {
+                    Assert.That((pixel.R, pixel.B), Is.EqualTo(((byte)0, half)), $"({x}, {y})");
+                    Assert.That(pixel.G, Is.InRange(186, 189), $"({x}, {y})");
+                }
+            }
+        }
+        Assert.That(source.Pixels[63], Is.EqualTo(new Rgba8(0, 0, 255, 128)), "the game's image is left as it was");
+    }
+
     // A tiling window manager sizes a new window as soon as it's shown, and a phone turns.
     [Test]
     public async Task AResizeWhileLoading_ShowsTheLoadingFrameAgain_BeforeTheLoadAndDuringIt()
     {
-        Rig rig = Compose();
+        Rig rig = Compose(settings => settings.LoadingBackground = Color.Linear(0f, 1f, 0f, 1f));
         bool? shown = null;
         ModuleGame game = new ModuleGame { OnStart = () => shown ??= rig.Platform.HasPresentedLoading(rig.Stage.Window!), StepsLeft = int.MaxValue };
         using EngineScope scope = new EngineScope(modules: rig.Modules.Append(game).ToArray());
@@ -407,7 +477,7 @@ public class ModuleStageTests
         scope.IterateWithElapsed(0);
         Image<Rgba8> image = await rig.Platform.Capture(window);
         Assert.That((image.Width, image.Height), Is.EqualTo((10u, 20u)));
-        Assert.That(image.Pixels.ToArray().Distinct(), Is.EqualTo(new[] { new Rgba8(0, 0, 0, 255) }));
+        Assert.That(image.Pixels.ToArray().Distinct(), Is.EqualTo(new[] { new Rgba8(0, 255, 0, 255) }));
         // A phone's window gone and back, with the app never told of a new size.
         rig.Platform.ReleaseNativeWindow(window);
         scope.IterateWithElapsed(0);
@@ -483,6 +553,30 @@ public class ModuleStageTests
         }
     }
 
+    [Test]
+    public async Task ALoadingPictureThatThrows_StopsTheEngine()
+    {
+        Rig rig = Compose(settings => settings.LoadingPicture = () => throw new InvalidOperationException("no such picture"));
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        InvalidOperationException? thrown = null;
+        Stopwatch clock = Stopwatch.StartNew();
+        while (thrown == null)
+        {
+            Assert.That(clock.Elapsed, Is.LessThan(bound), "the picture was never asked for");
+            await TestTurn.Next();
+            try
+            {
+                scope.IterateWithElapsed(0);
+            }
+            catch (InvalidOperationException exception)
+            {
+                thrown = exception;
+            }
+        }
+        Assert.That(thrown.Message, Is.EqualTo("no such picture"));
+        Assert.Throws<InvalidOperationException>(() => scope.IterateWithElapsed(0));
+    }
+
     // The window's own events reach whoever subscribed, unlike the trees' input: the game may act on them while it loads.
     [Test]
     public async Task AWindowsOwnEvents_ArriveWhileLoading()
@@ -499,12 +593,37 @@ public class ModuleStageTests
     }
 
     [Test]
-    public async Task WhileLoading_TheWindowIsBlack()
+    public async Task NoLoadingPicture_ShowsBlack()
     {
         Rig rig = Compose();
         using EngineScope scope = new EngineScope(modules: rig.Modules);
         Image<Rgba8> image = await Loading(rig, scope);
         Assert.That(image.Pixels.ToArray().Distinct(), Is.EqualTo(new[] { new Rgba8(0, 0, 0, 255) }));
+    }
+
+    // The picture's decoding may be slow, and some platforms show the window only when the host's frame returns.
+    [Test]
+    public async Task TheLoadingPicture_IsAskedForOnce_AfterTheIterateThatOpensTheWindow()
+    {
+        List<(bool Window, int Iterates)> asked = new List<(bool, int)>();
+        int iterates = 0;
+        Rig? rig = null;
+        rig = Compose(settings => settings.LoadingPicture = () =>
+        {
+            asked.Add((rig!.Stage.Window != null, iterates));
+            return Picture();
+        });
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        while (!Engine.IsReady)
+        {
+            scope.IterateWithElapsed(0);
+            iterates += 1;
+            Assert.That(iterates, Is.LessThan(100000), "the stage never started");
+            await TestTurn.Next();
+        }
+        Assert.That(asked.Count, Is.EqualTo(1));
+        Assert.That(asked[0].Window, Is.True);
+        Assert.That(asked[0].Iterates, Is.GreaterThan(0));
     }
 
     // A window started minimized, which has no size.
@@ -553,7 +672,7 @@ public class ModuleStageTests
         scope.IterateWithElapsed(0);
     }
 
-    // Clicks on the loading frame are not the game's, however late in the load they come; what is still held is.
+    // Clicks on the loading picture are not the game's, however late in the load they come; what is still held is.
     [Test]
     public async Task InputWhileLoading_LeavesOnlyWhatIsHeld()
     {

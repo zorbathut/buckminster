@@ -12,7 +12,7 @@ All notable changes to this project will be documented in this file.
 - Stating the license of a NuGet package whose own license information the build refuses (`<nugetLicenses>` in `project.xml`).
 - Frames shown while a game loads, which tests waiting for its first frame pass over (`RenderFrame.PresentLoading`).
 - A texture format's texel size (`RenderTextureFormat.TexelBytes`).
-- Loading a game's textures, shaders, materials and meshes before its first frame (`ModuleStage.Renderer`), and with no GPU, for headless runs and tests, from any thread (`Renderer.WithoutGpu`, `Renderer.CanDraw`).
+- Loading a game's textures, shaders, materials and meshes before its first frame, behind a loading picture (`ModuleStage.Renderer`, `StageSettings.LoadingPicture`), and with no GPU, for headless runs and tests, from any thread (`Renderer.WithoutGpu`, `Renderer.CanDraw`).
 - Modules whose start takes several frames, which the engine's readiness and a game's setup wait for (`IModuleStart`).
 - Host-facing API for what a phone's game presents to its window through, for where a host puts a game's content and storage, and for putting an app in the background (`buckminster_rll::windowsurfaces`, `HostContent`, `HostStorage`, `IPlatformBackground`).
 - Mip levels for textures, and separate filters for magnifying, minifying and going between mip levels (`Renderer.CreateTexture`, `Renderer.CreateSampler`, `RenderMipmapFilterMode`).

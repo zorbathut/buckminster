@@ -21,6 +21,8 @@ public sealed class StageSettings
     private uint height = 720;
     private WindowSizeUnit unit = WindowSizeUnit.Logical;
     private StageClose close = StageClose.Quit;
+    private Func<Image<Rgba8>>? loadingPicture;
+    private Color loadingBackground = Color.Linear(0f, 0f, 0f, 1f);
     private bool frozen;
 
     internal StageSettings()
@@ -60,6 +62,20 @@ public sealed class StageSettings
     {
         get { return close; }
         set { Write(); close = value; }
+    }
+
+    /// <summary>What the main window shows from its GPU's start until the game's first frame, whatever its size becomes, though not while the usergame's Started keeps the thread: a function returning straight-alpha sRGB pixels, such as a decoded file's, shown whole, centered and as large as fits, over <see cref="LoadingBackground"/>. It's called once, when the window is open and the GPU has started, so the time it takes delays the picture and the load but not the window, and not at all on a run that shows nothing. A throw stops the engine, as one from the usergame's Started does. The scene trees don't hear of what is clicked or pressed on it; what subscribes to the window's own events, the UI included, does, so a click on the picture can reach a button made in Started. Null, the default, shows the background alone.</summary>
+    public Func<Image<Rgba8>>? LoadingPicture
+    {
+        get { return loadingPicture; }
+        set { Write(); loadingPicture = value; }
+    }
+
+    /// <summary>What fills the main window around <see cref="LoadingPicture"/> and behind it; black by default. The window is opaque, so its alpha shows nothing.</summary>
+    public Color LoadingBackground
+    {
+        get { return loadingBackground; }
+        set { Write(); loadingBackground = value; }
     }
 
     internal void Freeze()

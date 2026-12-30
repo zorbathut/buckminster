@@ -9,7 +9,7 @@ using Buckminster.Scene;
 
 namespace Buckminster.Stage;
 
-/// <summary>The stage: a project's game shell, its scene trees and its main window and what presents to it, so a game writes only its nodes and its drawing. Every project that lists the stage package boots it; a game finds it with <see cref="From"/>. It owns the run's scene trees (<see cref="Scene"/>), which it ticks ahead of the game's modules, each tick with the main window's input as one <see cref="InputFrame"/>. On a run with windows (ModuleWindow.CanCreateWindows) it also owns the render residency (a <see cref="Demesne"/>, published as <see cref="Demesne.Current"/>, and its <see cref="RenderContext"/>), the one <see cref="Rhl.Renderer"/> every layer shares, the main window with its close policy (<see cref="StageSettings"/>), and the main window's frame: each frame it clears to black, then calls its layers in order. The engine isn't ready until the GPU is (<see cref="IModuleStart"/>), so a usergame's Started loads what it draws through <see cref="Renderer"/>, behind a black frame the stage shows meanwhile. Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame, and its renderer has no GPU (<see cref="Rhl.Renderer.WithoutGpu"/>): its layers are kept and never drawn, its settings do nothing, its trees tick with <see cref="InputFrame.Empty"/>, and nothing in it quits, so the game queues exit.</summary>
+/// <summary>The stage: a project's game shell, its scene trees and its main window and what presents to it, so a game writes only its nodes and its drawing. Every project that lists the stage package boots it; a game finds it with <see cref="From"/>. It owns the run's scene trees (<see cref="Scene"/>), which it ticks ahead of the game's modules, each tick with the main window's input as one <see cref="InputFrame"/>. On a run with windows (ModuleWindow.CanCreateWindows) it also owns the render residency (a <see cref="Demesne"/>, published as <see cref="Demesne.Current"/>, and its <see cref="RenderContext"/>), the one <see cref="Rhl.Renderer"/> every layer shares, the main window with its close policy (<see cref="StageSettings"/>), and the main window's frame: each frame it clears to black, then calls its layers in order. The engine isn't ready until the GPU is (<see cref="IModuleStart"/>), so a usergame's Started loads what it draws through <see cref="Renderer"/>, behind the loading picture the stage shows meanwhile (<see cref="StageSettings.LoadingPicture"/>). Destroying the main window, however it happens, quits. On a run with no windows it has no window, no render residency and no frame, and its renderer has no GPU (<see cref="Rhl.Renderer.WithoutGpu"/>): its layers are kept and never drawn, its settings do nothing, its trees tick with <see cref="InputFrame.Empty"/>, and nothing in it quits, so the game queues exit.</summary>
 public sealed class ModuleStage : IModule, IModuleStart, IModuleRender
 {
     // The runtime option the generated project glue sets (tools/lib/projectgen.py).
@@ -32,7 +32,7 @@ public sealed class ModuleStage : IModule, IModuleStart, IModuleRender
     private long? gpuWaitStart;
     private bool gpuWaitWarned;
     // Shown until the engine is ready.
-    private readonly StageLoading loading = new StageLoading();
+    private readonly StageLoading loading;
     // Whether the stage's start is done, though the engine may not be ready yet.
     private bool started;
     // Whether input reaches the trees: from the engine's readiness on.
@@ -43,6 +43,12 @@ public sealed class ModuleStage : IModule, IModuleStart, IModuleRender
     private bool drawing;
     // The main window's input, sampled per tick; null on a run with no windows.
     private InputSampler? sampler;
+
+    /// <summary>A stage, which the host boots for a project that lists the stage package.</summary>
+    public ModuleStage()
+    {
+        loading = new StageLoading(Settings);
+    }
 
     // What the wait for the GPU is measured by, for a test to replace.
     internal TimeProvider Time { get; set; } = TimeProvider.System;
@@ -143,7 +149,7 @@ public sealed class ModuleStage : IModule, IModuleStart, IModuleRender
             }
             return false;
         }
-        if (surface != null && !loading.Show(surface, Context!.Device))
+        if (surface != null && !loading.Show(surface, renderer!, Context!.Device))
         {
             return false;
         }
@@ -193,16 +199,16 @@ public sealed class ModuleStage : IModule, IModuleStart, IModuleRender
     {
         if (Engine.IsReady)
         {
-            return;
+            loading.Dispose();
         }
-        if (Engine.IsSuspended)
+        else if (Engine.IsSuspended)
         {
             loading.Suspended();
             gpuWaitStart = null;
         }
         else if (started && surface != null)
         {
-            loading.Show(surface, Context!.Device);
+            loading.Show(surface, renderer!, Context!.Device);
         }
     }
 
@@ -270,6 +276,7 @@ public sealed class ModuleStage : IModule, IModuleStart, IModuleRender
             Window.MouseInsideChanged -= OnMouseInsideChanged;
             Window.Touch -= OnTouch;
         }
+        loading.Dispose();
         started = false;
         surface?.Destroy();
         surface = null;
