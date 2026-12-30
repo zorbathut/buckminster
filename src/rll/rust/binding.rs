@@ -253,7 +253,7 @@ impl SamplerEntry {
             addressModeW: wg::WGPUAddressMode_WGPUAddressMode_ClampToEdge,
             magFilter: descriptor.mag_filter.to_wgpu(),
             minFilter: descriptor.min_filter.to_wgpu(),
-            mipmapFilter: wg::WGPUMipmapFilterMode_WGPUMipmapFilterMode_Nearest,
+            mipmapFilter: descriptor.mipmap_filter.to_wgpu(),
             lodMinClamp: 0.0,
             lodMaxClamp: 32.0,
             compare: wg::WGPUCompareFunction_WGPUCompareFunction_Undefined,

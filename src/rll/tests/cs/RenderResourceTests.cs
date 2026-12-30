@@ -160,6 +160,26 @@ public class RenderResourceTests
         await RenderTest.Settle(context, demesne);
     }
 
+    [Test]
+    public async Task Texture_MipLevelCount_IsAsAsked_AndTheProviderRejectsAnImpossibleOne()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        RenderTexture one = device.CreateTexture(new RenderTextureDescriptor { Width = 5, Height = 3, Format = RenderTextureFormat.Rgba8UnormSrgb, Usage = RenderTextureUsage.TextureBinding });
+        Assert.That(one.MipLevelCount, Is.EqualTo(1));
+        one.Destroy();
+        RenderTexture three = device.CreateTexture(new RenderTextureDescriptor { Width = 5, Height = 3, MipLevelCount = 3, Format = RenderTextureFormat.Rgba8UnormSrgb, Usage = RenderTextureUsage.TextureBinding });
+        Assert.That(three.MipLevelCount, Is.EqualTo(3));
+        three.Destroy();
+        foreach (uint impossible in new uint[] { 0, 4 })
+        {
+            await RenderTest.ExpectRejected(scope, context, demesne, "render_texture_create", () => device.CreateTexture(new RenderTextureDescriptor { Width = 5, Height = 3, MipLevelCount = impossible, Format = RenderTextureFormat.Rgba8UnormSrgb, Usage = RenderTextureUsage.TextureBinding }).Destroy());
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
     // A consuming call the provider rejects has still consumed its input: finishing an encoder with a pass open fails, and the encoder is gone.
     [Test]
     public async Task Finish_RejectedByTheProvider_StillRetiresTheEncoder()

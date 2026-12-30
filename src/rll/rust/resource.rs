@@ -81,6 +81,7 @@ pub(crate) struct TextureEntry {
     pub(crate) texture: wg::WGPUTexture,
     width: u32,
     height: u32,
+    mip_level_count: u32,
     format: RenderTextureFormat,
     readback: ReadbackSlot,
     // Some for a surface's frame: the surface reads whether its frame is still alive through this token's weak half.
@@ -111,9 +112,10 @@ impl TextureEntry {
         texture: wg::WGPUTexture,
         width: u32,
         height: u32,
+        mip_level_count: u32,
         format: RenderTextureFormat,
     ) -> TextureEntry {
-        TextureEntry::with_frame_token(texture, width, height, format, None)
+        TextureEntry::with_frame_token(texture, width, height, mip_level_count, format, None)
     }
 
     /// A surface's frame texture, holding the token its surface watches.
@@ -124,13 +126,14 @@ impl TextureEntry {
         format: RenderTextureFormat,
         token: Arc<()>,
     ) -> TextureEntry {
-        TextureEntry::with_frame_token(texture, width, height, format, Some(token))
+        TextureEntry::with_frame_token(texture, width, height, 1, format, Some(token))
     }
 
     fn with_frame_token(
         texture: wg::WGPUTexture,
         width: u32,
         height: u32,
+        mip_level_count: u32,
         format: RenderTextureFormat,
         frame_token: Option<Arc<()>>,
     ) -> TextureEntry {
@@ -138,6 +141,7 @@ impl TextureEntry {
             texture,
             width,
             height,
+            mip_level_count,
             format,
             readback: ReadbackSlot::new(&TEXTURE_READBACK),
             _frame_token: frame_token,
@@ -168,7 +172,7 @@ impl TextureEntry {
                 depthOrArrayLayers: 1,
             },
             format: descriptor.format.to_wgpu(),
-            mipLevelCount: 1,
+            mipLevelCount: descriptor.mip_level_count,
             sampleCount: 1,
             viewFormatCount: 0,
             viewFormats: ptr::null(),
@@ -178,6 +182,7 @@ impl TextureEntry {
             texture,
             descriptor.width,
             descriptor.height,
+            descriptor.mip_level_count,
             descriptor.format,
         ))
     }
@@ -214,6 +219,13 @@ impl TextureEntry {
         self.height
     }
 
+    /// How many mip levels it has.
+    #[object(getter)]
+    #[expect(unused_variables)]
+    fn mip_level_count(&mut self, texture: Rid<handle::Texture>, ctx: TextureCtx<'_>) -> u32 {
+        self.mip_level_count
+    }
+
     /// The texel format, which views are made in. A surface's frame texture reports its surface's configured format, the sRGB sibling where the surface is configured with a unorm base plus that sibling as its view format (a browser canvas), where WebGPU would report the base.
     #[object(getter)]
     #[expect(unused_variables)]
@@ -225,7 +237,7 @@ impl TextureEntry {
         self.format
     }
 
-    /// Starts reading a texture back (RGBA8, or a 32-bit integer format for integer targets; made with CopySrc usage): copies it into a mappable buffer and requests the map. RenderPump completes it; poll ReadbackStatus, then ReadbackTake. One readback per texture at a time. For goldens and tooling, never sim input; WebGPU has no counterpart (it maps buffers instead).
+    /// Starts reading a texture's full-size level back (RGBA8, or a 32-bit integer format for integer targets; made with CopySrc usage): copies it into a mappable buffer and requests the map. RenderPump completes it; poll ReadbackStatus, then ReadbackTake. One readback per texture at a time. For goldens and tooling, never sim input; WebGPU has no counterpart (it maps buffers instead).
     #[object(internal)]
     #[expect(unused_variables)]
     fn readback_start(
@@ -291,7 +303,7 @@ impl Drop for TextureViewEntry {
 /// A view of a texture, which render passes draw into.
 #[buckminster_object(prefix = render_texture_view, marker = crate::handle::TextureView, access = crate::render::texture_view_children, scope = crate::render::DeviceScope, cs_class)]
 impl TextureViewEntry {
-    /// Creates a view of the whole texture in its format.
+    /// Creates a view of the whole texture, every mip level, in its format.
     #[object(create(on = texture, name = create_view))]
     fn create(
         ctx: TextureViewCtx<'_>,
@@ -949,6 +961,7 @@ mod tests {
             RenderTextureDescriptor {
                 width,
                 height,
+                mip_level_count: 1,
                 format: RenderTextureFormat::Rgba8Unorm,
                 usage: Flags::from(RenderTextureUsage::RenderAttachment)
                     | RenderTextureUsage::CopySrc,
@@ -1226,6 +1239,7 @@ mod tests {
                 RenderTextureDescriptor {
                     width: 4,
                     height: 4,
+                    mip_level_count: 1,
                     format: RenderTextureFormat::Bgra8Unorm,
                     usage: Flags::from(RenderTextureUsage::RenderAttachment)
                         | RenderTextureUsage::CopySrc,
@@ -1270,6 +1284,7 @@ mod tests {
                 RenderTextureDescriptor {
                     width,
                     height,
+                    mip_level_count: 1,
                     format,
                     usage: Flags::from(RenderTextureUsage::RenderAttachment)
                         | RenderTextureUsage::CopySrc,

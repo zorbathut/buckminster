@@ -338,6 +338,11 @@ mod tests {
                 method("current", "create", "render_texture_current"),
                 method("width", "getter", "render_texture_width"),
                 method("height", "getter", "render_texture_height"),
+                method(
+                    "mip_level_count",
+                    "getter",
+                    "render_texture_mip_level_count"
+                ),
                 method("format", "getter", "render_texture_format"),
                 method("readback_start", "method", "render_texture_readback_start"),
                 method(

@@ -402,12 +402,26 @@ pub enum RenderAddressMode {
 
 wgpu_vocabulary! { /* generated items elided */ }
 
-/// How a sampler filters between texels.
+/// How a sampler filters between the texels of a mip level.
 #[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RenderFilterMode {
     Nearest = 1,
+    Linear = 2,
+}
+
+wgpu_vocabulary! { /* generated items elided */ }
+
+/// How a sampler filters between mip levels.
+#[buckminster_enum(audience = "game")]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RenderMipmapFilterMode {
+    /// The nearer level alone.
+    Nearest = 1,
+
+    /// A blend of the two nearest levels.
     Linear = 2,
 }
 
@@ -579,12 +593,16 @@ pub struct RenderBufferDescriptor<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
-/// A two-dimensional texture to create, with one mip level and one sample.
+/// A two-dimensional texture to create, with one sample.
 #[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderTextureDescriptor<'a> {
     pub width: u32,
     pub height: u32,
+
+    /// How many mip levels it has: each is half the size of the one before, rounded down but at least 1. A view covers them all, and a pass can draw only into a view of one, so a render target has one level.
+    #[buckminster(default = 1)]
+    pub mip_level_count: u32,
     pub format: RenderTextureFormat,
     pub usage: Flags<RenderTextureUsage>,
     pub lifetime: PhantomData<&'a ()>,
@@ -863,7 +881,7 @@ pub struct RenderTexelCopyBufferLayout<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
-/// A sampler to create. Mipmaps, comparison and anisotropy are not supported yet.
+/// A sampler to create. Comparison and anisotropy are not supported yet.
 #[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderSamplerDescriptor<'a> {
@@ -875,6 +893,8 @@ pub struct RenderSamplerDescriptor<'a> {
     pub mag_filter: RenderFilterMode,
     #[buckminster(default = Nearest)]
     pub min_filter: RenderFilterMode,
+    #[buckminster(default = Nearest)]
+    pub mipmap_filter: RenderMipmapFilterMode,
     pub lifetime: PhantomData<&'a ()>,
 }
 
@@ -1219,7 +1239,7 @@ public sealed class RenderExtent3D
     public uint Width { get; set; }
 }
 
-/// How a sampler filters between texels.
+/// How a sampler filters between the texels of a mip level.
 public enum RenderFilterMode : uint
 {
     Nearest = 1,
@@ -1283,6 +1303,16 @@ public enum RenderLoadOp : uint
 {
     Load = 0,
     Clear = 1,
+}
+
+/// How a sampler filters between mip levels.
+public enum RenderMipmapFilterMode : uint
+{
+    /// The nearer level alone.
+    Nearest = 1,
+
+    /// A blend of the two nearest levels.
+    Linear = 2,
 }
 
 /// A point in a texture, in texels.
@@ -1461,7 +1491,7 @@ public enum RenderSamplerBindingType : uint
     NonFiltering = 3,
 }
 
-/// A sampler to create. Mipmaps, comparison and anisotropy are not supported yet.
+/// A sampler to create. Comparison and anisotropy are not supported yet.
 public sealed class RenderSamplerDescriptor
 {
     public RenderSamplerDescriptor();
@@ -1469,6 +1499,7 @@ public sealed class RenderSamplerDescriptor
     public RenderAddressMode AddressModeV { get; set; }
     public RenderFilterMode MagFilter { get; set; }
     public RenderFilterMode MinFilter { get; set; }
+    public RenderMipmapFilterMode MipmapFilter { get; set; }
 }
 
 /// Compiled shader code that pipelines take their stages from.
@@ -1572,10 +1603,13 @@ public sealed class RenderTexture : IDisposable
     /// The height in pixels.
     public uint Height { get; }
 
+    /// How many mip levels it has.
+    public uint MipLevelCount { get; }
+
     /// The width in pixels.
     public uint Width { get; }
 
-    /// Creates a view of the whole texture in its format.
+    /// Creates a view of the whole texture, every mip level, in its format.
     public RenderTextureView CreateView();
 
     /// Destroys the texture, releasing it now rather than at demesne teardown. A surface frame is destroyed after Present; destroyed before, it abandons the frame, which is an error.
@@ -1592,13 +1626,16 @@ public sealed class RenderTextureBindingLayout
     public RenderTextureSampleType SampleType { get; set; }
 }
 
-/// A two-dimensional texture to create, with one mip level and one sample.
+/// A two-dimensional texture to create, with one sample.
 public sealed class RenderTextureDescriptor
 {
     [Obsolete("Constructors of types with required members are not supported in this version of your compiler.")]
     public RenderTextureDescriptor();
     public RenderTextureFormat Format { get; set; }
     public uint Height { get; set; }
+
+    /// How many mip levels it has: each is half the size of the one before, rounded down but at least 1. A view covers them all, and a pass can draw only into a view of one, so a render target has one level.
+    public uint MipLevelCount { get; set; }
     public RenderTextureUsage Usage { get; set; }
     public uint Width { get; set; }
 }

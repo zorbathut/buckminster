@@ -488,7 +488,7 @@ wgpu_vocabulary! {
     }
 }
 
-/// How a sampler filters between texels.
+/// How a sampler filters between the texels of a mip level.
 #[buckminster_enum(audience = "game")]
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -502,6 +502,25 @@ wgpu_vocabulary! {
     RenderFilterMode: wg::WGPUFilterMode {
         Nearest => wg::WGPUFilterMode_WGPUFilterMode_Nearest,
         Linear => wg::WGPUFilterMode_WGPUFilterMode_Linear,
+    }
+}
+
+/// How a sampler filters between mip levels.
+#[buckminster_enum(audience = "game")]
+#[repr(u32)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+// Discriminants are webgpu.h's own values, so 0 stays invalid, as webgpu.h's Undefined.
+pub enum RenderMipmapFilterMode {
+    /// The nearer level alone.
+    Nearest = 1,
+    /// A blend of the two nearest levels.
+    Linear = 2,
+}
+
+wgpu_vocabulary! {
+    RenderMipmapFilterMode: wg::WGPUMipmapFilterMode {
+        Nearest => wg::WGPUMipmapFilterMode_WGPUMipmapFilterMode_Nearest,
+        Linear => wg::WGPUMipmapFilterMode_WGPUMipmapFilterMode_Linear,
     }
 }
 
@@ -786,12 +805,15 @@ pub struct RenderBufferDescriptor<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
-/// A two-dimensional texture to create, with one mip level and one sample.
+/// A two-dimensional texture to create, with one sample.
 #[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderTextureDescriptor<'a> {
     pub width: u32,
     pub height: u32,
+    /// How many mip levels it has: each is half the size of the one before, rounded down but at least 1. A view covers them all, and a pass can draw only into a view of one, so a render target has one level.
+    #[buckminster(default = 1)]
+    pub mip_level_count: u32,
     pub format: RenderTextureFormat,
     pub usage: Flags<RenderTextureUsage>,
     pub lifetime: PhantomData<&'a ()>,
@@ -1060,7 +1082,7 @@ pub struct RenderTexelCopyBufferLayout<'a> {
     pub lifetime: PhantomData<&'a ()>,
 }
 
-/// A sampler to create. Mipmaps, comparison and anisotropy are not supported yet.
+/// A sampler to create. Comparison and anisotropy are not supported yet.
 #[buckminster_descriptor(audience = "game")]
 #[derive(Clone, Copy)]
 pub struct RenderSamplerDescriptor<'a> {
@@ -1072,6 +1094,8 @@ pub struct RenderSamplerDescriptor<'a> {
     pub mag_filter: RenderFilterMode,
     #[buckminster(default = Nearest)]
     pub min_filter: RenderFilterMode,
+    #[buckminster(default = Nearest)]
+    pub mipmap_filter: RenderMipmapFilterMode,
     pub lifetime: PhantomData<&'a ()>,
 }
 
@@ -1158,6 +1182,7 @@ mod tests {
             RenderTextureSampleType,
             RenderAddressMode,
             RenderFilterMode,
+            RenderMipmapFilterMode,
             RenderCompareFunction,
             RenderBlendOperation,
             RenderBlendFactor

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Buckminster;
 using Buckminster.Rll;
@@ -270,6 +271,42 @@ public class RenderBindingTests
         AssertPixel(pixels, 6, 0, 2, 255, 255, 255);
         AssertPixel(pixels, 6, 2, 2, 0, 0, 0);
         AssertPixel(pixels, 6, 5, 3, 0, 255, 0);
+    }
+
+    // Two mip levels, 4x4 red and 2x2 green, each written by its number: drawn at the second's size that one shows, and drawn between the two sizes a nearest mip filter shows the nearer, a linear one a blend of both.
+    [Test]
+    public async Task MipLevels_ShowByTheSizeDrawn_AndBlendOnlyThroughALinearMipFilter()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        RenderDevice device = context.Device;
+        List<byte[]> drawn = new List<byte[]>();
+        {
+            using RenderTexture image = device.CreateTexture(new RenderTextureDescriptor { Width = 4, Height = 4, MipLevelCount = 2, Format = RenderTextureFormat.Rgba8Unorm, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst });
+            byte[][] colors = [[255, 0, 0, 255], [0, 255, 0, 255]];
+            for (uint level = 0; level < 2; level++)
+            {
+                uint side = 4u >> (int)level;
+                byte[] texels = new byte[side * side * 4];
+                for (int at = 0; at < texels.Length; at++)
+                {
+                    texels[at] = colors[level][at % 4];
+                }
+                device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = image, MipLevel = level, Origin = new RenderOrigin3D() }, texels, new RenderTexelCopyBufferLayout { BytesPerRow = side * 4 }, new RenderExtent3D { Width = side, Height = side });
+            }
+            foreach ((uint size, RenderMipmapFilterMode filter) in new[] { (2u, RenderMipmapFilterMode.Nearest), (3u, RenderMipmapFilterMode.Nearest), (3u, RenderMipmapFilterMode.Linear) })
+            {
+                using RenderTexture target = Target(device, size, size);
+                DrawTextured(device, image, new RenderSamplerDescriptor { MipmapFilter = filter }, target);
+                drawn.Add(await RenderTest.ReadRgba8(context, demesne, target));
+            }
+        }
+        await RenderTest.Settle(context, demesne);
+        AssertPixel(drawn[0], 2, 1, 1, 0, 255, 0);
+        AssertPixel(drawn[1], 3, 1, 1, 255, 0, 0);
+        Assert.That(drawn[2][0], Is.InRange(20, 235), "red, blended");
+        Assert.That(drawn[2][1], Is.InRange(20, 235), "green, blended");
     }
 
     // With a Less depth test, a far quad drawn after a near one stays hidden, and a nearer one drawn last shows.
