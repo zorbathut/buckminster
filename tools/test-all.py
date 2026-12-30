@@ -701,7 +701,7 @@ def _run_project_web(browser: browsers.Browser, executable: str, project_dir: st
 
     def drive() -> websmoke.Outcome:
         with _headed_screen(os.path.join(out, browser.name, "project-smoke", "xvfb.log")) as screen:
-            return projectsmoke.run_web(browser, executable, wasmnative.served_dir(out), screen, _PROJECT_WEB_VARIANT.isolated, list(layout.modules))
+            return projectsmoke.run_web(browser, executable, wasmnative.served_dir(out), screen, _PROJECT_WEB_VARIANT.isolated, list(layout.modules), functools.partial(projectsmoke.drive_web_storage, browser.page_input is smokeinput.Driver.XDOTOOL) if project_dir == _APP_PROJECT else None)
     return _report_page(drive)
 
 
@@ -860,7 +860,7 @@ def _run_project_ios(context: Context, project_dir: str) -> bool:
         return False
     window_dir = os.path.join(output_dir, "window")
     demo = project_dir == _DEMO_DIR
-    drive = functools.partial(iossmoke.drive_window, device, iosapp.bundle_id(layout), window_dir) if demo else None
+    drive = functools.partial(iossmoke.drive_window, device, iosapp.bundle_id(layout), window_dir) if demo else projectsmoke.drive_second_run if project_dir == _APP_PROJECT else None
     passed = windowsmoke.report(lambda: projectsmoke.run_ios(device, layout, True, iossmoke.drive_headless if demo else None, _simulator_variables(), os.path.join(output_dir, "headless")))
     passed = windowsmoke.report(lambda: projectsmoke.run_ios(device, layout, False, drive, _simulator_variables(), window_dir)) and passed
     # Gone again on passing: each app carries the whole .NET runtime.
@@ -914,7 +914,7 @@ def _run_project_android(context: Context, project_dir: str, processor: androidp
             since = device.log_position()
             device.install(app)
             driver = androidsmoke.drive_demo if demo else androidsmoke.drive_fixture if driven and project_dir == _PHONE_PROJECT else None
-            drive = functools.partial(driver, device, window_dir) if driver is not None else None
+            drive = functools.partial(driver, device, window_dir) if driver is not None else projectsmoke.drive_second_run if project_dir == _APP_PROJECT else None
             passed = windowsmoke.report(lambda: projectsmoke.run_android(device, layout, package, True, androidsmoke.drive_demo_headless if demo else None, os.path.join(output_dir, "headless")))
             passed = windowsmoke.report(lambda: projectsmoke.run_android(device, layout, package, False, drive, window_dir)) and passed
             if not passed:
@@ -932,7 +932,7 @@ def _run_project_android(context: Context, project_dir: str, processor: androidp
 
 
 def _export_android(context: Context) -> bool:
-    """The app fixture exported for a player twice, signed with a throwaway key: the APK, which the emulator's Android installs, runs and runs again, and the app bundle of a copy with the next build number, which bundletool makes an APK of as Google Play does. That installs over the first and goes on with what it saved. Both packages are read back with Google's tools first (androidexportcheck), and every key that mustn't sign is refused."""
+    """The app fixture exported for a player twice, signed with a throwaway key: the APK, which the emulator's Android installs, runs and runs again, and the app bundle of a copy with the next build number, which bundletool makes an APK of as Google Play does. That installs over the first and goes on with what it saved, and so does one installed anew where Android restores its backup. Both packages are read back with Google's tools first (androidexportcheck), and every key that mustn't sign is refused."""
     tools = androidapp.Tools(context.tc.dotnet, context.tc.android_build_sdk, context.tc.jdk)
     root = _export_out(_EXPORT_ANDROID_ROW)
     _remove_tree(root)
@@ -972,14 +972,16 @@ def _export_android(context: Context) -> bool:
     try:
         with androidemulator.turn() as device:
             since = device.log_position()
-            # Its first run, its second, and one after the update.
-            for run, (apk, layout) in enumerate((installed[0], installed[0], installed[1]), start=1):
-                if run != 2:
-                    device.install(apk)
-                run_dir = os.path.join(output_dir, f"run-{run}")
+            # Its first run, its second, one after the update, and one on what is a new phone to it, where only its saves came along, after a fourth in which it was backed up.
+            for run, (apk, layout) in ((1, installed[0]), (2, installed[0]), (3, installed[1]), (5, installed[1])):
                 assert layout.app.id is not None
+                if run in (1, 3):
+                    device.install(apk)
+                elif run == 5:
+                    androidsmoke.back_up_and_restore(device, layout.app.id, apk)
+                run_dir = os.path.join(output_dir, f"run-{run}")
                 app_id = layout.app.id
-                drive = functools.partial(androidsmoke.drive_exported, device, run_dir, run)
+                drive = functools.partial(androidsmoke.drive_exported, device, run_dir, run, 1 if run == 5 else run)
                 passed = windowsmoke.report(lambda layout=layout, app_id=app_id, drive=drive, run_dir=run_dir: projectsmoke.run_android(device, layout, app_id, False, drive, run_dir)) and passed
             if not passed:
                 with open(os.path.join(output_dir, "android.log"), "w", encoding="utf-8") as handle:

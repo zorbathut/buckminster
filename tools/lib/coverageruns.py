@@ -49,20 +49,23 @@ def main(dotnet: str, dll: str, project_dir: str, profiles: str) -> int:
     layout = projectgen.plan(project_dir, util.repo_root())
     name = os.path.basename(project_dir)
     ok = True
-    for run in runs(dotnet, dll, layout):
-        directory = os.path.join(profiles, f"{name}-{run.name}")
-        # The smokes start the app in this process's environment.
-        os.environ["LLVM_PROFILE_FILE"] = os.path.join(directory, "%p-%m.profraw")
-        before = _hits()
-        print(f"== {name}: {run.name}")
-        ok = windowsmoke.report(run.drive) and ok
-        # A process that crashes or is killed writes none, and the Rust it reached would read as uncovered.
-        if not glob.glob(os.path.join(directory, "*.profraw")):
-            print(f"FAIL: {name}'s {run.name} run left no Rust profile, so the Rust it reached can't be counted")
-            ok = False
-        if _hits() == before:
-            print(f"FAIL: {name}'s {run.name} run left no C# coverage of the desktop host, so the C# it reached can't be counted")
-            ok = False
+    # For the smokes that give the app none themselves: whoever measures has files of their own.
+    with projectsmoke.storage_variables() as storage:
+        os.environ.update(storage)
+        for run in runs(dotnet, dll, layout):
+            directory = os.path.join(profiles, f"{name}-{run.name}")
+            # The smokes start the app in this process's environment.
+            os.environ["LLVM_PROFILE_FILE"] = os.path.join(directory, "%p-%m.profraw")
+            before = _hits()
+            print(f"== {name}: {run.name}")
+            ok = windowsmoke.report(run.drive) and ok
+            # A process that crashes or is killed writes none, and the Rust it reached would read as uncovered.
+            if not glob.glob(os.path.join(directory, "*.profraw")):
+                print(f"FAIL: {name}'s {run.name} run left no Rust profile, so the Rust it reached can't be counted")
+                ok = False
+            if _hits() == before:
+                print(f"FAIL: {name}'s {run.name} run left no C# coverage of the desktop host, so the C# it reached can't be counted")
+                ok = False
     return 0 if ok else 1
 
 

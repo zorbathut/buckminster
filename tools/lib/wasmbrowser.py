@@ -119,6 +119,10 @@ class LoadedPage(Protocol):
         """Commits the composition as `text`. Raises where ime_compose does."""
         ...
 
+    def reload(self) -> None:
+        """Reloads the page; returns once the reload is asked for, not once it is done."""
+        ...
+
     def reload_with_preload(self, source: str) -> None:
         """Reloads the page with the script `source` evaluated in it before any of the page's own, as on every later load; returns once the reload is asked for, not once it is done."""
         ...
@@ -428,11 +432,14 @@ class Page:
     def ime_commit(self, text: str) -> None:
         self._client.command("Input.insertText", {"text": text}, session=self._session)
 
+    def reload(self) -> None:
+        self._client.command("Page.reload", {}, session=self._session)
+
     def reload_with_preload(self, source: str) -> None:
         # Without it Chrome takes the script and never runs it.
         self._client.command("Page.enable", session=self._session)
         self._client.command("Page.addScriptToEvaluateOnNewDocument", {"source": source}, session=self._session)
-        self._client.command("Page.reload", {}, session=self._session)
+        self.reload()
 
     def touch(self, fingers: list[list[tuple[int, int]]]) -> None:
         def dispatch(kind: str, points: dict[int, tuple[int, int]]) -> None:

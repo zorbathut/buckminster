@@ -295,9 +295,12 @@ class FirefoxPage:
         # Firefox lets a page write the clipboard only within user activation, which BiDi grants the evaluation itself.
         self._evaluate(f"navigator.clipboard.writeText({json.dumps(text)})", True, None)
 
+    def reload(self) -> None:
+        self._session.command("browsingContext.reload", {"context": self._context, "wait": "none"})
+
     def reload_with_preload(self, source: str) -> None:
         self._session.command("script.addPreloadScript", {"functionDeclaration": f"() => {{ {source} }}", "contexts": [self._context]})
-        self._session.command("browsingContext.reload", {"context": self._context, "wait": "none"})
+        self.reload()
 
     def ime_compose(self, text: str) -> None:
         raise RuntimeError("Firefox's automation protocol (WebDriver BiDi) can't drive an IME composition; check browsers.Browser.ime first")

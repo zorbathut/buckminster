@@ -243,12 +243,16 @@ class SafariPage:
     def __init__(self, session: _Session) -> None:
         self._session = session
         self._console: list[str] = []
+        # How many of the lines the page itself holds were read.
+        self._read = 0
 
     @property
     def console(self) -> list[str]:
         # Read from the page on each access, since nothing pushes it: every line CONSOLE_HOOK added since the last read.
-        fresh = self._session.command("POST", "/execute/sync", {"script": f"const lines = window.{_CONSOLE_GLOBAL}; return lines === undefined ? null : lines.slice(arguments[0]);", "args": [len(self._console)]})
-        self._console += console_lines(fresh)
+        fresh = self._session.command("POST", "/execute/sync", {"script": f"const lines = window.{_CONSOLE_GLOBAL}; return lines === undefined ? null : lines.slice(arguments[0]);", "args": [self._read]})
+        lines = console_lines(fresh)
+        self._read += len(lines)
+        self._console += lines
         return self._console
 
     @property
@@ -285,6 +289,12 @@ class SafariPage:
 
     def hidden(self) -> AbstractContextManager[None]:
         raise RuntimeError("the Safari driver doesn't hide its page: its smoke runs without the hiding step")
+
+    def reload(self) -> None:
+        # The lines so far go with the page that has them.
+        _ = self.console
+        self._session.command("POST", "/refresh", {})
+        self._read = 0
 
     def reload_with_preload(self, source: str) -> None:
         raise RuntimeError("WebDriver classic has no preload script, and Safari has no devicePixelContentBoxSize to take away")

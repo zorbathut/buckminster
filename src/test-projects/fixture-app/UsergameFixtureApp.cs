@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using Buckminster.Input;
 using Buckminster.Os;
 using Buckminster.Rll;
@@ -9,7 +10,7 @@ using Buckminster.Stage;
 
 namespace Buckminster.Usergame.FixtureApp;
 
-// The fixture's entry: a window filled with the color its content says, and a count of its runs, which on Android it keeps. X quits.
+// The fixture's entry: a window filled with the color its content says, and a count of its runs, which it saves. X quits.
 public sealed class UsergameFixtureApp : IUsergame
 {
     private ModuleStage? stage;
@@ -44,10 +45,12 @@ public sealed class UsergameFixtureApp : IUsergame
             };
         }
         CountRun();
+        Engine.Lifecycle += Lifecycled;
     }
 
     public void Stopping()
     {
+        Engine.Lifecycle -= Lifecycled;
         layer?.Dispose();
         layer = null;
         images?.Dispose();
@@ -56,19 +59,42 @@ public sealed class UsergameFixtureApp : IUsergame
 
     private static void CountRun()
     {
-        // Every other platform's runs would leave a file in the home folder of whoever tests.
-        string? save = OperatingSystem.IsAndroid() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "runs.xml") : null;
-        string written = save != null && File.Exists(save) ? File.ReadAllText(save) : new SceneTree(new TreeId(1), new RunCounter { Name = "Counter" }, 1).Write();
+        string save = Path.Combine(Storage.SavesDirectory, "runs.xml");
+        string written = File.Exists(save) ? File.ReadAllText(save) : new SceneTree(new TreeId(1), new RunCounter { Name = "Counter" }, 1).Write();
         SceneTree tree = SceneTree.Read(written);
         RunCounter counter = (RunCounter)tree.Root!;
         using (tree.Activate())
         {
             counter.Begin();
         }
-        if (save != null)
+        Storage.Write(save, Encoding.UTF8.GetBytes(tree.Write()));
+        // The folders that never leave the device, counting apart from the saves: after a restore on a new one these start again.
+        Log.Info($"UsergameFixtureApp: run {counter.Runs}, steps {counter.Steps}, on this device {Count(Path.Combine(Storage.DeviceDirectory, "runs"))}, cached {Count(Path.Combine(Storage.CacheDirectory, "runs"))}, kept {Storage.AreKept}, suspended {Suspensions()} times");
+    }
+
+    private static string SuspensionsFile
+    {
+        get { return Path.Combine(Storage.SavesDirectory, "suspensions"); }
+    }
+
+    private static int Suspensions()
+    {
+        return File.Exists(SuspensionsFile) ? int.Parse(File.ReadAllText(SuspensionsFile)) : 0;
+    }
+
+    // As a game saves when it may not run again.
+    private static void Lifecycled(LifecycleEvent change)
+    {
+        if (change == LifecycleEvent.Suspended)
         {
-            File.WriteAllText(save, tree.Write());
+            Storage.Write(SuspensionsFile, Encoding.UTF8.GetBytes((Suspensions() + 1).ToString()));
         }
-        Log.Info($"UsergameFixtureApp: run {counter.Runs}, steps {counter.Steps}");
+    }
+
+    private static int Count(string file)
+    {
+        int count = File.Exists(file) ? int.Parse(File.ReadAllText(file)) + 1 : 1;
+        File.WriteAllText(file, count.ToString());
+        return count;
     }
 }

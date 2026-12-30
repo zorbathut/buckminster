@@ -10,6 +10,7 @@ from lib import androidapp
 from lib import androidemulator
 from lib import androidinput
 from lib import desktopsmoke
+from lib import projectsmoke
 from lib import websmoke
 from lib import windowsmoke
 
@@ -337,10 +338,11 @@ def _successor(device: androidemulator.Device, app: androidapp.RunningApp, since
 _FILL = (40, 120, 200)
 
 
-def drive_exported(device: androidemulator.Device, output_dir: str, run: int, app: androidapp.RunningApp) -> list[str]:
-    """Why the app fixture, as players get it, failed its `run`th run since it was first installed, or an empty list for a pass: what it saved is one run on, in every part, and it fills a screen that its project.xml turned on its side. X quits it."""
+def drive_exported(device: androidemulator.Device, output_dir: str, run: int, on_device: int, app: androidapp.RunningApp) -> list[str]:
+    """Why the app fixture, as players get it, failed its `run`th run by what it saved, and the `on_device`th since it was first installed on this device, or an empty list for a pass: what it saved is one run on, in every part, and it fills a screen that its project.xml turned on its side. X quits it."""
     try:
-        _await_line(app, f"UsergameFixtureApp: run {run}, steps ({101 - run}, {2 * run})")
+        # Every run before it was suspended as it quit.
+        _await_line(app, f"{projectsmoke.fixture_run(run, on_device, on_device, True)}{run - 1} times")
         width, height = androidemulator.SCREEN
 
         def filled() -> bool:
@@ -356,6 +358,46 @@ def drive_exported(device: androidemulator.Device, output_dir: str, run: int, ap
     except _Failed as error:
         return [str(error)]
     return []
+
+
+def back_up_and_restore(device: androidemulator.Device, package: str, apk: str) -> None:
+    """Runs the app and leaves it for the home screen, has Android back it up as it would to the player's Google account, but on the device itself, removes the app with all its files, and installs it again, which restores the backup, as on a new phone."""
+    # In the background, as a player leaves it: Android passes over an app that was stopped by force, as the smokes end one.
+    app = androidapp.launch(device, package, [])
+    try:
+        _await(lambda: websmoke.presented(app.stdout().splitlines()), "the app to draw")
+        device.shell("input keyevent KEYCODE_HOME")
+        # Time for it to save.
+        time.sleep(_AWAY)
+        _clean(app)
+    except _Failed as error:
+        raise androidemulator.DeviceError(f"the app wasn't ready to be backed up: {error}") from error
+    before = _selected_transport(device)
+    enabled = "currently enabled" in device.shell("bmgr enabled")
+    device.shell("bmgr enable true && settings put secure backup_local_transport_parameters is_encrypted=true")
+    device.shell(f"bmgr transport {_LOCAL_BACKUPS}")
+    if _selected_transport(device) != _LOCAL_BACKUPS:
+        raise androidemulator.DeviceError(f"this Android has no {_LOCAL_BACKUPS}, to back an app up without a Google account: {device.shell('bmgr list transports')}")
+    try:
+        told = device.shell(f"bmgr backupnow {package}", timeout=120)
+        if f"Package {package} with result: Success" not in told:
+            raise androidemulator.DeviceError(f"Android didn't back up {package}: {told}")
+        device.uninstall(package)
+        device.install(apk)
+    finally:
+        device.shell(f"bmgr transport {before} && settings delete secure backup_local_transport_parameters && bmgr enable {str(enabled).lower()}")
+
+
+# Android's own, which keeps the backups on the device.
+_LOCAL_BACKUPS = "com.android.localtransport/.LocalTransport"
+
+
+def _selected_transport(device: androidemulator.Device) -> str:
+    """Where Android's backups go, marked with a star among those it could use."""
+    selected = [line.strip().removeprefix("* ") for line in device.shell("bmgr list transports").splitlines() if line.strip().startswith("* ")]
+    if len(selected) != 1:
+        raise androidemulator.DeviceError(f"expected one selected backup transport, found {selected}")
+    return selected[0]
 
 
 # --- Waiting ---

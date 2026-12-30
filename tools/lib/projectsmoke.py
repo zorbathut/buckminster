@@ -4,6 +4,7 @@ import contextlib
 import enum
 import os
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Generator, Mapping
 from typing import Protocol, TypeVar
@@ -77,6 +78,13 @@ def judge_phone(ended: bool, headless: bool, stdout: str, stderr: str, modules: 
 def judge_web(console: list[str], modules: list[str]) -> list[str]:
     """Why a web run's console fails it, or an empty list for a pass. `modules` are the full type names of the project's package modules."""
     return websmoke.console_errors(console) + _present_reasons(console) + _modules_reasons(console, modules)
+
+
+@contextlib.contextmanager
+def storage_variables() -> Generator[dict[str, str], None, None]:
+    """What a run of a game on this machine adds to its environment, for as long as it lasts: a storage of its own (Buckminster.Storage), so no test writes among the files of whoever runs it, or of another test."""
+    with tempfile.TemporaryDirectory(prefix="buckminster-storage-") as folder:
+        yield {"BUCKMINSTER_STORAGE": os.path.realpath(folder)}
 
 
 class DesktopSession(Protocol):
@@ -153,9 +161,9 @@ def run_desktop(dotnet: str, dll: str, cwd: str, log_dir: str, modules: list[str
     if missing:
         return windowsmoke.Outcome("", "", missing)
     os.makedirs(log_dir, exist_ok=True)
-    with _xvfb_session(log_dir) if on_linux else _mac_session() as session:
+    with (_xvfb_session(log_dir) if on_linux else _mac_session()) as session, storage_variables() as storage:
         print(f"Executing on {session.where}: {dotnet} {dll}")
-        host = subprocess.Popen([dotnet, dll], cwd=cwd, env=session.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+        host = subprocess.Popen([dotnet, dll], cwd=cwd, env={**session.env, **storage}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
         try:
             assert host.stdout is not None and host.stderr is not None
             stdout = xsession.OutputCollector(host.stdout)
@@ -182,22 +190,23 @@ def run_headless(dotnet: str, dll: str, cwd: str, modules: list[str]) -> windows
     """Runs a project's built desktop executable `dll` with --headless and judges it, `modules` being its package modules' full type names."""
     command = [dotnet, dll, "--headless"]
     print("Executing: " + " ".join(command))
-    host = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
-    try:
-        assert host.stdout is not None and host.stderr is not None
-        stdout = xsession.OutputCollector(host.stdout)
-        stderr = xsession.OutputCollector(host.stderr)
-        broke_off = _drive_headless(host, stdout)
-        # None while it still runs after the dwell, when ending it is the smoke's doing, not a failure.
-        returncode = host.poll()
-        xsession.stop(host)
-        stdout.join(_EXIT_TIMEOUT)
-        stderr.join(_EXIT_TIMEOUT)
-        if broke_off is not None:
-            return windowsmoke.Outcome(stdout.text(), stderr.text(), [broke_off, *desktopsmoke.stderr_reasons(stderr.text())])
-        return windowsmoke.Outcome(stdout.text(), stderr.text(), judge_headless(returncode, stdout.text(), stderr.text(), modules))
-    finally:
-        xsession.stop(host)
+    with storage_variables() as storage:
+        host = subprocess.Popen(command, cwd=cwd, env={**os.environ, **storage}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+        try:
+            assert host.stdout is not None and host.stderr is not None
+            stdout = xsession.OutputCollector(host.stdout)
+            stderr = xsession.OutputCollector(host.stderr)
+            broke_off = _drive_headless(host, stdout)
+            # None while it still runs after the dwell, when ending it is the smoke's doing, not a failure.
+            returncode = host.poll()
+            xsession.stop(host)
+            stdout.join(_EXIT_TIMEOUT)
+            stderr.join(_EXIT_TIMEOUT)
+            if broke_off is not None:
+                return windowsmoke.Outcome(stdout.text(), stderr.text(), [broke_off, *desktopsmoke.stderr_reasons(stderr.text())])
+            return windowsmoke.Outcome(stdout.text(), stderr.text(), judge_headless(returncode, stdout.text(), stderr.text(), modules))
+        finally:
+            xsession.stop(host)
 
 
 class PhoneApp(Protocol):
@@ -337,19 +346,74 @@ def _drive_desktop(host: subprocess.Popen[str], stdout: xsession.OutputCollector
 
 
 @timing.timed_judged("page")
-def run_web(browser: browsers.Browser, executable: str, page_dir: str, screen: wasmbrowser.Screen, isolated: bool, modules: list[str]) -> websmoke.Outcome:
-    """Loads the published page in `page_dir` in `browser` on `screen`, headed (isolated as wasmbrowser.PageOpener's: a threaded web variant's page needs it), and judges its console, `modules` being the project's package modules' full type names, once it has drawn and run DWELL seconds more, or once it has had _START_TIMEOUT seconds to draw."""
+def run_web(browser: browsers.Browser, executable: str, page_dir: str, screen: wasmbrowser.Screen, isolated: bool, modules: list[str], drive: Callable[[wasmbrowser.LoadedPage], list[str]] | None) -> websmoke.Outcome:
+    """Loads the published page in `page_dir` in `browser` on `screen`, headed (isolated as wasmbrowser.PageOpener's: a threaded web variant's page needs it), and judges its console, `modules` being the project's package modules' full type names, once it has drawn and run DWELL seconds more, or once it has had _START_TIMEOUT seconds to draw. `drive`, when given, then takes the page further, returning why that failed; what the page logs meanwhile is its to judge."""
     with browser.open_page(executable, page_dir, "index.html", screen, None, isolated) as page:
         try:
             _poll(page, lambda: websmoke.presented(page.console), _START_TIMEOUT)
             if websmoke.presented(page.console):
                 _poll(page, lambda: False, DWELL)
-            broke_off: list[str] = []
+            reasons = judge_web(list(page.console), modules)
+            if drive is not None and not reasons:
+                reasons = drive(page)
         except (RuntimeError, TimeoutError) as error:
             # The page or the browser broke under the driver; the console so far is what explains it.
-            broke_off = [f"the smoke couldn't drive the page: {error}"]
+            reasons = [f"the smoke couldn't drive the page: {error}", *judge_web(list(page.console), modules)]
         console = list(page.console)
-    return websmoke.Outcome(console, broke_off + judge_web(console, modules))
+    return websmoke.Outcome(console, reasons)
+
+
+# How the app fixture names each run it counts in its storage (src/test-projects/fixture-app/UsergameFixtureApp.cs).
+def fixture_run(run: int, on_device: int, cached: int, kept: bool) -> str:
+    """All but how often it was suspended before, which the line ends with."""
+    return f"UsergameFixtureApp: run {run}, steps ({101 - run}, {2 * run}), on this device {on_device}, cached {cached}, kept {kept}, suspended "
+
+
+def drive_second_run(app: PhoneApp) -> list[str]:
+    """Why the app fixture's second run on a phone, its first having been the headless one, didn't find what that saved, or an empty list for a pass."""
+    # Up to what depends on how the first run ended.
+    line = "UsergameFixtureApp: run 2, steps (99, 4), on this device 2, cached 2, "
+    deadline = time.monotonic() + _EXIT_TIMEOUT
+    while line not in app.stdout():
+        if time.monotonic() > deadline:
+            return [f"the app never logged {line!r}, what its first run saved"]
+        time.sleep(0.2)
+    return []
+
+
+# What a browser that stores nothing does to a page that asks.
+_REFUSES_STORAGE = "IDBFactory.prototype.open = () => { throw new Error('the smoke refuses storage'); };"
+
+
+def drive_web_storage(automated: bool, page: wasmbrowser.LoadedPage) -> list[str]:
+    """Why the app fixture's page doesn't keep what it saves, or an empty list for a pass: once reloaded it finds its first run and what it saved as the page was hidden, but nothing in its cache, and in a browser that refuses to store anything it runs all the same, says so, and logs an error. A browser that isn't `automated` as far as hiding a page and running a script before it, as Safari isn't, is only reloaded."""
+    def logged(line: str, since: int) -> bool:
+        _poll(page, lambda: any(line in entry for entry in page.console[since:]), _START_TIMEOUT)
+        return any(line in entry for entry in page.console[since:])
+
+    if not logged(line := fixture_run(1, 1, 1, True), 0):
+        return [f"the page never logged {line!r}"]
+    with page.hidden() if automated else contextlib.nullcontext():
+        # Time for the page to hear of it, save and have the browser store it.
+        _poll(page, lambda: False, 1.0)
+    since = len(page.console)
+    page.reload()
+    if not logged(line := fixture_run(2, 2, 1, True), since):
+        return [f"the reloaded page never logged {line!r}, what it saved before"]
+    # Once at least: the reload hides the page too, but no browser promises to store what is saved then, and Safari doesn't.
+    if automated and any(f"{line}0 times" in entry for entry in page.console[since:]):
+        return ["the reloaded page lost what it saved as it was hidden"]
+    if errors := websmoke.console_errors(page.console):
+        return errors
+    if not automated:
+        return []
+    since = len(page.console)
+    page.reload_with_preload(_REFUSES_STORAGE)
+    if not logged(line := fixture_run(1, 1, 1, False), since):
+        return [f"in a browser that refuses storage the page never logged {line!r}"]
+    if not logged("the smoke refuses storage", since):
+        return ["in a browser that refuses storage the page logged no error saying so"]
+    return []
 
 
 def _poll(page: wasmbrowser.LoadedPage, done: Callable[[], bool], seconds: float) -> None:
