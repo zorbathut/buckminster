@@ -289,4 +289,32 @@ public class RenderResourceTests
         Assert.That(Assert.Throws<InvalidOperationException>(() => device.Queue.Submit([commands]))!.Message, Does.Contain("consumed by Submit"));
         await RenderTest.Settle(context, demesne);
     }
+
+    // What's left when a demesne goes is released with it, and reported as one warning naming each kind.
+    [Test]
+    public async Task DemesneDestroyed_WithATextureLeftAlive_WarnsOnce()
+    {
+        using EngineScope scope = new EngineScope();
+        scope.Expect(LogLevel.Warn, record => record.Message.Contains("GPU objects still alive", StringComparison.Ordinal) && record.Message.Contains("1 rll::textures", StringComparison.Ordinal));
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        context.Device.CreateTexture(new RenderTextureDescriptor { Width = 4, Height = 4, Format = RenderTextureFormat.Rgba8Unorm, Usage = RenderTextureUsage.CopySrc });
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // With no engine to deliver a record, the report goes to stderr: a buffered one would surface in the next engine's log, or never. The second scope would fail on it.
+    [Test]
+    public async Task DemesneDestroyed_AfterTheEngine_LeavesNoRecordForTheNext()
+    {
+        Demesne demesne;
+        using (EngineScope scope = new EngineScope())
+        {
+            demesne = new Demesne();
+            RenderContext context = await RenderTest.ReadyContext(demesne);
+            context.Device.CreateTexture(new RenderTextureDescriptor { Width = 4, Height = 4, Format = RenderTextureFormat.Rgba8Unorm, Usage = RenderTextureUsage.CopySrc });
+            await RenderTest.Settle(context, demesne);
+        }
+        demesne.Dispose();
+        using EngineScope next = new EngineScope();
+    }
 }

@@ -911,8 +911,9 @@ mod tests {
 
     use super::*;
     use crate::command::{
-        render_command_buffer_finish, render_command_encoder_create, render_pass_encoder_begin,
-        render_pass_encoder_draw, render_pass_encoder_end, render_queue_submit,
+        render_command_buffer_finish, render_command_encoder_create,
+        render_command_encoder_destroy, render_pass_encoder_begin, render_pass_encoder_draw,
+        render_pass_encoder_end, render_queue_submit,
     };
     use crate::render::{RenderInitStatus, render_init_start, render_pump};
     use crate::vocab::{
@@ -1251,6 +1252,7 @@ mod tests {
         let error = render_texture_readback_start(demesne, texture)
             .expect_err("a BGRA texture must be refused");
         assert_eq!(error.code, FfiCode::InvalidArgument);
+        destroy_targets(demesne, &[], &[texture]);
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
@@ -1269,6 +1271,25 @@ mod tests {
             clear_value_uint,
             clear_value_sint,
             lifetime: PhantomData,
+        }
+    }
+
+    fn destroy_targets(
+        demesne: Rid<core_handle::Demesne>,
+        views: &[Rid<handle::TextureView>],
+        textures: &[Rid<handle::Texture>],
+    ) {
+        for view in views {
+            ok(
+                render_texture_view_destroy(demesne, *view),
+                "view destroy failed",
+            );
+        }
+        for texture in textures {
+            ok(
+                render_texture_destroy(demesne, *texture),
+                "texture destroy failed",
+            );
         }
     }
 
@@ -1334,6 +1355,7 @@ mod tests {
         ok(render_queue_submit(demesne, &[commands]), "submit failed");
         let texel_bytes = format.texel_bytes().expect("an integer format") as usize;
         let pixels = read_back_texels(demesne, texture, 3, 2, texel_bytes);
+        destroy_targets(demesne, &[view], &[texture]);
         ok(demesne_destroy(demesne), "demesne destroy failed");
         pixels
             .chunks_exact(4)
@@ -1539,6 +1561,11 @@ mod tests {
             read_back(demesne, float_texture, 3, 2),
             [255, 0, 0, 255].repeat(6)
         );
+        destroy_targets(
+            demesne,
+            &[uint_view, float_view, depth_view],
+            &[uint_texture, float_texture, depth_texture],
+        );
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
@@ -1547,11 +1574,9 @@ mod tests {
     fn clear_draws_leave_no_pipeline_bound() {
         let demesne = ready_demesne();
         crate::render::set_clear_draw(demesne, true);
+        let texture = texture_of(demesne, RenderTextureFormat::R32Uint, 3, 2);
         let view = ok(
-            render_texture_view_create(
-                demesne,
-                texture_of(demesne, RenderTextureFormat::R32Uint, 3, 2),
-            ),
+            render_texture_view_create(demesne, texture),
             "view create failed",
         );
         let encoder = ok(
@@ -1578,6 +1603,7 @@ mod tests {
         let error = render_command_buffer_finish(demesne, encoder)
             .expect_err("a draw with no pipeline must fail the encoder");
         assert_eq!(error.code, FfiCode::Validation);
+        destroy_targets(demesne, &[view], &[texture]);
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
@@ -1591,18 +1617,14 @@ mod tests {
             render_texture_view_create(demesne, uint_texture),
             "view create failed",
         );
+        let float_texture = texture_of(demesne, RenderTextureFormat::Rgba8Unorm, 3, 2);
         let float_view = ok(
-            render_texture_view_create(
-                demesne,
-                texture_of(demesne, RenderTextureFormat::Rgba8Unorm, 3, 2),
-            ),
+            render_texture_view_create(demesne, float_texture),
             "view create failed",
         );
+        let stale_texture = texture_of(demesne, RenderTextureFormat::Depth32Float, 3, 2);
         let stale_view = ok(
-            render_texture_view_create(
-                demesne,
-                texture_of(demesne, RenderTextureFormat::Depth32Float, 3, 2),
-            ),
+            render_texture_view_create(demesne, stale_texture),
             "view create failed",
         );
         ok(
@@ -1645,6 +1667,11 @@ mod tests {
         );
         ok(render_queue_submit(demesne, &[commands]), "submit failed");
         assert_eq!(read_back(demesne, uint_texture, 3, 2), [0; 24]);
+        destroy_targets(
+            demesne,
+            &[uint_view, float_view],
+            &[uint_texture, float_texture, stale_texture],
+        );
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
@@ -1652,18 +1679,14 @@ mod tests {
     #[buckminster_test_support::test]
     fn clears_the_target_cant_use_are_refused() {
         let demesne = ready_demesne();
+        let float_texture = texture_of(demesne, RenderTextureFormat::Rgba8Unorm, 2, 2);
         let float_view = ok(
-            render_texture_view_create(
-                demesne,
-                texture_of(demesne, RenderTextureFormat::Rgba8Unorm, 2, 2),
-            ),
+            render_texture_view_create(demesne, float_texture),
             "view create failed",
         );
+        let uint_texture = texture_of(demesne, RenderTextureFormat::R32Uint, 2, 2);
         let uint_view = ok(
-            render_texture_view_create(
-                demesne,
-                texture_of(demesne, RenderTextureFormat::R32Uint, 2, 2),
-            ),
+            render_texture_view_create(demesne, uint_texture),
             "view create failed",
         );
         let black = Color {
@@ -1721,7 +1744,16 @@ mod tests {
                 "{label}: {}",
                 error.message
             );
+            ok(
+                render_command_encoder_destroy(demesne, encoder),
+                "encoder destroy failed",
+            );
         }
+        destroy_targets(
+            demesne,
+            &[float_view, uint_view],
+            &[float_texture, uint_texture],
+        );
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
@@ -1738,6 +1770,7 @@ mod tests {
         let error = render_texture_readback_take(demesne, texture, &mut pixels)
             .expect_err("a wrong-size buffer must be rejected");
         assert_eq!(error.code, FfiCode::InvalidArgument);
+        destroy_targets(demesne, &[], &[texture]);
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
@@ -1774,12 +1807,17 @@ mod tests {
             "take failed",
         );
         render_texture_readback_status(demesne, texture).expect_err("take ended the readback");
+        destroy_targets(demesne, &[], &[texture]);
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // Undestroyed children must not outlive their demesne. The allocator leak reports this provokes on stderr are expected.
+    // Undestroyed children must not outlive their demesne, whose one report names each kind left.
     #[buckminster_test_support::test]
     fn demesne_teardown_releases_children() {
+        log.expect(log::Level::Warn, |record| {
+            record.message.contains("1 rll::command_encoders")
+                && record.message.contains("1 rll::textures")
+        });
         let demesne = ready_demesne();
         let texture = ok(target(demesne, 4, 4), "texture create failed");
         let _encoder = ok(

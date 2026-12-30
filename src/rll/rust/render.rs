@@ -284,6 +284,70 @@ impl RenderState {
     }
 }
 
+// Runs before the fields drop, so it names what they're about to release. Reported here rather than by each allocator's Drop, which can only use stderr: a demesne is destroyed by a call of its own, where logging is safe, and a logged report is one a test notices.
+impl Drop for RenderState {
+    fn drop(&mut self) {
+        // Named in full, so a new registry can't be left out of the report.
+        let RenderState {
+            passes,
+            command_buffers,
+            encoders,
+            pipelines,
+            bind_groups,
+            pipeline_layouts,
+            bind_group_layouts,
+            samplers,
+            modules,
+            views,
+            textures,
+            buffers,
+            surfaces,
+            workarounds: _,
+            deferred,
+            core: _,
+        } = self;
+        let kinds = [
+            leaked(passes),
+            leaked(command_buffers),
+            leaked(encoders),
+            leaked(pipelines),
+            leaked(bind_groups),
+            leaked(pipeline_layouts),
+            leaked(bind_group_layouts),
+            leaked(samplers),
+            leaked(modules),
+            leaked(views),
+            leaked(textures),
+            leaked(buffers),
+            leaked(surfaces),
+        ];
+        let kinds: Vec<String> = kinds.into_iter().flatten().collect();
+        if kinds.is_empty() {
+            return;
+        }
+        let report = format!(
+            "demesne {:#x} was destroyed with GPU objects still alive, now released; destroy each once it's done with: {}",
+            deferred.demesne_raw,
+            kinds.join("; ")
+        );
+        if buckminster_core::logging::is_heard() {
+            log::warn!("{report}");
+        } else {
+            eprintln!("[buckminster:render] {report}");
+        }
+    }
+}
+
+// One kind's part of the teardown report, or None when none of it is left.
+fn leaked<M, E>(registry: &mut Registry<M, E>) -> Option<String> {
+    let (kind, live) = registry.leaks_claim();
+    if live.is_empty() {
+        return None;
+    }
+    let handles: Vec<String> = live.iter().map(|rid| format!("{:#x}", rid.raw())).collect();
+    Some(format!("{} {kind} ({})", live.len(), handles.join(", ")))
+}
+
 // None when init was never started.
 pub(crate) fn state_mut(
     demesne: &mut buckminster_core::demesne::Demesne,

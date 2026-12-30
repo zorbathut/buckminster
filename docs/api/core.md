@@ -1007,6 +1007,9 @@ pub fn configure(
     log_buffer_capacity: u32,
 ) -> Result<(), FfiError>;
 
+/// Whether a record logged now reaches anyone soon: an engine is alive to deliver it, or this process logs to some other logger (a Rust test's). A threshold that filters it out still counts, being asked for. Otherwise it's dropped, or waits for an engine that may never start, so a report that mustn't be lost goes to stderr instead.
+pub fn is_heard() -> bool;
+
 /// The exit-drain, called by ffi::guard at the tail of every export: delivers this thread's buffered records, and the background ones, to the sink before the call's result, even on failure. Ok(()) when there is nothing to do.
 pub fn drain_at_exit() -> Result<(), FfiError>;
 ```
@@ -1136,6 +1139,9 @@ impl<M, P> RidAllocator<M, P> {
 
     /// Every still-live RID, in index order.
     pub fn live(&self) -> Vec<Rid<M>>;
+
+    /// The allocator's name and every still-live RID, for an owner that is tearing down and reports what leaked itself: Drop then prints nothing.
+    pub fn leaks_claim(&mut self) -> (&'static str, Vec<Rid<M>>);
 }
 
 impl<M, P> Drop for RidAllocator<M, P>;

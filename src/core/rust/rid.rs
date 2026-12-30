@@ -229,6 +229,8 @@ pub struct RidAllocator<M, P> {
     // LIFO free stack: reuse is deterministic given deterministic call order.
     free: Vec<u32>,
     live: usize,
+    // Whether the owner took the leak report over (leaks_claim), so Drop prints none.
+    leaks_claimed: bool,
     marker: PhantomData<fn(M) -> M>,
 }
 
@@ -243,6 +245,7 @@ impl<M, P> RidAllocator<M, P> {
             slots: Vec::new(),
             free: Vec::new(),
             live: 0,
+            leaks_claimed: false,
             marker: PhantomData,
         }
     }
@@ -357,8 +360,17 @@ impl<M, P> RidAllocator<M, P> {
         live
     }
 
+    /// The allocator's name and every still-live RID, for an owner that is tearing down and reports what leaked itself: Drop then prints nothing.
+    pub fn leaks_claim(&mut self) -> (&'static str, Vec<Rid<M>>) {
+        self.leaks_claimed = true;
+        (self.name, self.live())
+    }
+
     // Split out of Drop so the report is testable.
     fn leak_report(&self) -> Option<String> {
+        if self.leaks_claimed {
+            return None;
+        }
         let leaked = self.live();
         if leaked.is_empty() {
             return None;
@@ -395,7 +407,7 @@ impl<M, P> RidAllocator<M, P> {
     }
 }
 
-// Shutdown leak report, raw IDs only for now. Straight to stderr because this fires during teardown, when the buffered log pipeline may already be gone.
+// The leak report of an allocator whose owner doesn't make its own (leaks_claim), raw IDs only. Straight to stderr because this fires during teardown, when the buffered log pipeline may already be gone.
 //
 // Reads self.name and never ALLOCATOR_NAMES: an allocator can live in a thread_local (host-desktop's window registry does), so this may run while a panic unwinds through ffi::guard, and a lock panic there would be a double panic and an abort.
 impl<M, P> Drop for RidAllocator<M, P> {
@@ -732,6 +744,14 @@ mod tests {
         assert!(report.contains(&format!("{:#x}", rid.raw())));
         // Drain it so dropping this allocator prints no leak report.
         allocator.remove(rid).unwrap();
+    }
+
+    #[buckminster_test_support::test]
+    fn claimed_leaks_are_the_owners_to_report() {
+        let mut allocator: RidAllocator<MarkerA, &str> = RidAllocator::new("test::claimed");
+        let rid = allocator.insert("leaked");
+        assert_eq!(allocator.leaks_claim(), ("test::claimed", vec![rid]));
+        assert_eq!(allocator.leak_report(), None);
     }
 
     #[buckminster_test_support::test]

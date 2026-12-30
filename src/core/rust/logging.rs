@@ -620,6 +620,12 @@ pub fn configure(
     Ok(())
 }
 
+/// Whether a record logged now reaches anyone soon: an engine is alive to deliver it, or this process logs to some other logger (a Rust test's). A threshold that filters it out still counts, being asked for. Otherwise it's dropped, or waits for an engine that may never start, so a report that mustn't be lost goes to stderr instead.
+pub fn is_heard() -> bool {
+    LIVE.load(Ordering::Relaxed)
+        || (!INSTALL.is_completed() && log::max_level() >= log::LevelFilter::Warn)
+}
+
 /// Called by globals_shutdown: from here until the next configure, the C#-facing logging exports fail loudly. The shutdown export's own exit-drain still delivers what is buffered, whichever thread logged it.
 pub(crate) fn shutdown() {
     LIVE.store(false, Ordering::Relaxed);

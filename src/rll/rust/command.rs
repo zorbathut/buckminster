@@ -42,7 +42,7 @@ impl CommandEncoderEntry {
 
     /// Abandons the encoder and the work recorded on it, releasing it now rather than at demesne teardown. Finish is the normal end.
     #[object(destroy)]
-    fn destroy(self) {}
+    pub(crate) fn destroy(self) {}
 }
 
 pub(crate) struct CommandBufferEntry {

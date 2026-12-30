@@ -2147,9 +2147,11 @@ mod tests {
         ok(demesne_destroy(demesne), "demesne destroy failed");
     }
 
-    // The allocator leak report this provokes on stderr is expected.
     #[buckminster_test_support::test]
     fn demesne_teardown_drops_a_live_surface_entry_and_its_window() {
+        log.expect(log::Level::Warn, |record| {
+            record.message.contains("1 rll::surfaces")
+        });
         let demesne = ready_demesne();
         let (sender, receiver) = mpsc::channel();
         let _surface = insert_dummy_entry(demesne, fake_xlib_window(Some(DropProbe(sender))));
