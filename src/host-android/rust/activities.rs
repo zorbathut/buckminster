@@ -66,6 +66,9 @@ impl Activities {
 pub struct Run {
     // The activity it went on in last.
     last: Option<u64>,
+    // How often the player launched the app again into an activity it has, and the newest of those the run went on after.
+    launches: u64,
+    answered: u64,
     end: Option<End>,
 }
 
@@ -81,6 +84,8 @@ impl Run {
     pub const fn new() -> Run {
         Run {
             last: None,
+            launches: 0,
+            answered: 0,
             end: None,
         }
     }
@@ -88,6 +93,17 @@ impl Run {
     /// The run goes on in the activity.
     pub fn went_on_in(&mut self, activity: u64) {
         self.last = Some(activity);
+    }
+
+    /// The player launched the app again, which Android tells the activity there is rather than make another. Returns the launch's number, for `answered`.
+    pub fn launched(&mut self) -> u64 {
+        self.launches += 1;
+        self.launches
+    }
+
+    /// The run went on after the launch, so the player has the game they asked for.
+    pub fn answered(&mut self, launch: u64) {
+        self.answered = launch;
     }
 
     pub fn over(&mut self) {
@@ -103,9 +119,10 @@ impl Run {
         self.end.is_some()
     }
 
-    /// Whether the run was over before it could go on in the activity, which then needs one of its own. None would do better where the first was refused.
+    /// Whether the run was over before it could go on in the activity, or go on after the app was launched again there, either of which then needs a run of its own. None would do better where the first was refused.
     pub fn missed(&self, activity: u64) -> bool {
-        self.end == Some(End::Over) && self.last != Some(activity)
+        self.end == Some(End::Over)
+            && (self.last != Some(activity) || self.answered < self.launches)
     }
 }
 
@@ -122,11 +139,28 @@ mod tests {
         assert!(run.ended() && !run.missed(1) && run.missed(2));
     }
 
+    #[buckminster_test_support::test]
+    fn a_launch_the_run_never_went_on_after_missed_it() {
+        let mut run = Run::new();
+        run.went_on_in(1);
+        let first = run.launched();
+        let second = run.launched();
+        run.answered(first);
+        run.over();
+        assert!(run.missed(1));
+        run.answered(second);
+        assert!(!run.missed(1));
+        // Heard of only once it was over.
+        run.launched();
+        assert!(run.missed(1));
+    }
+
     // Else its activity would be made again, with the same arguments, for ever.
     #[buckminster_test_support::test]
     fn a_refused_run_is_missed_by_none() {
         let mut run = Run::new();
         run.refused();
+        run.launched();
         assert!(run.ended() && !run.missed(1));
     }
 

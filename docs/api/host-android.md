@@ -36,10 +36,13 @@ public sealed class AndroidActivity
     /// The activity's size in physical pixels, the pixels in one of Android's density-independent ones, and what the system may cover of it: before its window is given, and whenever one changes.
     public void LaidOut(int width, int height, float scale, Insets safeArea);
 
+    /// The app was launched again and Android, rather than make another activity, told this one. Ask RunMissed next, since the run may be over by now.
+    public void Launched();
+
     /// Where the mouse is, in physical pixels, whether that is `over` the activity or it just left, and the buttons that are down, as Android's MotionEvent has them.
     public void Moused(bool over, float x, float y, int buttonState, int metaState);
 
-    /// Whether the activity was made too late for the run, which was over before it could go on there: it needs another process, with a run of its own.
+    /// Whether the activity was made, or the app launched again into it, too late for the run, which was over before it could go on: it needs another process, with a run of its own.
     public bool RunMissed();
     public void Shown();
 

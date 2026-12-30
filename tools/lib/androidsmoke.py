@@ -85,6 +85,7 @@ class _DemoDrive:
         self._turned()
         self._rescaled()
         self._replaced_while_away(self._quit_and_relaunch())
+        self._quit_for_good()
 
     def _input(self) -> None:
         self._device.shell("input tap 300 500")
@@ -170,6 +171,20 @@ class _DemoDrive:
             raise _Failed(f"the demo replaced while away ended without its exit line; its output ends {app.stdout()[-1500:]!r}")
         newest.terminate()
 
+    def _quit_for_good(self) -> None:
+        """Launched again as it runs and then quit, the app stays closed: that launch had its game."""
+        app = androidapp.launch(self._device, self._app.package, [])
+        _await(lambda: websmoke.presented(app.stdout().splitlines()), "the demo to draw")
+        self._launch("")
+        time.sleep(_AWAY)
+        position = self._device.log_position()
+        self._device.shell("input keyevent KEYCODE_ESCAPE")
+        _await(lambda: not app.running(), "the demo to end after Escape")
+        _clean(app)
+        time.sleep(_AWAY)
+        if (again := _successor(self._device, app, position)) is not None:
+            raise _Failed(f"the demo, launched while it ran and then quit, started again by itself, as process {again.pid}")
+
     def _events(self) -> list[str]:
         """What the demo logged, but for a key's repeats, which Android makes when it is slow to pass on that the key came up."""
         return [event for event in windowsmoke.demo_events(self._app.stdout()) if "(repeat)" not in event]
@@ -233,7 +248,8 @@ def drive_fixture(device: androidemulator.Device, output_dir: str, app: androida
         _back(device, app)
         _start_cut_short(device, app.package)
         _slow_save(device, app.package)
-        _launched_as_it_shuts_down(device, app.package)
+        for flags in ("", _REPLACING):
+            _launched_as_it_shuts_down(device, app.package, flags)
         _refused(device, app.package)
     except _Failed as error:
         return [str(error)]
@@ -292,15 +308,15 @@ def _slow_save(device: androidemulator.Device, package: str) -> None:
     app.terminate()
 
 
-def _launched_as_it_shuts_down(device: androidemulator.Device, package: str) -> None:
-    """An activity made while the engine shuts down has missed the run, and gets one of its own."""
+def _launched_as_it_shuts_down(device: androidemulator.Device, package: str, flags: str) -> None:
+    """The app launched while the engine shuts down has missed the run, and gets one of its own: whether Android makes an activity for it, as with _REPLACING for `flags`, or gives it to the one that is closing, as a player's launch is."""
     app = androidapp.launch(device, package, [])
     _await_line(app, _DIALOG_OPEN)
     _await(lambda: websmoke.presented(app.stdout().splitlines()), "the fixture to draw")
     device.shell("input keyevent KEYCODE_Q")
     _await_line(app, _SLOW_SHUTDOWN_NEXT)
     position = device.log_position()
-    device.shell(f"input keyevent KEYCODE_X; logcat -T {position} -m 1 --regex='{_SLOW_SHUTDOWN}' -s {androidapp.STDOUT_TAG} > /dev/null; {androidapp.start_command(package, [], fresh=False)} {_REPLACING}")
+    device.shell(f"input keyevent KEYCODE_X; logcat -T {position} -m 1 --regex='{_SLOW_SHUTDOWN}' -s {androidapp.STDOUT_TAG} > /dev/null; {androidapp.start_command(package, [], fresh=False)} {flags}")
     after = _await(lambda: _successor(device, app, position), "the fixture, launched as it shut down, to start anew")
     _await_line(after, _DIALOG_OPEN)
     if desktopsmoke.sentinel_ticks(app.stdout()) is None:

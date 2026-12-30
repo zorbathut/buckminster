@@ -63,6 +63,8 @@ pub(crate) fn report(_activity: u64, _report: Report) {}
 
 pub(crate) fn hidden(_activity: u64) {}
 
+pub(crate) fn launched(_activity: u64) {}
+
 pub(crate) fn window_given(_activity: u64, _env: u64, _surface: u64) -> Result<(), FfiError> {
     refused()
 }

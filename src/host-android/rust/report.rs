@@ -10,6 +10,8 @@ use crate::inputs::Key;
 
 pub enum Report {
     Attached,
+    /// The launch's number (Run::launched).
+    Launched(u64),
     Shown,
     /// Answered, by dropping the sender, once the game heard of it.
     Hidden(Sender<()>),

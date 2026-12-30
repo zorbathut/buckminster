@@ -96,17 +96,36 @@ public abstract class GameApplication : Application, IAndroidApp
         uiThread.Post(() =>
         {
             ended = true;
-            if (activity != null && activity.RunMissed())
+            if (RunAnewIfMissed())
             {
-                // Launched as the run was ending. Android drops an activity on the screen whose process ends, but not one it was only just asked for, which it then makes in another.
-                activity.StartActivity(new Intent(activity.Intent!).AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTask));
-                Process.KillProcess(Process.MyPid());
                 return;
             }
             // Its end comes back as Destroyed. A process that ended under an activity on the screen would look to Android like a crash.
             activity?.FinishAndRemoveTask();
             EndProcess();
         });
+    }
+
+    // Before the run's end was heard of here, End sees to it.
+    internal void LaunchedAgain()
+    {
+        if (ended)
+        {
+            RunAnewIfMissed();
+        }
+    }
+
+    // For an app launched as its run was ending: ends the process, and Android makes another.
+    private bool RunAnewIfMissed()
+    {
+        if (activity == null || !activity.RunMissed())
+        {
+            return false;
+        }
+        // Android drops an activity on the screen whose process ends, but not one it was only just asked for, which it then makes in another.
+        activity.StartActivity(new Intent(activity.Intent!).AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTask));
+        Process.KillProcess(Process.MyPid());
+        return true;
     }
 
     // Statics never outlive a run, so neither does the process.

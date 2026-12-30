@@ -24,7 +24,13 @@ public sealed class AndroidActivity
         Native.AndroidActivityDetached(id, forGood);
     }
 
-    /// <summary>Whether the activity was made too late for the run, which was over before it could go on there: it needs another process, with a run of its own.</summary>
+    /// <summary>The app was launched again and Android, rather than make another activity, told this one. Ask <see cref="RunMissed"/> next, since the run may be over by now.</summary>
+    public void Launched()
+    {
+        Native.AndroidActivityLaunched(id);
+    }
+
+    /// <summary>Whether the activity was made, or the app launched again into it, too late for the run, which was over before it could go on: it needs another process, with a run of its own.</summary>
     public bool RunMissed()
     {
         return Native.AndroidActivityRunMissed(id);

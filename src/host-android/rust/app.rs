@@ -80,6 +80,14 @@ impl Shared {
     }
 }
 
+/// The app was launched again, into this activity.
+pub(crate) fn launched(activity: u64) {
+    with_shared(|shared| {
+        let launch = shared.run.launched();
+        shared.push(activity, Report::Launched(launch));
+    });
+}
+
 /// The activity has a window to draw in, whose layout it reported first.
 pub(crate) fn window_given(activity: u64, env: u64, surface: u64) -> Result<(), FfiError> {
     // SAFETY: the export's contract (lib.rs): this thread's JNI environment, and a Surface's handle that the caller keeps alive until this returns.
@@ -141,7 +149,7 @@ pub(crate) fn hidden(activity: u64) {
     }
 }
 
-/// Whether the run was over before it could go on in this activity.
+/// Whether the run was over before it could go on in this activity, or after a launch into it.
 pub(crate) fn run_missed(activity: u64) -> bool {
     with_shared(|shared| shared.run.missed(activity))
 }
@@ -189,6 +197,8 @@ struct App {
     started: bool,
     // The app has no window to wait for.
     headless: bool,
+    // The newest launch there was no frame since (Run::answered).
+    launch: Option<u64>,
 }
 
 thread_local! {
@@ -246,6 +256,7 @@ pub(crate) fn run(headless: bool) -> Result<(), FfiError> {
         buttons: Buttons::default(),
         started: false,
         headless,
+        launch: None,
     }));
     while turn() {
         Looper::sleep();
@@ -302,6 +313,10 @@ fn turn() -> bool {
     }
     let more = frame();
     if more {
+        // Not by the first, which starts the engine, or is put off.
+        if started && let Some(launch) = with_app(|app| app.launch.take()) {
+            with_shared(|shared| shared.run.answered(launch));
+        }
         refresh_ask();
     }
     more
@@ -364,6 +379,7 @@ fn take(activity: u64, report: Report) -> bool {
         Report::Detached { for_good } => {
             with_app(|app| app.activities.detach(activity, for_good));
         }
+        Report::Launched(launch) => with_app(|app| app.launch = Some(launch)),
         Report::Shown => {
             if with_app(|app| app.activities.show(activity, true)) {
                 with_app(|app| app.phone.resume());

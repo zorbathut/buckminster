@@ -1,5 +1,6 @@
 using System;
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.Content.Res;
 using Android.Graphics;
@@ -64,6 +65,16 @@ public sealed class GameActivity : Activity, ISurfaceHolderCallback
         return Intent?.GetStringArrayExtra(ArgumentsExtra) ?? Array.Empty<string>();
     }
 
+    // Launched again while it is there. As it closes too, when Android still counts it as the app's screen.
+    protected override void OnNewIntent(Intent? launch)
+    {
+        base.OnNewIntent(launch);
+        // For a run of its own to start from, if it needs one.
+        Intent = launch;
+        engine.Launched();
+        App.LaunchedAgain();
+    }
+
     protected override void OnStart()
     {
         base.OnStart();
@@ -121,7 +132,7 @@ public sealed class GameActivity : Activity, ISurfaceHolderCallback
         ReportLayout();
     }
 
-    /// <summary>Whether the activity was made too late for the run (AndroidActivity.RunMissed).</summary>
+    /// <summary>Whether the activity, or a launch into it, came too late for the run (AndroidActivity.RunMissed).</summary>
     internal bool RunMissed()
     {
         return engine.RunMissed();

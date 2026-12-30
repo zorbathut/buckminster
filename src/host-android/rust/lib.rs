@@ -138,7 +138,14 @@ fn android_activity_detached(activity: u64, for_good: bool) -> Result<(), FfiErr
     Ok(())
 }
 
-/// Whether the activity was made too late for the run, which was over before it could go on there: it needs another process, with a run of its own.
+/// The app was launched again and Android, rather than make another activity, told this one.
+#[buckminster_export]
+fn android_activity_launched(activity: u64) -> Result<(), FfiError> {
+    app::launched(activity);
+    Ok(())
+}
+
+/// Whether the activity was made, or the app launched again into it, too late for the run, which was over before it could go on: it needs another process, with a run of its own.
 #[buckminster_export(ret_names(missed))]
 fn android_activity_run_missed(activity: u64) -> Result<bool, FfiError> {
     Ok(app::run_missed(activity))
