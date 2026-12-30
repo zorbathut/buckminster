@@ -62,9 +62,7 @@ def run(arguments: cli.Arguments) -> None:
     except webthreads.ThreadsError as error:
         print(f"Error: {error}")
         sys.exit(1)
-    invocation_dir = os.environ.get("BUCKMINSTER_INVOCATION_DIR")
-    if invocation_dir is None:
-        raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat serve, which records the directory it was invoked from")
+    invocation_dir = util.invocation_dir()
     project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
     given_port = arguments[PORT]
     port = _DEFAULT_PORT if given_port is None else given_port

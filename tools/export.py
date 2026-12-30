@@ -58,9 +58,7 @@ def run(arguments: cli.Arguments) -> None:
     password = os.environ.pop(androidsigning.PASSWORD_ENV, None)
     target = arguments[TARGET]
     symbols = arguments[SYMBOLS] or export.SYMBOLS_KEEP
-    invocation_dir = os.environ.get("BUCKMINSTER_INVOCATION_DIR")
-    if invocation_dir is None:
-        raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat export, which records the directory it was invoked from")
+    invocation_dir = util.invocation_dir()
     project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
     out_dir = os.path.abspath(os.path.join(invocation_dir, arguments[OUT_DIR]))
     # Here rather than in export_project, which test-all's export rows call: those test exporting, whatever may be shipped.

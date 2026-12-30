@@ -56,7 +56,7 @@ def execute(token: str | None, args: list[str]) -> None:
     os.environ["PYTHONUTF8"] = "1"
 
     # Commands that take a path from the user (run's project directory) resolve it against where they were invoked, which the chdir below discards.
-    os.environ["BUCKMINSTER_INVOCATION_DIR"] = os.getcwd()
+    os.environ[util.INVOCATION_DIR_ENV] = os.getcwd()
     # Paths below are repo-root-relative; keyed off __file__ so invocation cwd doesn't matter.
     os.chdir(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 

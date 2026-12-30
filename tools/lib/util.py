@@ -19,6 +19,18 @@ def repo_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+# Where the user ran the tool, for the commands that take a path.
+INVOCATION_DIR_ENV = "BUCKMINSTER_INVOCATION_DIR"
+
+
+def invocation_dir() -> str:
+    """Where the user ran the tool, which the bootstrap records before it changes directory (bootstrap.execute): what a path they gave is relative to."""
+    recorded = os.environ.get(INVOCATION_DIR_ENV)
+    if recorded is None:
+        raise RuntimeError(f"{INVOCATION_DIR_ENV} is not set -- run this through ./tool.bat, which records the directory it was invoked from")
+    return recorded
+
+
 def command_names() -> list[str]:
     """Every tool.bat command: each tools/*.py is one, since support code lives in tools/lib/."""
     return sorted(name[:-3] for name in os.listdir(os.path.join(repo_root(), "tools")) if name.endswith(".py"))
