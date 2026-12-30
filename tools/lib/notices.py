@@ -172,14 +172,24 @@ def normalise(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").strip("\n").split("\n"))
 
 
+def _decode(data: bytes) -> str:
+    """A text file's text: UTF-16 with a byte-order mark (what Windows Notepad's "Unicode" saves), else UTF-8 (a byte-order mark allowed), else Latin-1, which old license files use and which can't fail. Raises UnicodeDecodeError for broken UTF-16."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
+
+
 def read_text(path: str) -> str:
-    """A notice file's text: UTF-8 (with a BOM allowed), else Latin-1, which old license files use and which can't fail."""
+    """A notice file's text (_decode). Raises NoticesError for broken UTF-16."""
     with open(path, "rb") as handle:
         data = handle.read()
     try:
-        return normalise(data.decode("utf-8-sig"))
-    except UnicodeDecodeError:
-        return normalise(data.decode("latin-1"))
+        return normalise(_decode(data))
+    except UnicodeDecodeError as error:
+        raise NoticesError(f"{path} isn't text: {error}") from error
 
 
 def license_files(directory: str) -> list[str]:
@@ -740,19 +750,13 @@ def is_near_game_license_file(name: str) -> bool:
 
 
 def read_game_license(path: str, shown: str) -> str:
-    """A game's license file's text, as its author wrote it: UTF-16 with a byte-order mark (what Windows Notepad's "Unicode" saves), else UTF-8 (a byte-order mark allowed), else Latin-1, as read_text reads the engine's. Unlike read_text it refuses a file holding control characters, an asset whose name matched by accident (LICENSE.PNG), and an empty one, naming the file as `shown`, since a game's are matched by name across its whole tree."""
+    """A game's license file's text, as its author wrote it (_decode). Unlike read_text it refuses a file holding control characters, an asset whose name matched by accident (LICENSE.PNG), and an empty one, naming the file as `shown`, since a game's are matched by name across its whole tree."""
     with open(path, "rb") as handle:
         data = handle.read()
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        try:
-            text = data.decode("utf-16")
-        except UnicodeDecodeError:
-            raise NoticesError(f"{shown} isn't text: a license file must be plain text, saved as UTF-8") from None
-    else:
-        try:
-            text = data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = data.decode("latin-1")
+    try:
+        text = _decode(data)
+    except UnicodeDecodeError:
+        raise NoticesError(f"{shown} isn't text: a license file must be plain text, saved as UTF-8") from None
     if any(ord(character) < 32 and character not in "\t\n\r\f" for character in text):
         raise NoticesError(f"{shown} isn't text: a license file must be plain text, saved as UTF-8; if it's an asset, rename it, since its name is a license file's")
     if not normalise(text).strip():

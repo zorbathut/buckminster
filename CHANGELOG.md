@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- UTF-16 license texts garbled in a game's notices.
 - In the iOS Simulator, a suspension and return incorrectly reported to a game whose app was hidden before its first frame.
 
 ## [0.0.2-dev] - 2026-12-29

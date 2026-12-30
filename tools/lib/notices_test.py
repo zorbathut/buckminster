@@ -287,6 +287,19 @@ class DotnetHalf(unittest.TestCase):
                 notices.read_resolved_packs(record)
 
 
+class Texts(unittest.TestCase):
+    def test_a_utf16_text_is_read(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "LICENSE.txt")
+            with open(path, "wb") as handle:
+                handle.write("Copyright \u00a9 Some\r\n".encode("utf-16"))
+            self.assertEqual(notices.read_text(path), "Copyright \u00a9 Some")
+            with open(path, "wb") as handle:
+                handle.write(b"\xff\xfeC")
+            with self.assertRaisesRegex(notices.NoticesError, "LICENSE.txt"):
+                notices.read_text(path)
+
+
 class Outputs(unittest.TestCase):
     def test_output_problems_name_missing_files_and_parts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
