@@ -72,6 +72,7 @@ class Discovery(unittest.TestCase):
                     handle.write(_project_xml(_ANY_PACKAGES))
                 expected.append(project)
             self.assertEqual(projectgen.discover(engine), sorted(expected))
+            self.assertEqual(projectgen.discover_test_projects(engine), [os.path.join(engine, *conventions.TEST_PROJECTS_DIR.split("/"), "testgame")])
 
     def test_the_engines_build_settings_stop_short_of_the_test_projects(self) -> None:
         # MSBuild takes the nearest of each file above a project, so without these the projects would build as engine code, and without a word.

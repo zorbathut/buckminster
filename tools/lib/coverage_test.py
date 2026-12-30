@@ -143,5 +143,25 @@ class GuardTest(unittest.TestCase):
         coverage.check_cs_modules(records, ["core"])
 
 
+class AppRunTest(unittest.TestCase):
+    def test_only_engine_assemblies_are_measured(self) -> None:
+        projects = [os.path.join(_REPO, *path.split("/")) for path in ("src/core/cs/Test.Core.csproj", "src/core/tests/cs/Test.Tests.Core.csproj", "src/test-support/cs/Test.Support.csproj", "src/host-ios/cs/Test.Host.Ios.csproj")]
+        self.assertEqual(coverage.engine_assemblies(projects, _REPO), ["Test.Core"])
+
+    def test_an_assembly_coverlet_left_out_is_named_and_one_that_never_ran_isnt(self) -> None:
+        projects = [os.path.join(_REPO, *path.split("/")) for path in ("src/core/cs/Test.Core.csproj", "src/ui/cs/Test.Ui.csproj", "src/ui-windowing/cs/Test.Ui.Windowing.csproj")]
+        text = _record("./src/core/cs/A.cs", {1: 1}) + _record("./src/ui/cs/Deep/B.cs", {1: 0})
+        self.assertEqual(coverage.unmeasured_assemblies(text, "a", ["Test.Core", "Test.Ui", "Test.Ui.Windowing"], projects, _REPO), ["Test.Ui.Windowing"])
+
+    def test_lines_only_one_of_the_two_collectors_counts_are_refused(self) -> None:
+        def merged(lines: dict[int, int]) -> dict[str, coverage.FileRecord]:
+            return coverage.merge([("a", _record("./src/core/cs/A.cs", lines))], _REPO, _DROPPED)
+        coverage.check_same_lines(merged({1: 0, 2: 3}), merged({1: 5, 2: 0}))
+        for apps in ({1: 1, 2: 1, 3: 1}, {1: 1}):
+            with self.assertRaises(coverage.CoverageError) as raised:
+                coverage.check_same_lines(merged({1: 1, 2: 1}), merged(apps))
+            self.assertIn("src/core/cs/A.cs", str(raised.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

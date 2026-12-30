@@ -51,6 +51,7 @@ class Need(enum.Enum):
     # The pinned Rust toolchain's llvm-tools component (llvm-profdata, llvm-cov), which only coverage reads; not in rust-toolchain.toml, so no other command downloads it.
     LLVM_TOOLS = "llvm-tools"
     REPORTGENERATOR = "reportgenerator"
+    COVERLET = "coverlet"
     # What GPU validation needs beyond the engine's own switch (lib/gpuvalidation.py): the Vulkan validation layer on Linux and Windows, and D3D12's debug layer on Windows. Nothing on macOS, whose Metal validation is the OS's.
     GPU_VALIDATION = "gpu-validation"
     # What building the engine's native half for the iOS Simulator takes beyond RUST: the target's std and, on a Mac, where alone it links, wgpu-native's build for it.
@@ -74,7 +75,7 @@ CHECK = frozenset({Need.RUST, Need.WGPU_NATIVE, Need.NODE, Need.IOS_SIMULATOR_NA
 # test's tail runs check and api; its suites render, validated unless --gpu-validation off says otherwise (lib/gpuvalidation.py needs), and on the software driver where the machine has no GPU.
 TEST = BUILD | CHECK | {Need.GPU_VALIDATION, Need.SOFTWARE_VULKAN}
 # Coverage builds the native half and the codegen, never the wasm link, and runs the native tests (GPU ones on a software driver).
-COVERAGE = RUN_DESKTOP | {Need.SOFTWARE_VULKAN, Need.LLVM_TOOLS, Need.REPORTGENERATOR}
+COVERAGE = RUN_DESKTOP | {Need.SOFTWARE_VULKAN, Need.WINDOWED_SMOKE, Need.LLVM_TOOLS, Need.REPORTGENERATOR, Need.COVERLET}
 
 
 def command_needs(command: str) -> frozenset[Need] | None:
@@ -191,6 +192,11 @@ class Toolchains:
         """ReportGenerator.dll, which runs under dotnet."""
         return self._get(Need.REPORTGENERATOR)
 
+    @property
+    def coverlet(self) -> str:
+        """coverlet.console.dll, which runs under dotnet."""
+        return self._get(Need.COVERLET)
+
 
 def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
     """Resolve `needs`: downloads first (they need no admin rights), then every missing system prerequisite in one prompt pass, before the command does any work. Also adjusts this process's environment (RUSTUP_HOME for a local Rust, PATH and DOTNET_ROOT for a non-system .NET, PATH for a provisioned Node), which every child inherits: the tool process is one run, and its environment is that run's."""
@@ -229,6 +235,8 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.LLVM_TOOLS] = _ensure_llvm_tools(session, resolved[Need.RUST])
         if Need.REPORTGENERATOR in needs:
             resolved[Need.REPORTGENERATOR] = os.path.join(provision.resolve_artifact(session, REPORTGENERATOR), provision.artifact_asset(REPORTGENERATOR).probe)
+        if Need.COVERLET in needs:
+            resolved[Need.COVERLET] = os.path.join(provision.resolve_artifact(session, COVERLET), provision.artifact_asset(COVERLET).probe)
         if Need.CHROME in needs:
             chrome = _ensure_chrome(session)
             resolved[Need.CHROME] = chrome
@@ -613,6 +621,22 @@ REPORTGENERATOR = provision.Artifact(
     assets={key: _REPORTGENERATOR_ASSET for key in (("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("windows", Arch.ARM64), ("darwin", Arch.X64), ("darwin", Arch.ARM64))},
     unsupported="ReportGenerator is platform-independent; this platform's key is missing from the table.",
     sha256=lambda url: _REPORTGENERATOR_SHA256,
+)
+
+
+# --- coverlet's command-line tool (C# coverage of a running app) ---
+
+
+# Collects the C# coverage of the test projects' runs (tools/lib/coverageruns.py), as coverlet.MTP does of the test suites. One package for every platform, run with the engine's dotnet, which rolls its newest framework build forward. In lockstep with coverlet.MTP (src/Buckminster.Tests.props), so both count a line alike. Bumping: update both, and the digest to the new package's sha256.
+_COVERLET_VERSION = "10.1.1"
+_COVERLET_SHA256 = "8b24ba7e593aa85e155a016460af950cab5af3e434b6b6f979516923afad7f54"
+_COVERLET_ASSET = provision.Asset(url=f"https://api.nuget.org/v3-flatcontainer/coverlet.console/{_COVERLET_VERSION}/coverlet.console.{_COVERLET_VERSION}.nupkg", probe=os.path.join("tools", "net10.0", "any", "coverlet.console.dll"))
+COVERLET = provision.Artifact(
+    name="coverlet",
+    version=_COVERLET_VERSION,
+    assets={key: _COVERLET_ASSET for key in (("linux", Arch.X64), ("linux", Arch.ARM64), ("windows", Arch.X64), ("windows", Arch.ARM64), ("darwin", Arch.X64), ("darwin", Arch.ARM64))},
+    unsupported="coverlet is platform-independent; this platform's key is missing from the table.",
+    sha256=lambda url: _COVERLET_SHA256,
 )
 
 

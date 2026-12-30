@@ -963,7 +963,16 @@ def write(layout: Layout) -> None:
 
 def discover(engine_root: str) -> list[str]:
     """The projects the engine's own build and tests cover: each directory with a project.xml in one of conventions.PROJECT_DIRS, sorted."""
-    return sorted(os.path.dirname(path) for directory in conventions.PROJECT_DIRS for path in glob.glob(os.path.join(engine_root, *directory.split("/"), "*", PROJECT_FILE)))
+    return sorted(project for directory in conventions.PROJECT_DIRS for project in _projects_in(engine_root, directory))
+
+
+def discover_test_projects(engine_root: str) -> list[str]:
+    """Those of discover's projects that exist to test the engine, whose runs count toward its coverage (tools/lib/coverageruns.py), sorted: a demo's never do."""
+    return _projects_in(engine_root, conventions.TEST_PROJECTS_DIR)
+
+
+def _projects_in(engine_root: str, directory: str) -> list[str]:
+    return sorted(os.path.dirname(path) for path in glob.glob(os.path.join(engine_root, *directory.split("/"), "*", PROJECT_FILE)))
 
 
 def prepare(project_dir: str, engine_root: str, shader_tools: shadergen.ShaderTools) -> Layout:

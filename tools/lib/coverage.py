@@ -47,12 +47,17 @@ class Layout:
         return os.path.join(self.root, "cs")
 
     @property
+    def app_results(self) -> str:
+        """coverlet's lcov files of the projects run as apps (tools/lib/coverageruns.py), one dir per project."""
+        return os.path.join(self.root, "apps")
+
+    @property
     def report(self) -> str:
         return os.path.join(self.root, REPORT_DIR_NAME)
 
     def scratch_dirs(self) -> list[str]:
         """What a run empties before it starts: a killed run's profiles, backups or results must never merge into the next report."""
-        return [self.profiles, self.tmp, self.cs_results, self.report]
+        return [self.profiles, self.tmp, self.cs_results, self.app_results, self.report]
 
 
 def layout(repo_root: str) -> Layout:
@@ -80,6 +85,8 @@ EXCLUDED_PREFIXES = (
     "src/ffi-dump/",
     "src/ref-filter/",
     "src/shader-compile/",
+    # The projects that test the engine by running on it: test code too.
+    "src/test-projects/",
 )
 # The modules that are another platform's host, reported apart from the headline, which is what Linux desktop can test. Some of their code runs natively all the same (their Rust suites, host-android's C# tests).
 OTHER_HOSTS = ("host-android", "host-android-app", "host-ios", "host-web", "launcher-ios")
@@ -345,6 +352,27 @@ def expected_cs_modules(projects: list[str], repo_root: str) -> list[str]:
             continue
         expected.add(module(relative))
     return sorted(expected)
+
+
+def engine_assemblies(projects: list[str], repo_root: str) -> list[str]:
+    """The names of the assemblies whose C# counts, among the solution's `projects` (every csproj is named after its assembly): what a run of an app is measured over, since its folder holds the game's own beside them, whose sources are named from the game's folder and so would pass for the repository's."""
+    return sorted(os.path.splitext(os.path.basename(project))[0] for project in projects if not is_excluded(os.path.relpath(project, repo_root).replace("\\", "/")))
+
+
+def unmeasured_assemblies(text: str, source: str, assemblies: list[str], projects: list[str], repo_root: str) -> list[str]:
+    """Those of `assemblies`, which an app's folder holds, that its lcov text says nothing of, not even a line that never ran: coverlet leaves out one it can't instrument with no more than a warning. `projects` are the solution's, which say where an assembly's sources are."""
+    reported = {posixpath.dirname(posixpath.normpath(path)) + "/" for path in parse_lcov(text, source)}
+    sources = {os.path.splitext(os.path.basename(project))[0]: os.path.relpath(os.path.dirname(project), repo_root).replace("\\", "/") + "/" for project in projects}
+    return [name for name in assemblies if not any(directory.startswith(sources[name]) for directory in reported)]
+
+
+def check_same_lines(suites: dict[str, FileRecord], apps: dict[str, FileRecord]) -> None:
+    """Refuses C# coverage in which the test suites and the apps' runs, measured by two halves of coverlet over the same assemblies, don't find the same lines in a file both report: the difference would only count as covered or uncovered by which half found it."""
+    differing = [path for path in sorted(suites.keys() & apps.keys()) if suites[path].lines.keys() != apps[path].lines.keys()]
+    if differing:
+        first = differing[0]
+        lines = sorted(suites[first].lines.keys() ^ apps[first].lines.keys())
+        raise CoverageError(f"the test suites and the test projects' runs count different lines of {len(differing)} files (in {first}, line {lines[0]}, for one); give coverlet's command-line tool the settings coverlet.MTP has (tools/coverage.py)")
 
 
 def check_cs_modules(records: dict[str, FileRecord], expected: list[str]) -> None:

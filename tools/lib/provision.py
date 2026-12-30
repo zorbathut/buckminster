@@ -669,9 +669,10 @@ def _extract_conda(archive: str, into: str, keep: tuple[str, ...]) -> None:
 
 
 def extract(archive: str, into: str, keep: tuple[str, ...] = ()) -> None:
-    """Unpacks a .zip, a tarball or a conda package, only the members `keep` names when it names any (a conda package needs them named), keeping POSIX permission bits from zips (zipfile drops them, and Chrome's helpers must stay executable)."""
+    """Unpacks a .zip, a NuGet package, a tarball or a conda package, only the members `keep` names when it names any (a conda package needs them named), keeping POSIX permission bits from zips (zipfile drops them, and Chrome's helpers must stay executable)."""
     wanted = set(keep)
-    if archive.endswith(".zip"):
+    # A NuGet package is a zip.
+    if archive.endswith((".zip", ".nupkg")):
         with zipfile.ZipFile(archive) as bundle:
             for info in bundle.infolist():
                 if wanted and info.filename not in wanted:

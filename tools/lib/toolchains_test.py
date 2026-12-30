@@ -20,6 +20,7 @@ from lib import androidsdk
 from lib import provision
 from lib import softvulkan
 from lib import toolchains
+from lib import util
 from lib import xsession
 from lib.arch import Arch
 
@@ -82,6 +83,11 @@ class AndroidNeeds(unittest.TestCase):
 
 
 class DownloadTables(unittest.TestCase):
+    def test_both_of_coverlets_halves_are_the_same_version(self) -> None:
+        # The suites' collector and the app runs' would otherwise count one line two ways in one report.
+        with open(os.path.join(util.repo_root(), "src", "Buckminster.Tests.props"), encoding="utf-8") as handle:
+            self.assertIn(f'<PackageReference Include="coverlet.MTP" Version="{toolchains.COVERLET.version}"', handle.read())
+
     def test_node_chrome_and_emdawnwebgpu_cover_every_supported_platform(self) -> None:
         # No row runs Chrome on Windows, where Google builds it for x64 only.
         for artifact, missing in ((toolchains.NODE, set[tuple[str, Arch]]()), (toolchains.CHROME, {("windows", Arch.ARM64)}), (toolchains.EMDAWNWEBGPU, set[tuple[str, Arch]]())):
