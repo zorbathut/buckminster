@@ -1,6 +1,6 @@
 """The build machine's paths, and the scan that keeps them out of an export (tools/lib/export.py): one derivation of the machine's roots (machine_roots) feeds rustc's path remaps (remap_flags), the Windows export's linker stage (src/export-link, link_env) and the needles the scan looks for, so the three agree by construction.
 
-The scan reads every file of an export's game/ and symbols/ for a root of this machine or the user's name as a path component, as UTF-8 and as UTF-16LE (the encoding Windows debug files keep paths in), with / and \\ separators and JSON's escaped \\\\, case-insensitively on Windows. A portable PDB's document names are decoded first, since the format stores each one in separate parts. A file byte-identical to a provisioned prebuilt is upstream's and exempt: its own build paths can coincide with ours (a container's /root/.cargo)."""
+The scan reads every file of an export's game/ and symbols/ for a root of this machine or the user's name as a path component, as UTF-8 and as UTF-16LE (the encoding Windows debug files keep paths in), with / and \\ separators and JSON's escaped \\\\, case-insensitively on Windows. A portable PDB's document names are decoded first, since the format stores each one in separate parts. A file byte-identical to a provisioned prebuilt is upstream's and exempt: its own build paths can coincide with ours (a container's /root/.cargo). So can those in a published NuGet package (without_published)."""
 
 import dataclasses
 import gzip
@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Iterable
 
 from lib import binaryid
 from lib import cargodirs
@@ -160,14 +161,24 @@ def needles(roots: MachineRoots, case_insensitive: bool) -> tuple[Needles, list[
 
 
 @dataclasses.dataclass(frozen=True)
+class Surroundings:
+    """The bytes a hit is in, enough to hold its whole path (_whole_path), where in them it starts, and their encoding."""
+
+    data: bytes
+    start: int
+    encoding: str
+
+
+@dataclasses.dataclass(frozen=True)
 class Leak:
-    """One hit: the file (relative to the scanned folder, / separated), what was found in it, how it was read, where, and the bytes around it."""
+    """One hit: the file (relative to the scanned folder, / separated), what was found in it, how it was read, where, and the bytes around it, for a person to read and for finding its whole path."""
 
     path: str
     needle: str
     encoding: str
     offset: int
     context: str
+    surroundings: Surroundings
 
     def __str__(self) -> str:
         return f"{self.path} names {self.needle} ({self.encoding}, at byte {self.offset}: {self.context})"
@@ -227,14 +238,34 @@ def _patterns(needles: Needles, encoding: str) -> list[tuple[str, re.Pattern[byt
     return found
 
 
+# How far each way from a hit its path is read, beyond what a path can be.
+_PATH_BYTES = 4096
+# A run of a path's characters, forwards and with its bytes reversed. What ends one is a control character (a string's NUL terminator) or a quote (JSON), and in UTF-16 also a character whose low byte is 0 or 1, since .NET ends each string literal with such a byte and starts the next at any offset. The rare name holding one is read as ending there, so two paths that differ only past it count as one.
+_PATH_RUNS = {
+    "utf-8": (re.compile(rb"[^\x00-\x1f\x7f\"]*"), re.compile(rb"[^\x00-\x1f\x7f\"]*")),
+    "utf-16-le": (re.compile(rb"(?s:(?![\x02-\x1f\x7f\"]\x00)[^\x00\x01].)*"), re.compile(rb"(?s:(?!\x00[\x02-\x1f\x7f\"]).[^\x00\x01])*")),
+}
+
+
+def _whole_path(around: Surroundings) -> bytes | None:
+    """The path that a hit is in, from its start to its end, as bytes; None when it's longer than a path can be."""
+    forwards, backwards = _PATH_RUNS[around.encoding]
+    after = forwards.match(around.data, around.start)
+    before = backwards.match(around.data[:around.start][::-1])
+    assert after is not None and before is not None
+    path = before[0][::-1] + after[0]
+    return path if len(path) < _PATH_BYTES else None
+
+
 def _hits(path: str, data: bytes, needles: Needles, encoding_label: str | None) -> list[Leak]:
     hits: list[Leak] = []
     for encoding in _ENCODINGS:
         for needle, pattern in _patterns(needles, encoding):
             for match in pattern.finditer(data):
                 start = max(0, match.start() - _CONTEXT_BYTES)
+                before = max(0, match.start() - _PATH_BYTES)
                 context = data[start:match.end() + _CONTEXT_BYTES].decode(encoding, errors="replace")
-                hits.append(Leak(path=path, needle=needle, encoding=encoding_label or encoding, offset=match.start(), context=repr(context)))
+                hits.append(Leak(path=path, needle=needle, encoding=encoding_label or encoding, offset=match.start(), context=repr(context), surroundings=Surroundings(data=data[before:match.start() + _PATH_BYTES], start=match.start() - before, encoding=encoding)))
     return hits
 
 
@@ -304,6 +335,12 @@ def scan(root: str, needles: Needles, exempt: frozenset[tuple[int, str]]) -> lis
                     continue
             problems += scan_file(relative, data, needles)
     return problems
+
+
+def without_published(problems: list[Problem], published: Iterable[bytes], needles: Needles) -> list[Problem]:
+    """The problems that aren't paths which the `published` files, those of packages that everyone can download, already name whole: shipping one tells nobody anything new. Such a path comes from the machine that built the package, whose folders can be named as this one's are (every GitHub runner's home is /home/runner). The path is matched rather than the file, as a prebuilt's is, because a build rewrites a package's assemblies (trimming, ReadyToRun, the web's modules), and so that any other path in them is still found."""
+    known = {_whole_path(hit.surroundings) for data in published for hit in scan_file("", data, needles) if isinstance(hit, Leak)} - {None}
+    return [problem for problem in problems if not (isinstance(problem, Leak) and _whole_path(problem.surroundings) in known)]
 
 
 def describe(problems: list[Problem]) -> list[str]:

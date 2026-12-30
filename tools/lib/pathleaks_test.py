@@ -5,6 +5,7 @@ import gzip
 import os
 import struct
 import tempfile
+import time
 import unittest
 import zlib
 
@@ -147,6 +148,59 @@ class Files(unittest.TestCase):
             exempt = pathleaks.exemptions([path])
         self.assertEqual(_scan({"lib.so": prebuilt}, _POSIX, exempt), [])
         self.assertEqual(len(_scan({"lib.so": prebuilt + b"!"}, _POSIX, exempt)), 1)
+
+    def _unpublished(self, published: bytes, shipped: bytes, needles: pathleaks.Needles = _POSIX) -> int:
+        return len(pathleaks.without_published(_scan({"game/Some.dll": shipped}, needles), [published], needles))
+
+    def test_a_published_path_is_exempt_only_whole(self) -> None:
+        theirs = b"\0/home/someone/work/lib/obj/Some.Library.pdb\0"
+        self.assertEqual(self._unpublished(b"MZ published" + theirs, b"rewritten" + theirs), 0)
+        for case, shipped in {
+            "another path beside it": theirs + b"/home/someone/game/Game.cs\0",
+            "a longer path": theirs[:-1] + b".bak\0",
+            "the start of it": b"/home/someone/work\0",
+            "the end of another": b"\0/mnt/secret" + theirs[1:],
+            "another in Latin-1": theirs[:-1] + b"\xe9\0",
+            "one too long to be a path": theirs[:-1] + b"/x" * 5000,
+        }.items():
+            with self.subTest(case=case):
+                self.assertEqual(self._unpublished(b"MZ published" + theirs, shipped), 1)
+
+    def test_a_published_path_found_by_the_users_name_is_exempt_only_whole(self) -> None:
+        needles = _needles((), "someone", False)
+        published = b"\0/Users/someone/work/A.cs\0"
+        self.assertEqual(self._unpublished(published, published, needles), 0)
+        self.assertEqual(self._unpublished(published, b"\0/mnt/client/someone/work/A.cs\0", needles), 1)
+
+    def test_a_published_string_literals_path_is_exempt_wherever_a_build_moves_it(self) -> None:
+        # .NET's string literals follow each other in UTF-16, each with its length before it, in one byte or two, and one byte after.
+        def literals(*values: str) -> bytes:
+            lengths = [2 * len(value) + 1 for value in values]
+            return b"".join((bytes([length]) if length < 0x80 else bytes([0x80 | length >> 8, length & 0xFF])) + value.encode("utf-16-le") + b"\0" for length, value in zip(lengths, values))
+
+        for path in ["/home/someone/work/lib/A.cs", "/home/someone/work/" + "long/" * 20 + "A.cs"]:
+            published = literals("before", path, "after it")
+            for shipped in [literals(path, "x"), literals("other", "words", path), literals("odd" * 30, path, "even" * 40)]:
+                with self.subTest(path=path, shipped=shipped):
+                    self.assertEqual(self._unpublished(published, shipped), 0)
+            self.assertEqual(self._unpublished(published, literals("before", "/home/someone/game/A.cs", "after it")), 1)
+
+    def test_paths_in_an_embedded_pdb_are_exempt_only_whole_too(self) -> None:
+        def assembly(directory: bytes, text: str) -> bytes:
+            pdb = binaryid_test.portable_pdb_fixture([(b"/", [b"", b"home", b"someone", directory, b"A.cs"])], False) + b"\0\0" + text.encode("utf-16-le") + b"\0\0"
+            deflate = zlib.compressobj(wbits=-15)
+            record = b"MPDB" + struct.pack("<I", len(pdb)) + deflate.compress(pdb) + deflate.flush()
+            return binaryid_test.pe_fixture(record, binaryid_test.EMBEDDED_PORTABLE_PDB, None)
+
+        published = assembly(b"lib", "/home/someone/lib/B.cs")
+        self.assertEqual(self._unpublished(published, published), 0)
+        self.assertEqual(self._unpublished(published, assembly(b"game", "/home/someone/game/B.cs")), 2)
+
+    def test_a_long_line_of_paths_doesnt_hold_up_the_scan(self) -> None:
+        line = b"/home/someone/a;" * 20000
+        started = time.monotonic()
+        self.assertEqual(self._unpublished(b"/home/someone/b", line), 20000)
+        self.assertLess(time.monotonic() - started, 20)
 
     def test_compressed_siblings_follow_their_plain_file_and_lone_ones_are_read_or_refused(self) -> None:
         leaky = b"/home/someone/x"

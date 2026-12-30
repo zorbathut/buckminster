@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from collections.abc import Generator
 
 from lib import androidexport
@@ -318,7 +319,7 @@ class Leaks(unittest.TestCase):
                 with self.assertRaises(error) as raised:
                     with export.working_folder(out, []) as partial:
                         self._fill(partial, leaking)
-                        export.check_leaks(partial, _NEEDLES, frozenset(), engine_files)
+                        export.check_leaks(partial, _NEEDLES, frozenset(), self._restore(temp, "https://api.nuget.org/v3/index.json"), engine_files)
                 self.assertIs(type(raised.exception), error)
                 self.assertIn(leaking, str(raised.exception))
                 self.assertFalse(os.path.exists(out + ".partial"))
@@ -327,7 +328,52 @@ class Leaks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             partial = export.begin(os.path.join(temp, "out"), [])
             _touch(os.path.join(partial, "game", "TestGame.dll"))
-            export.check_leaks(partial, _NEEDLES, frozenset(), set())
+            export.check_leaks(partial, _NEEDLES, frozenset(), self._restore(temp, "https://api.nuget.org/v3/index.json"), set())
+
+    # A path that Some.Package's library carries from where it was built, a machine whose home is this one's.
+    _THEIRS = b"\0/home/someone/work/package/obj/Some.pdb\0"
+
+    def _restore(self, temp: str, source: str | None) -> str:
+        """The record of a restore of Some.Package, which NuGet got from `source`."""
+        directory = os.path.join(temp, "cache", "some.package", "1.0.0")
+        _touch(os.path.join(directory, "some.package.nuspec"))
+        with zipfile.ZipFile(os.path.join(directory, "some.package.1.0.0.nupkg"), "w", zipfile.ZIP_DEFLATED) as package:
+            package.writestr("lib/Some.dll", b"as published" + self._THEIRS)
+        # The unpacked copy, which someone has put a build of their own over.
+        os.makedirs(os.path.join(directory, "lib"))
+        with open(os.path.join(directory, "lib", "Some.dll"), "wb") as handle:
+            handle.write(b"/home/someone/my/Some.pdb\0")
+        if source is not None:
+            with open(os.path.join(directory, ".nupkg.metadata"), "w", encoding="utf-8") as handle:
+                json.dump({"version": 2, "source": source}, handle)
+        extensions = os.path.join(temp, "obj")
+        os.makedirs(extensions)
+        with open(os.path.join(extensions, "project.assets.json"), "w", encoding="utf-8") as handle:
+            json.dump({"packageFolders": {os.path.join(temp, "cache"): {}}, "targets": {"net11.0": {"Some.Package/1.0.0": {"type": "package", "runtime": {"lib/Some.dll": {}}}}}}, handle)
+        return extensions
+
+    def _check(self, source: str | None, shipped: bytes) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            extensions = self._restore(temp, source)
+            os.makedirs(os.path.join(temp, "out", "game"))
+            with open(os.path.join(temp, "out", "game", "Some.dll"), "wb") as handle:
+                handle.write(shipped)
+            export.check_leaks(os.path.join(temp, "out"), _NEEDLES, frozenset(), extensions, set())
+
+    def test_a_path_a_package_from_nuget_org_brought_isnt_a_leak_though_the_build_rewrote_its_file(self) -> None:
+        for source in ["https://api.nuget.org/v3/index.json", "https://www.nuget.org/api/v2/"]:
+            self._check(source, b"rewritten" + self._THEIRS)
+        with self.assertRaises(export.ExportError):
+            self._check("https://api.nuget.org/v3/index.json", b"rewritten" + self._THEIRS + b"/home/someone/game/Some.cs\0")
+
+    def test_a_library_changed_in_the_package_cache_is_still_searched(self) -> None:
+        with self.assertRaises(export.ExportError):
+            self._check("https://api.nuget.org/v3/index.json", b"/home/someone/my/Some.pdb\0")
+
+    def test_a_package_from_anywhere_else_may_have_been_built_here(self) -> None:
+        for source in ["/home/someone/packages", "https://packages.example.com/index.json", "https://api.nuget.org.example.com/", None]:
+            with self.subTest(source=source), self.assertRaises(export.ExportError):
+                self._check(source, b"as published" + self._THEIRS)
 
 
 def _binary(path: str) -> export.Binary:

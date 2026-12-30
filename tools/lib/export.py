@@ -9,7 +9,9 @@ import json
 import os
 import shutil
 import subprocess
-from collections.abc import Generator
+import urllib.parse
+import zipfile
+from collections.abc import Generator, Iterator
 
 from lib import androidapp
 from lib import androidexport
@@ -534,7 +536,7 @@ def _android(cargo: str, layout: projectgen.Layout, target: AndroidTarget, input
         raise RuntimeError("the export's license notices are incomplete: " + "; ".join(problems))
     library = f"{target.format.root}lib/{abi}/libbuckminster.so"
     # Microsoft's own libraries name the paths they were built under, by a user who can have this one's name.
-    check_leaks(unpacked, needles, prebuilt_exemptions(toolchains.wgpu_native_android_artifact(androidexport.PROCESSOR)) | pathleaks.exemptions(androidexport.workload_libraries(inputs.tools.dotnet)), {library})
+    check_leaks(unpacked, needles, prebuilt_exemptions(toolchains.wgpu_native_android_artifact(androidexport.PROCESSOR)) | pathleaks.exemptions(androidexport.workload_libraries(inputs.tools.dotnet)), extensions_dir(layout, target, symbols), {library})
     with open(os.path.join(unpacked, *library.split("/")), "rb") as handle:
         build_id = binaryid.elf_build_id(handle.read())
     if build_id is None:
@@ -591,15 +593,47 @@ def engine_built(binaries: list[Binary]) -> set[str]:
     return found
 
 
-def check_leaks(partial: str, needles: pathleaks.Needles, exempt: frozenset[tuple[int, str]], engine_files: set[str]) -> None:
-    """Refuses an export any file of which names a path of this machine (pathleaks.scan), naming every hit, since the failed export's folder is then deleted. Raises RuntimeError when an engine-built file leaks (engine_built), a bug in the engine's own path remapping, and ExportError otherwise, which the game's own files or a wgpu-native of the user's own (BUCKMINSTER_WGPU_NATIVE) can cause."""
+def check_leaks(partial: str, needles: pathleaks.Needles, exempt: frozenset[tuple[int, str]], extensions_dir: str, engine_files: set[str]) -> None:
+    """Refuses an export any file of which names a path of this machine (pathleaks.scan), naming every hit, since the failed export's folder is then deleted. A path that a published NuGet package the game ships already names isn't one (published_files, from the publish's restore in `extensions_dir`; read only when there is something to match, since it takes a while). Raises RuntimeError when an engine-built file leaks (engine_built), a bug in the engine's own path remapping, and ExportError otherwise, which the game's own files or a wgpu-native of the user's own (BUCKMINSTER_WGPU_NATIVE) can cause."""
     problems = pathleaks.scan(partial, needles, exempt)
+    if problems:
+        problems = pathleaks.without_published(problems, published_files(extensions_dir), needles)
     if not problems:
         return
     message = "the export names paths of this machine, which would reach players:\n  " + "\n  ".join(pathleaks.describe(problems))
     if any(problem.path in engine_files for problem in problems):
         raise RuntimeError(message)
     raise ExportError(message)
+
+
+def extensions_dir(layout: projectgen.Layout, target: Target, symbols: str) -> str:
+    """Where the export's publish restored, in its lane."""
+    if isinstance(target, WebTarget):
+        project = layout.web_project
+    elif isinstance(target, DesktopTarget):
+        project = layout.desktop_project
+    else:
+        project = layout.android_project
+    return lanes.obj_root(project, lane_kind(target, symbols))
+
+
+def published_files(extensions_dir: str) -> Iterator[bytes]:
+    """The files of the NuGet packages that the publish restored in `extensions_dir` ships and nuget.org delivered, so everyone can read them. They come from each package as it was downloaded, not from the cache's unpacked copy, which someone here may have changed. No other source's: a package from a local folder or a private feed may have been built on this machine, and name its folders to nobody but the players."""
+    folders, shipped = notices.restored_packages(extensions_dir)
+    for name, version in shipped:
+        directory = notices.package_directory(folders, name, version)
+        # NuGet's own record of where it got the package; a fallback folder's packages have none.
+        record = os.path.join(directory, ".nupkg.metadata")
+        package = os.path.join(directory, f"{name.lower()}.{version.lower()}.nupkg")
+        if not os.path.isfile(record) or not os.path.isfile(package):
+            continue
+        with open(record, encoding="utf-8-sig") as handle:
+            source = json.load(handle).get("source")
+        host = urllib.parse.urlsplit(source).hostname if isinstance(source, str) else None
+        if host == "nuget.org" or (host or "").endswith(".nuget.org"):
+            with zipfile.ZipFile(package) as archive:
+                for entry in archive.namelist():
+                    yield archive.read(entry)
 
 
 def prebuilt_exemptions(wgpu_native: provision.Artifact) -> frozenset[tuple[int, str]]:
@@ -611,12 +645,12 @@ def prebuilt_exemptions(wgpu_native: provision.Artifact) -> frozenset[tuple[int,
     return pathleaks.exemptions([os.path.join(directory, name) for directory, _, names in os.walk(found) for name in names])
 
 
-def _complete(partial: str, target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary], app: dict[str, object] | None, needles: pathleaks.Needles) -> str:
+def _complete(partial: str, target: Target, symbols: str, engine: str | None, project: str | None, binaries: list[Binary], app: dict[str, object] | None, needles: pathleaks.Needles, extensions: str) -> str:
     symbols_dir = os.path.join(partial, SYMBOLS_DIR)
     os.makedirs(symbols_dir, exist_ok=True)
     with open(os.path.join(symbols_dir, RECORD_FILE), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(record(target, symbols, engine, project, binaries, app))
-    check_leaks(partial, needles, prebuilt_exemptions(toolchains.wgpu_native_artifact()), engine_built(binaries))
+    check_leaks(partial, needles, prebuilt_exemptions(toolchains.wgpu_native_artifact()), extensions, engine_built(binaries))
     return finish(partial)
 
 
@@ -653,4 +687,4 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     with working_folder(out_dir, guarded) as partial:
         binaries = _build(dotnet, cargo, layout, target, symbols, stamp, partial, needles, android)
         check_link_set(cargo, packages, os.path.join(partial, GAME_DIR), target, features)
-        return _complete(partial, target, symbols, engine, project, binaries, _app_record(layout, android) if android is not None else None, needles)
+        return _complete(partial, target, symbols, engine, project, binaries, _app_record(layout, android) if android is not None else None, needles, extensions_dir(layout, target, symbols))
