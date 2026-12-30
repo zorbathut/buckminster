@@ -183,6 +183,16 @@ public sealed class Texture : IDisposable
         renderer.Device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = GpuTexture, MipLevel = level, Origin = new RenderOrigin3D { X = region.Min.X, Y = region.Min.Y } }, texels, new RenderTexelCopyBufferLayout { BytesPerRow = (uint)(bytes / size.Y), RowsPerImage = size.Y }, new RenderExtent3D { Width = size.X, Height = size.Y, DepthOrArrayLayers = 1 });
     }
 
+    // Has `material`, one of `materialRenderer`'s, released with the texture.
+    internal void Tie(Renderer materialRenderer, LoadedHandle material)
+    {
+        if (materialRenderer != renderer)
+        {
+            throw new ArgumentException("the texture is another renderer's");
+        }
+        renderer.Entries.Tie(material.Entry, loaded.Entry);
+    }
+
     /// <summary>Hands the texture's GPU objects to its renderer for release.</summary>
     public void Dispose()
     {

@@ -28,6 +28,10 @@ internal sealed class LoadedEntry
         }
     }
 
+    // The entry this one is released with (Material.DisposeWith), and those released with this one. Both ways, so whichever goes first leaves nothing behind in the other.
+    public LoadedEntry? With { get; set; }
+    public HashSet<LoadedEntry>? Dependents { get; set; }
+
     public LoadedEntry(ulong id, IReadOnlyList<IDisposable> gpu)
     {
         Id = id;

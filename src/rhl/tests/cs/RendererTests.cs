@@ -962,6 +962,57 @@ public class RendererTests
         await RenderTest.Settle(context, demesne);
     }
 
+    // A material that goes with its texture is released by the texture's Dispose, by its own whichever comes first, and by its texture's collection, when nobody holds either.
+    [Test]
+    public async Task Material_DisposeWith_GoesWithItsTexture()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Renderer other = new Renderer(context);
+            ShaderSet set = ShaderSetQuad.Load(renderer);
+            int before = renderer.Entries.Count;
+            Texture texture = White(renderer);
+            Material first = set.CreateMaterial();
+            Material second = set.CreateMaterial();
+            first.DisposeWith(texture);
+            second.DisposeWith(texture);
+            using (Texture foreign = White(other))
+            {
+                Assert.Throws<ArgumentException>(() => first.DisposeWith(foreign));
+            }
+            Assert.Throws<InvalidOperationException>(() => first.DisposeWith(texture));
+            first.Dispose();
+            Assert.That((first.Released, second.Released), Is.EqualTo((true, false)));
+            texture.Dispose();
+            Assert.That(second.Released, Is.True);
+            Assert.Throws<ObjectDisposedException>(() => second.DisposeWith(texture));
+            second.Dispose();
+            Assert.That(renderer.Entries.Count, Is.EqualTo(before));
+
+            MakeTiedAndDrop(renderer, set);
+            await RenderTest.PumpUntil(context, () =>
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                return renderer.Entries.Count == before;
+            }, "the texture's collection never released its material");
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    // Its own frame, so no local of the test's keeps them from being collected.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void MakeTiedAndDrop(Renderer renderer, ShaderSet set)
+    {
+        Texture texture = White(renderer);
+        Material material = set.CreateMaterial();
+        material.SetTexture("image", texture);
+        material.DisposeWith(texture);
+    }
+
     // Draws are recorded at End, so a mesh or material disposed after its draw but before End still draws: the release waits for a moment no pass is open.
     [Test]
     public async Task Dispose_AfterDrawBeforeEnd_StillDraws()

@@ -57,6 +57,9 @@ public sealed class Material : IDisposable
     /// Hands the material's GPU objects to its renderer for release.
     public void Dispose();
 
+    /// Disposes the material when texture goes, whether disposed or collected, for a material made to draw that one texture and kept as long as it lasts. A material goes with one texture; disposing it sooner is fine.
+    public void DisposeWith(Texture texture);
+
     /// Sets the material parameter `name` (a member of the set's material cbuffer, nested members as `outer.inner`) to `value`, whose size must be the member's: a float for a float, a Vector4 for a float4, a Matrix4x4 written as is for a float4x4.
     public void Set<T>(string name, T value) where T : unmanaged;
 

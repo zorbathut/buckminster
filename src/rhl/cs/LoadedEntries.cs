@@ -15,6 +15,18 @@ internal sealed class LoadedEntries
     private ulong nextId = 1;
     private bool closed;
 
+    /// <summary>How many RHL objects are alive.</summary>
+    public int Count
+    {
+        get
+        {
+            lock (gate)
+            {
+                return entries.Count;
+            }
+        }
+    }
+
     /// <summary>How many GPU objects wait to be released.</summary>
     public int ReleasesQueued
     {
@@ -71,6 +83,30 @@ internal sealed class LoadedEntries
             entry.Released = true;
             entries.Remove(entry.Id);
             QueueRelease(entry);
+            entry.With?.Dependents?.Remove(entry);
+            // Taken off first: each dependent's own release would change the set being walked.
+            HashSet<LoadedEntry>? dependents = entry.Dependents;
+            entry.Dependents = null;
+            foreach (LoadedEntry dependent in dependents ?? [])
+            {
+                Release(dependent);
+            }
+        }
+    }
+
+    /// <summary>Releases `material` when `texture` is released, if it wasn't by then.</summary>
+    public void Tie(LoadedEntry material, LoadedEntry texture)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(material.Released, typeof(Material));
+            ObjectDisposedException.ThrowIf(texture.Released, typeof(Texture));
+            if (material.With != null)
+            {
+                throw new InvalidOperationException("the material already goes with a texture");
+            }
+            material.With = texture;
+            (texture.Dependents ??= new HashSet<LoadedEntry>()).Add(material);
         }
     }
 

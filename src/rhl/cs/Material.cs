@@ -69,6 +69,12 @@ public sealed class Material : IDisposable
         Retire();
     }
 
+    /// <summary>Disposes the material when <paramref name="texture"/> goes, whether disposed or collected, for a material made to draw that one texture and kept as long as it lasts. A material goes with one texture; disposing it sooner is fine.</summary>
+    public void DisposeWith(Texture texture)
+    {
+        texture.Tie(renderer, loaded);
+    }
+
     internal static (uint Offset, uint Size) Locate(ShaderSetDocument.ResourceInfo block, string name)
     {
         IReadOnlyList<ShaderSetDocument.MemberInfo> members = block.Members;

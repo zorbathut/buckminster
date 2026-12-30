@@ -16,7 +16,7 @@ public sealed class UiRenderer : IDisposable
     private readonly Sampler sampler;
     private readonly VertexLayout layout = VertexUi.CreateLayout();
     private readonly ShaderSetUi.Material whiteMaterial;
-    // One material per image texture; weak, so the cache never keeps a texture (or its material) alive.
+    // One material per image texture, disposed with it; weak, so the cache never keeps a texture (or its material) alive.
     private readonly ConditionalWeakTable<Texture, ShaderSetUi.Material> materials = new ConditionalWeakTable<Texture, ShaderSetUi.Material>();
     private readonly GlyphAtlas atlas = new GlyphAtlas();
     private bool disposed;
@@ -84,11 +84,6 @@ public sealed class UiRenderer : IDisposable
     {
         foreach (AtlasPage page in atlas.TakeRetired())
         {
-            if (page.Texture != null && materials.TryGetValue(page.Texture, out ShaderSetUi.Material? material))
-            {
-                material.Dispose();
-                materials.Remove(page.Texture);
-            }
             page.Texture?.Dispose();
         }
         foreach (AtlasPage page in atlas.Pages)
@@ -110,6 +105,8 @@ public sealed class UiRenderer : IDisposable
             ShaderSetUi.Material material = new ShaderSetUi.Material(renderer);
             material.SetImage(key);
             material.SetImageSampler(sampler);
+            // The game owns most of these textures, so the material can't rely on anyone disposing it here.
+            material.Untyped.DisposeWith(key);
             return material;
         });
     }
