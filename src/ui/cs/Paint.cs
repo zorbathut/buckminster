@@ -70,7 +70,7 @@ public sealed record class PainterImage : Painter
     }
 }
 
-/// <summary>Where a painter or a layout's <see cref="Layout.Paint"/> puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.</summary>
+/// <summary>Where a painter or a layout's <see cref="UiNode.Paint"/> puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.</summary>
 public sealed class PaintContext
 {
     private readonly List<DrawCommand> commands;

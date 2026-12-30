@@ -17,7 +17,7 @@ internal sealed class RxRig : IDisposable
         Fonts = new FontLibrary();
         Root = new UiRoot(new Vector2F(400, 300), 1, Fonts, new Theme());
         Main = Root.AddLayer("main", new UiStack(Axis.Vertical));
-        Popups = Root.AddLayer("popups", new UiNode());
+        Popups = Root.AddLayer("popups", new UiBlank());
         Input = new UiInput();
         Surface = Input.AddSurface();
         Input.Attach(Surface, Root);
@@ -77,29 +77,18 @@ internal sealed class RxRig : IDisposable
 }
 
 // A column that counts its measures, to show whether anything under it changed size.
-internal sealed class RxCountingColumn : Layout
+internal class RxCountingColumn : UiNode
 {
-    private static readonly IReadOnlyList<Slot> ItemsOnly = new[] { Slot.Children };
-
     public int Measures { get; private set; }
 
-    public override IReadOnlyList<Slot> Slots
+    /// <inheritdoc/>
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return ItemsOnly;
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Slot.Children);
     }
 
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         Measures++;
         float min = 0;
@@ -113,7 +102,7 @@ internal sealed class RxCountingColumn : Layout
         return new Extent(min, natural);
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         Measures++;
         float height = 0;
@@ -124,7 +113,7 @@ internal sealed class RxCountingColumn : Layout
         return new ExtentHeight(height, height, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         float y = 0;
         for (int i = 0; i < context.Children(Slot.Children).Count; i++)
@@ -237,7 +226,7 @@ internal static class RxWidgets
         {
             UiHandler handler = context.Handler();
             handler.Set(static () => { });
-            return (new UiNode(), handler);
+            return (new UiBlank(), handler);
         }, file, line);
         return eager.Leaf();
     }
@@ -290,8 +279,7 @@ internal static class RxWidgets
     {
         UiWidget<RxSplitState> split = ui.Widget(static (UiWidgetContext context) =>
         {
-            UiNode node = new UiNode();
-            node.Layout = new RxSplitLayout();
+            RxSplitNode node = new RxSplitNode();
             return (node, new RxSplitState());
         }, file, line);
         return new RxSplitHandle(split);
@@ -349,12 +337,12 @@ internal readonly ref struct RxSplitHandle
 
     public UiScope Start()
     {
-        return split.Open(null, split.Node, RxSplitLayout.Start);
+        return split.Open(null, split.Node, RxSplitNode.Start);
     }
 
     public UiScope End()
     {
-        return split.Open(null, split.Node, RxSplitLayout.End);
+        return split.Open(null, split.Node, RxSplitNode.End);
     }
 
     public UiLeaf Leaf()
@@ -364,29 +352,21 @@ internal readonly ref struct RxSplitHandle
 }
 
 // Two single slots side by side, Start then End, each at its natural width.
-internal sealed class RxSplitLayout : Layout
+internal class RxSplitNode : UiNode
 {
     public static Slot Start { get; } = Slot.One("Start");
 
     public static Slot End { get; } = Slot.One("End");
 
-    public override IReadOnlyList<Slot> Slots
+    /// <inheritdoc/>
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return new[] { Start, End };
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Start);
+        slots.Declare<UiNode>(End);
     }
 
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         float natural = 0;
         foreach (Slot slot in Slots)
@@ -400,12 +380,12 @@ internal sealed class RxSplitLayout : Layout
         return new Extent(natural, natural);
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         return new ExtentHeight(20, 20, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         float inline = 0;
         foreach (Slot slot in Slots)

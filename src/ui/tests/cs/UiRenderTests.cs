@@ -52,11 +52,6 @@ public class UiRenderTests
         return renderer.CreateTexture<byte>(4, 4, RenderTextureFormat.Rgba8UnormSrgb, texels, TextureContents.ColorPremultiplied);
     }
 
-    private static UiNode Fixed(UiNode parent, Layout? layout, float width, float height)
-    {
-        return Fixed(parent, new UiNode { Layout = layout }, width, height);
-    }
-
     private static UiNode Fixed(UiNode parent, UiNode node, float width, float height)
     {
         parent.Add(node);
@@ -98,17 +93,17 @@ public class UiRenderTests
             uint[] colours = [0xE04040FF, 0x40E040FF, 0x4040E0FF, 0xE0E040FF];
             foreach (uint colour in colours)
             {
-                UiNode row = Fixed(rows, new UiNode(), 30, 6);
+                UiNode row = Fixed(rows, new UiBlank(), 30, 6);
                 row.Painter = new PainterBox(Color.FromSrgb(colour), 2, 0, Color.Black);
             }
             // An outline: a border over a transparent fill, whose inner edge must not fringe dark.
-            UiNode outline = UiTest.Add(main.Root, null);
+            UiNode outline = UiTest.Add(main.Root, new UiBlank());
             outline.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 44) }, new[] { new Pin(0, null, 0, 10) });
             outline.Width = SizeSpec.Fixed(10);
             outline.Height = SizeSpec.Fixed(10);
             outline.Painter = new PainterBox(Color.Transparent, 3, 2, Color.White);
-            Layer popups = root.AddLayer("popups", new UiNode());
-            UiNode tip = new UiNode();
+            Layer popups = root.AddLayer("popups", new UiBlank());
+            UiBlank tip = new UiBlank();
             tip.Width = SizeSpec.Fixed(14);
             tip.Height = SizeSpec.Fixed(8);
             tip.Painter = new PainterBox(Color.FromSrgb(0xFFFFFFC0), 3, 0, Color.Black);
@@ -267,10 +262,9 @@ public class UiRenderTests
             {
                 UiCheckBox check = new UiCheckBox();
                 check.Checked.Value = name != "Off";
-                UiNode box = check;
-                box.Add(new UiLabel(name));
-                box.Enabled = name != "Disabled";
-                left.Add(box);
+                check.Add(new UiLabel(name));
+                check.Enabled = name != "Disabled";
+                left.Add(check);
             }
             RadioGroup<int> group = new RadioGroup<int>(1);
             UiStack radios = new UiStack(Axis.Vertical);
@@ -286,8 +280,7 @@ public class UiRenderTests
             columns.Add(right);
             UiSlider slider = new UiSlider();
             slider.Value.Value = 0.4;
-            UiNode sliderNode = slider;
-            right.Add(sliderNode);
+            right.Add(slider);
             right.Add(new UiProgress { Value = 0.6 });
             UiDropdown<int> dropdown = new UiDropdown<int>(0) { Options = [new DropdownOption<int>(0, "Dropdown"), new DropdownOption<int>(1, "Other")] };
             UiStack dropdownRow = new UiStack(Axis.Horizontal);
@@ -309,14 +302,14 @@ public class UiRenderTests
             UiSurface inputSurface = input.AddSurface();
             input.Attach(inputSurface, root);
             input.Update(0);
-            input.PrimaryUser.Focus(sliderNode);
+            input.PrimaryUser.Focus(slider);
             input.Navigate(input.PrimaryUser, NavAction.Right, NavPhase.Pressed, false);
             input.Navigate(input.PrimaryUser, NavAction.Right, NavPhase.Released, false);
             root.UpdateLayout();
-            Rect2F thumb = sliderNode.AbsoluteRect;
+            Rect2F thumb = slider.AbsoluteRect;
             input.PointerMove(inputSurface, input.Mouse, new Vector2F(thumb.Min.X + 0.41f * (thumb.Size.X - 16) + 8, (thumb.Min.Y + thumb.Max.Y) / 2) * scale, KeyModifiers.None);
             input.Update(0.1);
-            Assert.That((input.PrimaryUser.Focused, input.PrimaryUser.FocusVisible), Is.EqualTo((sliderNode, true)));
+            Assert.That((input.PrimaryUser.Focused, input.PrimaryUser.FocusVisible), Is.EqualTo((slider, true)));
             Assert.That(slider.Value.Value, Is.EqualTo(0.41).Within(1e-9), "Right stepped it a hundredth");
 
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
@@ -387,7 +380,7 @@ public class UiRenderTests
             using Target target = new Target(context.Device, width, height);
             using UiRenderer ui = new UiRenderer(renderer);
             UiRoot root = new UiRoot(surface, 1, null, new Theme());
-            root.AddLayer("main", new UiNode()).Root.Painter = new PainterOffsets();
+            root.AddLayer("main", new UiBlank()).Root.Painter = new PainterOffsets();
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
             using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Black, null, ModeRequest.None))
             {
@@ -435,11 +428,11 @@ public class UiRenderTests
             UiImage image = UiTest.Add(column, new UiImage(first));
             image.Padding = new Thickness(3, 4, 5, 6);
             UiTest.Add(column, new UiImage(first));
-            UiNode box = UiTest.Add(column, null);
+            UiNode box = UiTest.Add(column, new UiBlank());
             box.Width = SizeSpec.Fixed(10);
             box.Height = SizeSpec.Fixed(10);
             box.Painter = new PainterBox(Color.White, 0, 0, Color.White);
-            UiTest.Add(column, null).Painter = new PainterImage(second, new Rect2F(Vector2F.Zero, Vector2F.One), Color.White);
+            UiTest.Add(column, new UiBlank()).Painter = new PainterImage(second, new Rect2F(Vector2F.Zero, Vector2F.One), Color.White);
             root.UpdateLayout();
             root.Paint();
             Assert.That(image.DrawList.Single().Rect, Is.EqualTo(UiTest.R(3, 4, 2, 1)), "an image's natural size is its texels, and it paints inside the padding");
@@ -461,7 +454,7 @@ public class UiRenderTests
             using Texture texture = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(100, 100);
             UiNode column = UiTest.Layer(root, Axis.Vertical);
-            UiNode node = UiTest.Add(column, null);
+            UiNode node = UiTest.Add(column, new UiBlank());
             node.Width = SizeSpec.Fixed(10);
             node.Height = SizeSpec.Fixed(10);
             node.Painter = new PainterImage(texture, new Rect2F(new Vector2F(1, 0), new Vector2F(0, 1)), Color.White);
@@ -494,7 +487,7 @@ public class UiRenderTests
             using Texture texture = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
             Rect2F rect = new Rect2F(new Vector2F(5.03f, 7.5f), new Vector2F(11, 12.97f));
             UiRoot root = UiTest.Root(100, 100);
-            Fixed(UiTest.Layer(root, Axis.Vertical), new UiNode(), 50, 50).Painter = new PainterImageAt(texture, rect);
+            Fixed(UiTest.Layer(root, Axis.Vertical), new UiBlank(), 50, 50).Painter = new PainterImageAt(texture, rect);
             root.Paint();
             foreach (VertexUi vertex in UiGeometry.Build(root, root.SurfaceSize, new GlyphAtlas()).Single().Vertices)
             {
@@ -603,11 +596,11 @@ public class UiRenderTests
             using Target target = new Target(context.Device, 20, 20);
             using UiRenderer ui = new UiRenderer(renderer);
             UiRoot bigger = UiTest.Root(30, 30);
-            bigger.AddLayer("main", new UiNode());
+            bigger.AddLayer("main", new UiBlank());
             UiRoot smaller = UiTest.Root(10, 10);
-            smaller.AddLayer("main", new UiNode());
+            smaller.AddLayer("main", new UiBlank());
             UiRoot right = UiTest.Root(20, 20);
-            right.AddLayer("main", new UiNode());
+            right.AddLayer("main", new UiBlank());
             void Frame()
             {
                 using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
@@ -648,7 +641,7 @@ public class UiRenderTests
             UiNode row = UiTest.Layer(root, Axis.Horizontal);
             UiImage image = UiTest.Add(row, new UiImage(doomed));
             image.Width = SizeSpec.Fixed(4);
-            UiNode box = UiTest.Add(row, null);
+            UiNode box = UiTest.Add(row, new UiBlank());
             box.Width = SizeSpec.Fixed(4);
             box.Height = SizeSpec.Fixed(4);
             box.Painter = new PainterBox(Color.Linear(1, 0, 0, 1), 0, 0, Color.Black);

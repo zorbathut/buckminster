@@ -90,7 +90,7 @@ public readonly ref struct UiLayerScope
         Node = node;
     }
 
-    /// <summary>The layer's root, whose layout is the app's.</summary>
+    /// <summary>The layer's root.</summary>
     public UiNode Node { get; }
 
     /// <summary>Closes the scope.</summary>
@@ -242,7 +242,7 @@ public sealed partial class UiBuilder
         return made;
     }
 
-    /// <summary>Builds into <paramref name="layer"/>'s root, whose children the layer then owns; the root's layout is the app's, and must have one slot.</summary>
+    /// <summary>Builds into <paramref name="layer"/>'s root, whose children the layer then owns; the root is the app's, and must have one slot.</summary>
     public UiLayerScope Layer(Layer layer, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         if (layer.Root.Root != reactive.Root)
@@ -568,18 +568,18 @@ public sealed partial class UiBuilder
         return scopes.Count - 1;
     }
 
-    // The one slot of node's layout, which what's built inside goes into: a node opened at site, or a layer's root.
+    // The one slot of node's, which what's built inside goes into: a node opened at site, or a layer's root.
     private static Slot OnlySlot(UiNode node, UiSite? site)
     {
         IReadOnlyList<Slot> slots = node.Slots;
         if (slots.Count != 1)
         {
-            throw new InvalidOperationException($"UI reactive: node {node.Id} ({(site == null ? "a layer's root" : $"opened at {site}")}) is built into, so its layout must have one slot, but it has {(node.Layout == null ? "no layout" : $"{slots.Count} ({node.Layout.GetType().Name})")}. Give it a layout with one slot, or build it with a widget that opens each slot by name (UiWidget.Open(enclosing, into, slot)).");
+            throw new InvalidOperationException($"UI reactive: node {node.Id} ({(site == null ? "a layer's root" : $"opened at {site}")}) is built into, so it must have one slot, but a {node.GetType().Name} has {slots.Count}. Use a kind with one slot, or build it with a widget that opens each slot by name (UiWidget.Open(enclosing, into, slot)).");
         }
         return slots[0];
     }
 
-    // The slot of into's layout named as `slot` is, which says whether it holds a list; refused here, rather than when the run reconciles, if it has none.
+    // The slot of into named as `slot` is, which says whether it holds a list; refused here, rather than when the run reconciles, if it has none.
     private static Slot DeclaredSlot(UiNode into, Slot slot)
     {
         IReadOnlyList<Slot> slots = into.Slots;
@@ -590,7 +590,7 @@ public sealed partial class UiBuilder
                 return slots[i];
             }
         }
-        throw new InvalidOperationException($"UI reactive: node {into.Id}'s layout ({into.Layout?.GetType().Name ?? "none"}) has no {slot.Name} slot.");
+        throw new InvalidOperationException($"UI reactive: node {into.Id}, a {into.GetType().Name}, has no {slot.Name} slot.");
     }
 
     // Refuses a second node built into a slot that holds one, at the call that builds it.

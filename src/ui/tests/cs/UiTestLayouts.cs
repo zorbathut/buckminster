@@ -7,7 +7,7 @@ namespace Buckminster.Tests;
 // Test-only leaves and probes for the layout tests. Names carry a Ui prefix: the wasm host compiles every module's tests into one assembly.
 
 // Stands in for text: every character (spaces included) is 10 wide, lines are 20 tall, and words wrap greedily. Min width is the longest word, natural is one line, and the height at a width is its line count (min equals natural, as for real text).
-internal sealed class UiMonoText : Layout
+internal class UiMonoText : UiNode
 {
     public const float Advance = 10;
     public const float LineHeight = 20;
@@ -22,15 +22,7 @@ internal sealed class UiMonoText : Layout
 
     public int HeightCalls { get; private set; }
 
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         WidthCalls++;
         float longest = 0;
@@ -41,14 +33,14 @@ internal sealed class UiMonoText : Layout
         return new Extent(longest, text.Length * Advance);
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         HeightCalls++;
         float lines = Lines(width);
         return new ExtentHeight(lines * LineHeight, lines * LineHeight, 16);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
     }
 
@@ -84,7 +76,7 @@ internal sealed class UiMonoText : Layout
 }
 
 // A leaf with fixed extents whose height doesn't depend on its width; counts its calls.
-internal sealed class UiBox : Layout
+internal class UiBox : UiNode
 {
     private Extent width;
     private ExtentHeight height;
@@ -102,7 +94,7 @@ internal sealed class UiBox : Layout
     // Declares it measures without children, as leaves like UiImage do.
     public bool Leaf { get; init; }
 
-    public override bool MeasuresWithoutChildren
+    protected override bool MeasuresWithoutChildren
     {
         get
         {
@@ -122,34 +114,26 @@ internal sealed class UiBox : Layout
         }
     }
 
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         Calls++;
         return width;
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         Calls++;
         return height;
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         ArrangeCalls++;
     }
 }
 
 // Runs arbitrary code in each phase, for the scope-rule tests; places every child at the full content size.
-internal sealed class UiProbeLayout : Layout
+internal class UiProbe : UiNode
 {
     public Action<MeasureContext>? OnMeasure { get; set; }
 
@@ -164,23 +148,25 @@ internal sealed class UiProbeLayout : Layout
 
     public bool RefuseParams { get; init; }
 
-    protected internal override void ValidateChildParams(UiNode child, ILayoutParams parameters)
+    protected override void ValidateChildParams(UiNode child, ILayoutParams parameters)
     {
         if (RefuseParams)
         {
-            throw new InvalidOperationException($"UiProbeLayout refuses node {child.Id}'s parameters.");
+            throw new InvalidOperationException($"UiProbe refuses node {child.Id}'s parameters.");
         }
     }
 
-    public override IReadOnlyList<Slot> Slots
+    /// <inheritdoc/>
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
+        base.DeclareSlots(slots);
+        foreach (Slot slot in SlotList)
         {
-            return SlotList;
+            slots.Declare<UiNode>(slot);
         }
     }
 
-    public override Type? ParamsType
+    protected override Type? ParamsType
     {
         get
         {
@@ -188,18 +174,18 @@ internal sealed class UiProbeLayout : Layout
         }
     }
 
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         OnMeasure?.Invoke(context);
         return new Extent(10, 10);
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         return new ExtentHeight(10, 10, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         OnArrange?.Invoke(context);
         if (PlaceChildren)
@@ -217,7 +203,7 @@ internal sealed class UiProbeLayout : Layout
 }
 
 // A virtualized list probe: rows of fixed height realized only while visible at Offset, keyed by row index, and released when they scroll away.
-internal sealed class UiVirtualList : Layout
+internal class UiVirtualList : UiNode
 {
     public const float RowHeight = 20;
     private readonly Dictionary<int, UiNode> realized = new Dictionary<int, UiNode>();
@@ -252,33 +238,24 @@ internal sealed class UiVirtualList : Layout
         }
     }
 
-    public override IReadOnlyList<Slot> Slots
+    /// <inheritdoc/>
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return UiTest.ItemsOnly;
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Slot.Children);
     }
 
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         return new Extent(0, 100);
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         return new ExtentHeight(0, Count * RowHeight, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         int first = Math.Max(0, (int)MathF.Floor(offset / RowHeight));
         int last = Math.Min(Count - 1, (int)MathF.Floor((offset + size.Y) / RowHeight));
@@ -294,10 +271,9 @@ internal sealed class UiVirtualList : Layout
         {
             if (!realized.ContainsKey(row))
             {
-                UiNode node = new UiNode();
+                UiBox node = new UiBox(0, 100, RowHeight, RowHeight);
                 context.Realize(Slot.Children, node);
                 // A fresh row may be configured freely during this arrange.
-                node.Layout = new UiBox(0, 100, RowHeight, RowHeight);
                 node.Width = SizeSpec.Grow(1);
                 realized[row] = node;
                 Created++;
@@ -336,7 +312,7 @@ internal sealed class UiVirtualList : Layout
 }
 
 // Reports an inherited value as its width, to test measure-class inheritance; counts its measures.
-internal sealed class UiInheritReader : Layout
+internal class UiInheritReader : UiNode
 {
     private readonly InheritedProperty<float> property;
 
@@ -347,27 +323,19 @@ internal sealed class UiInheritReader : Layout
 
     public int Calls { get; private set; }
 
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         Calls++;
         float value = context.GetInherited(property);
         return new Extent(value, value);
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         return new ExtentHeight(10, 10, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
     }
 }
@@ -389,7 +357,7 @@ internal sealed record class UiCountingPainter(UiPaintCounter Counter, Color Fil
 }
 
 // A fixed-extent leaf that paints a box over its content and counts measures, arranges and paints; OnPaint runs arbitrary code first, for the scope tests. Shade is a paint-class property.
-internal sealed class UiPaintProbe : Layout
+internal class UiPaintProbe : UiNode
 {
     private readonly Extent width;
     private readonly ExtentHeight height;
@@ -424,35 +392,26 @@ internal sealed class UiPaintProbe : Layout
         }
     }
 
-    public override IReadOnlyList<Slot> Slots
+    /// <inheritdoc/>
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return UiTest.ItemsOnly;
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Slot.Children);
     }
 
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         Measures++;
         return width;
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         Measures++;
         return height;
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         Arranges++;
         if (ThrowInArrange)
@@ -465,7 +424,7 @@ internal sealed class UiPaintProbe : Layout
         }
     }
 
-    public override void Paint(PaintContext context, Vector2F size)
+    protected override void Paint(PaintContext context, Vector2F size)
     {
         Paints++;
         OnPaint?.Invoke(context);
@@ -490,23 +449,7 @@ internal static class UiTest
         return layer.Root;
     }
 
-    public static UiNode Leaf(UiRoot root, Layout layout)
-    {
-        UiNode node = new UiNode();
-        node.Layout = layout;
-        root.Join(node);
-        return node;
-    }
-
-    public static UiNode Add(UiNode parent, Layout? layout)
-    {
-        UiNode node = new UiNode();
-        node.Layout = layout;
-        parent.Add(node);
-        return node;
-    }
-
-    // The same for a kind, which is the node itself.
+    // A node of root's, in no layer yet.
     public static T Leaf<T>(UiRoot root, T node) where T : UiNode
     {
         root.Join(node);
@@ -525,21 +468,20 @@ internal static class UiTest
     }
 }
 
-// Where a UiPlaceLayout puts a child: exactly this rectangle, in the parent's content box.
+// Where a UiPlace puts a child: exactly this rectangle, in the parent's content box.
 internal sealed record UiPlaceParams(Rect2F Rect) : ILayoutParams;
 
 // Places each child exactly at its UiPlaceParams, so input tests can lay out overlapping and nested rectangles directly; its own size is the space it gets.
-internal sealed class UiPlaceLayout : Layout
+internal class UiPlace : UiNode
 {
-    public override IReadOnlyList<Slot> Slots
+    /// <inheritdoc/>
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return UiTest.ItemsOnly;
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Slot.Children);
     }
 
-    public override Type? ParamsType
+    protected override Type? ParamsType
     {
         get
         {
@@ -547,17 +489,17 @@ internal sealed class UiPlaceLayout : Layout
         }
     }
 
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         return new Extent(0, 0);
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         return new ExtentHeight(0, 0, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         for (int i = 0; i < context.Children(Slot.Children).Count; i++)
         {
@@ -569,7 +511,7 @@ internal sealed class UiPlaceLayout : Layout
 }
 
 // Two slots: a single Lead and a list of Rest, laid in a row lead first, each child at its natural width and the row's height; Duplicate names its slots alike, to be refused.
-internal sealed class UiTwoSlots : Layout
+internal class UiTwoSlots : UiNode
 {
     public static Slot Lead { get; } = Slot.One("Lead");
 
@@ -577,23 +519,15 @@ internal sealed class UiTwoSlots : Layout
 
     public bool Duplicate { get; init; }
 
-    public override IReadOnlyList<Slot> Slots
+    /// <inheritdoc/>
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return Duplicate ? new[] { Lead, Slot.Many("Lead") } : new[] { Lead, Rest };
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Lead);
+        slots.Declare<UiNode>(Duplicate ? Slot.Many("Lead") : Rest);
     }
 
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         float natural = 0;
         foreach (Slot slot in Slots)
@@ -607,12 +541,12 @@ internal sealed class UiTwoSlots : Layout
         return new Extent(natural, natural);
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         return new ExtentHeight(10, 10, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         float inline = 0;
         foreach (Slot slot in Slots)

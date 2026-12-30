@@ -53,7 +53,7 @@ public class UiStyleTests : UiInputFixture
         using FontLibrary fonts = new FontLibrary();
         root.Fonts = fonts;
         Assert.That(() => root.Theme = family, Throws.ArgumentException.With.Message.Contains("Nowhere Sans"));
-        UiNode node = new UiNode();
+        UiBlank node = new UiBlank();
         root.Join(node);
         Assert.That(() => node.Style = new StyleBox { Padding = new Thickness(-1, 0, 0, 0) }, Throws.ArgumentException.With.Message.Contains($"node {node.Id}"));
     }
@@ -130,7 +130,7 @@ public class UiStyleTests : UiInputFixture
     {
         UiRoot root = UiTest.Root(200, 100);
         UiNode row = UiTest.Layer(root, Axis.Horizontal);
-        UiNode panel = UiTest.Add(row, new UiPaintProbe(10, 10));
+        UiPaintProbe panel = UiTest.Add(row, new UiPaintProbe(10, 10));
         panel.StyleSlot = StyleSlot.Panel;
         root.UpdateLayout();
         Assert.That(panel.Size.X, Is.EqualTo(10));
@@ -324,8 +324,7 @@ public class UiStyleTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         UiNode anchor = rig.Box(rig.Page, 0, 0, 10, 10);
-        UiNode content = new UiNode();
-        content.Layout = new UiPaintProbe(10, 10);
+        UiPaintProbe content = new UiPaintProbe(10, 10);
         content.StyleSlot = StyleSlot.Panel;
         Popup popup = rig.Layer.Open(content, anchor, new Placement(anchor, PlacementSide.Bottom, Align.Start, default, false, false));
         rig.Root.Theme = new Theme { Panel = new StyleBox { Normal = new StyleLook { Fill = NormalFill } } };

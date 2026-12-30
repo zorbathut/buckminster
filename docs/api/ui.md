@@ -28,9 +28,6 @@ public sealed class ArrangeContext
     /// The arranging node's id, for diagnostics.
     public NodeId NodeId { get; }
 
-    /// The tree this layout belongs to.
-    public UiRoot Root { get; }
-
     /// The children in slot, one of the layout's own slots, including any this layout realized there.
     public LayoutChildren Children(Slot slot);
 
@@ -224,7 +221,7 @@ public sealed class InheritedProperty<T>
     public string Name { get; }
 }
 
-/// Input behaviour attached to a node (Behaviors, or a layout's own Behavior). Every override is optional. A behaviour hears input only while its node is in the tree, IsEnabled and not under a modal (enter and leave excepted), and only inside UiInput's calls, never during layout, paint or drawing. One that throws is logged and treated as not having used the event, and leaves any interaction it was part of without hearing its end.
+/// Input behaviour attached to a node (Behaviors, or a layout's own OwnBehavior). Every override is optional. A behaviour hears input only while its node is in the tree, IsEnabled and not under a modal (enter and leave excepted), and only inside UiInput's calls, never during layout, paint or drawing. One that throws is logged and treated as not having used the event, and leaves any interaction it was part of without hearing its end.
 public abstract class InputBehavior
 {
     protected InputBehavior();
@@ -414,60 +411,6 @@ public sealed class Layer
 
     /// Opens a popup showing content, a detached node of this tree or of none yet, in this layer, placed by placement. owner is the node it logically belongs to. The target must be in an earlier layer, or in this layer's root or an earlier popup, so it is laid out first.
     public Popup Open(UiNode content, UiNode owner, Placement placement);
-}
-
-/// A node's layout strategy: how it measures itself from its children and where it places them. Widths never depend on heights: a parent asks for a width first, then for the height at the width it chose. A layout instance belongs to at most one node.
-public abstract class Layout
-{
-    protected Layout();
-
-    /// The layout's own input behaviour (a scroll view's wheel and drag), which runs before the node's Behaviors; null for none, the default. Read once, when the layout is set on its node.
-    public InputBehavior? Behavior { get; }
-
-    /// Whether the node's children are clipped to its rectangle when drawn, whatever ClipChildren says. Scroll viewports clip.
-    public bool ClipsChildren { get; }
-
-    /// Whether what the layout paints itself (Paint) is clipped to the node's rectangle when drawn: a single-line text field scrolling its text. Default false. Children are clipped by ClipsChildren instead.
-    public bool ClipsContent { get; }
-
-    /// Whether this layout's measured size never depends on its children. If so, changes below the node stop there instead of remeasuring its ancestors.
-    public bool MeasuresWithoutChildren { get; }
-
-    /// The type of per-child parameters this layout reads from its children (LayoutParams), or null if it reads none. A child carrying parameters of any other type is refused when they are set or it is added, so this must not change while the layout is on a node, and nor may what ValidateChildParams accepts.
-    public Type? ParamsType { get; }
-
-    /// The slots its node keeps children in (ChildrenIn), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.
-    public IReadOnlyList<Slot> Slots { get; }
-
-    /// Places every child within a content box of size, in logical coordinates (inline start, block start).
-    public abstract void Arrange(ArrangeContext context, Vector2F size);
-
-    /// For changes Set can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself, outside any method building apply's closure, which C# allocates on entry to that method, equal value or not.
-    protected void Change(string property, Invalidation invalidation, Action apply);
-
-    /// What the node is to assistive tech, from what the layout knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own Semantics overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.
-    public virtual Semantics? Describe();
-
-    /// Whether a pointer at point hits the node itself, in the coordinates Paint draws in (physical, from the content box's top-left), for a layout whose node passes hits through to its children (Children) but paints something of its own that takes input: a scroll view's bar. Asked only where no child is hit. Like measure it must change nothing. The default hits nothing.
-    public virtual bool HitsContent(Vector2F point);
-
-    /// The content's minimum and natural height at content width width.
-    public abstract ExtentHeight MeasureHeight(MeasureContext context, float width);
-
-    /// The content's minimum and natural width.
-    public abstract Extent MeasureWidth(MeasureContext context);
-
-    /// Paints the node's content, such as an image or text, into context, within a content box of size whose top-left is (0, 0). Coordinates are physical (x rightward) whatever the content's direction. Runs after layout, only when the node needs repainting; like measure it must change nothing. The default paints nothing.
-    public virtual void Paint(PaintContext context, Vector2F size);
-
-    /// Brings rect (in this node's logical coordinates, from its top-left) into view, when focus moves to something inside it: a scroll view scrolls. Returns how far the content moved, so enclosing layouts reveal where it will be. The default does nothing.
-    public virtual Vector2F Reveal(Rect2F rect);
-
-    /// Sets a property backing field: nothing happens if the value is equal; otherwise the change is checked, applied, and marks the node with invalidation. property names it in errors. Returns whether it changed, for a setter with more to do (a cache to drop).
-    protected bool Set<T>(ref T field, T value, Invalidation invalidation, string property);
-
-    /// Checks child's parameters when they are set on an attached child, when a child carrying some is attached, and when this layout is about to be set on a node that has children (before it is the node's, so it mustn't rely on its node then); throw to refuse it. The default accepts anything.
-    protected internal virtual void ValidateChildParams(UiNode child, ILayoutParams parameters);
 }
 
 /// A layout's handle on one child: its layout parameters, its measurements, and, while arranging, where it goes.
@@ -1496,6 +1439,15 @@ public sealed class Tooltip : IEquatable<Tooltip>
     public string? Text { get; }
 }
 
+/// A node with no content and no children: a spacer, or a box that only its Style or Painter shows, as big as its size rules say.
+public class UiBlank : UiNode
+{
+    public UiBlank();
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+}
+
 /// A check box: an indicator at the inline start, checked or not, then at most one content child (its label, or anything), which activating anywhere on the node toggles: a primary press released over it, or Accept. It paints the indicator from PartsStyle in its node's interaction state, so the whole row's hover, press and disabled reach it.
 public class UiCheckBox : UiNode
 {
@@ -1741,7 +1693,7 @@ public class UiLabel : UiNode
 }
 
 /// An element of the retained UI tree. A kind of node subclasses this: it declares the slots it holds children in (DeclareSlots), and measures, places and paints them and itself. A new node is in no tree: it joins a UiRoot (Root) as it first goes into one, and belongs to it for life.
-public class UiNode
+public abstract class UiNode
 {
     /// A node in no tree yet, with every property at its default.
     public UiNode();
@@ -1761,7 +1713,7 @@ public class UiNode
     /// This node's rectangle relative to its parent's top-left corner, in the parent's units (so its size is this node's own times its Zoom), as of the last layout. Refused while a layout is measuring.
     public Rect2F Bounds { get; }
 
-    /// Every child, including any the layout realized: each of the layout's slots in its order (Slots), and each slot's children in theirs. Children paint in this order and are hit in reverse.
+    /// Every child, including any the layout realized: each of the layout's slots in its order (DeclareSlots), and each slot's children in theirs. Children paint in this order and are hit in reverse.
     public IReadOnlyList<UiNode> Children { get; }
 
     /// Whether this node's descendants are clipped to its rectangle when drawn. Scroll viewports clip whatever this says (ClipsChildren). Popups, which draw in their own layer, are never clipped by their owner.
@@ -1827,9 +1779,6 @@ public class UiNode
     /// Whether this node was added by its parent's layout (Realize) rather than through the tree API.
     public bool IsRealized { get; }
 
-    /// How this node measures and places its children, and the slots it keeps them in (Slots); null for a leaf, which takes no children. A layout is refused while the node has children it has no slot for, or whose LayoutParams it doesn't read: children are never moved between slots. Children the old layout realized are released with it.
-    public Layout? Layout { get; set; }
-
     /// Parameters this node's parent's layout reads, such as a ParamsPin; null if the parent needs none. Parameters of a type the parent's layout doesn't read (ParamsType), or that it refuses, are refused when they are set on a child, when a child carrying them is added, and when the parent takes a layout that doesn't read them; a detached node takes any.
     public ILayoutParams? LayoutParams { get; set; }
 
@@ -1854,7 +1803,7 @@ public class UiNode
     /// What navigation does at this scope's edge. Default Stop.
     public NavEdge NavEdge { get; set; }
 
-    /// The kind's own input behaviour (a scroll view's wheel and drag), which runs before the node's Behaviors; null, the default, for none. Input keeps track of it, so it must always be the same one.
+    /// The kind's own input behaviour (a scroll view's wheel and drag), which runs before the node's Behaviors; null, the default, for none. Asked for once, the first time input reaches the node.
     protected internal InputBehavior? OwnBehavior { get; }
 
     /// Space between this node's edges and its content, or null (the default) for its look's (Padding), or none. Each side must be finite and non-negative.
@@ -1912,7 +1861,7 @@ public class UiNode
     public void Add(UiNode child);
 
     /// Places every child within a content box of size, in logical coordinates (inline start, block start).
-    protected virtual void Arrange(ArrangeContext context, Vector2F size);
+    protected abstract void Arrange(ArrangeContext context, Vector2F size);
 
     /// For changes Set can't express: checks the change, runs apply, and marks the node with invalidation. The caller skips equal values itself, outside any method building apply's closure, which C# allocates on entry to that method, equal value or not.
     protected void Change(string property, Invalidation invalidation, Action apply);
@@ -1948,10 +1897,10 @@ public class UiNode
     public bool IsFocused(UiUser user);
 
     /// The content's minimum and natural height at content width width.
-    protected virtual ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected abstract ExtentHeight MeasureHeight(MeasureContext context, float width);
 
     /// The content's minimum and natural width.
-    protected virtual Extent MeasureWidth(MeasureContext context);
+    protected abstract Extent MeasureWidth(MeasureContext context);
 
     /// Moves child to index among the children in its slot.
     public void Move(UiNode child, int index);

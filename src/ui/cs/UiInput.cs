@@ -947,7 +947,7 @@ public sealed partial class UiInput
                 }
             }
         }
-        if (Inside(Intersect(clip, edges), position) && (node.Hit == HitMode.Self || node.LayoutHits(Local(node, position))))
+        if (Inside(Intersect(clip, edges), position) && (node.Hit == HitMode.Self || node.ContentHit(Local(node, position))))
         {
             return node;
         }
@@ -1056,7 +1056,7 @@ public sealed partial class UiInput
     private static List<InputBehavior> BehaviorsOf(UiNode node)
     {
         List<InputBehavior> list = new List<InputBehavior>();
-        if (node.OwnBehavior is InputBehavior own)
+        if (node.KindBehavior is InputBehavior own)
         {
             list.Add(own);
         }

@@ -12,7 +12,7 @@ public class UiRootEdgeTests
     {
         UiRoot root = UiTest.Root(300, 100);
         UiNode row = UiTest.Layer(root, Axis.Horizontal);
-        UiNode fill = UiTest.Add(row, new UiBox(0, 10, 0, 10));
+        UiBox fill = UiTest.Add(row, new UiBox(0, 10, 0, 10));
         fill.Width = SizeSpec.Grow(1);
         root.UpdateLayout();
         root.SurfaceSize = new Vector2F(500, 100);
@@ -24,7 +24,7 @@ public class UiRootEdgeTests
     public void LayerRoot_RefusesSizeRulesItWouldIgnore()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Layer layer = root.AddLayer("main", new UiNode());
+        Layer layer = root.AddLayer("main", new UiBlank());
         Assert.Throws<InvalidOperationException>(() => layer.Root.Width = SizeSpec.Fixed(10));
         Assert.Throws<InvalidOperationException>(() => layer.Root.MaxHeight = 10);
     }
@@ -33,8 +33,8 @@ public class UiRootEdgeTests
     public void ChildrenWithoutALayout_AreRefused()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Layer layer = root.AddLayer("main", new UiNode());
-        UiNode child = UiTest.Leaf(root, new UiBox(0, 10, 0, 10));
+        Layer layer = root.AddLayer("main", new UiBlank());
+        UiBox child = UiTest.Leaf(root, new UiBox(0, 10, 0, 10));
         Assert.Throws<InvalidOperationException>(() => layer.Root.Add(child));
         Assert.That(child.Parent, Is.Null);
     }
@@ -46,7 +46,7 @@ public class UiRootEdgeTests
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiBox sibling = new UiBox(0, 10, 0, 10);
         UiTest.Add(column, sibling);
-        UiNode list = UiTest.Add(column, new UiVirtualList(100));
+        UiVirtualList list = UiTest.Add(column, new UiVirtualList(100));
         list.Width = SizeSpec.Grow(1);
         list.Height = SizeSpec.Grow(1);
         root.UpdateLayout();
@@ -66,13 +66,13 @@ public class UiPopupEdgeTests
     {
         UiRoot root = UiTest.Root(200, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiNode button = UiTest.Add(page, new UiBox(0, 50, 0, 20));
-        Layer popups = root.AddLayer("popup", new UiNode());
+        UiBox button = UiTest.Add(page, new UiBox(0, 50, 0, 20));
+        Layer popups = root.AddLayer("popup", new UiBlank());
         Placement below = new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false);
         Popup first = popups.Open(UiTest.Leaf(root, new UiBox(0, 10, 0, 10)), button, below);
         Popup second = popups.Open(UiTest.Leaf(root, new UiBox(0, 10, 0, 10)), button, below);
         Assert.Throws<InvalidOperationException>(() => first.Placement = below with { Target = second.Content });
-        UiNode foreign = new UiNode();
+        UiBlank foreign = new UiBlank();
         UiTest.Root(10, 10).Join(foreign);
         Assert.Throws<InvalidOperationException>(() => first.Placement = below with { Target = foreign });
         Assert.That(first.Placement, Is.EqualTo(below));
@@ -84,11 +84,11 @@ public class UiPopupEdgeTests
         UiRoot root = UiTest.Root(200, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
         page.Direction = Direction.Rtl;
-        UiNode button = UiTest.Add(page, new UiBox(0, 50, 0, 20));
-        Layer popups = root.AddLayer("popup", new UiNode());
+        UiBox button = UiTest.Add(page, new UiBox(0, 50, 0, 20));
+        Layer popups = root.AddLayer("popup", new UiBlank());
         UiStack menu = UiTest.Leaf(root, new UiStack(Axis.Horizontal));
         menu.Width = SizeSpec.Fixed(100);
-        UiNode item = UiTest.Add(menu, new UiBox(0, 30, 0, 10));
+        UiBox item = UiTest.Add(menu, new UiBox(0, 30, 0, 10));
         popups.Open(menu, button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
         Assert.That(menu.EffectiveDirection, Is.EqualTo(Direction.Rtl));

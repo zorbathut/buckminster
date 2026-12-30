@@ -374,7 +374,7 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>Brings layout up to date (<see cref="UpdateLayout"/>), then repaints every node whose draw list is stale (see <see cref="UiNode.Painter"/> and <see cref="Layout.Paint"/>). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.</summary>
+    /// <summary>Brings layout up to date (<see cref="UpdateLayout"/>), then repaints every node whose draw list is stale (see <see cref="UiNode.Painter"/> and <see cref="UiNode.Paint"/>). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.</summary>
     public void Paint()
     {
         CheckIdle(nameof(Paint));

@@ -42,7 +42,7 @@ public class UiNodeSlotTests
     public void SeveralSlots_RefuseAnUnnamedAdd_AndAForeignSlot()
     {
         UiRoot root = UiTest.Root(200, 100);
-        UiNode row = UiTest.Leaf(root, new UiTwoSlots());
+        UiTwoSlots row = UiTest.Leaf(root, new UiTwoSlots());
         UiNode child = Box(root, 10);
         Assert.Throws<InvalidOperationException>(() => row.Add(child));
         Assert.Throws<InvalidOperationException>(() => row.Add(Slot.Children, child));
@@ -54,7 +54,7 @@ public class UiNodeSlotTests
     public void Children_FollowTheSlotOrder_AndEachSlotsOwn()
     {
         UiRoot root = UiTest.Root(200, 100);
-        UiNode row = UiTest.Leaf(root, new UiTwoSlots());
+        UiTwoSlots row = UiTest.Leaf(root, new UiTwoSlots());
         UiNode a = Box(root, 20);
         UiNode b = Box(root, 30);
         UiNode lead = Box(root, 10);
@@ -79,7 +79,7 @@ public class UiNodeSlotTests
     {
         UiRoot root = UiTest.Root(200, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiNode row = UiTest.Add(page, new UiTwoSlots());
+        UiTwoSlots row = UiTest.Add(page, new UiTwoSlots());
         UiNode a = Box(root, 20);
         UiNode lead = Box(root, 10);
         row.Add(UiTwoSlots.Rest, a);
@@ -94,7 +94,7 @@ public class UiNodeSlotTests
     public void InsertAndMove_IndexWithinTheirSlot()
     {
         UiRoot root = UiTest.Root(200, 100);
-        UiNode row = UiTest.Leaf(root, new UiTwoSlots());
+        UiTwoSlots row = UiTest.Leaf(root, new UiTwoSlots());
         UiNode lead = Box(root, 10);
         UiNode a = Box(root, 10);
         UiNode b = Box(root, 10);
@@ -113,10 +113,7 @@ public class UiNodeSlotTests
     [Test]
     public void SlotsNamedAlike_InOneLayout_AreRefused()
     {
-        UiRoot root = UiTest.Root(200, 100);
-        UiNode node = new UiNode();
-        Assert.Throws<InvalidOperationException>(() => node.Layout = new UiTwoSlots { Duplicate = true });
-        Assert.That(node.Layout, Is.Null);
+        Assert.That(() => new UiTwoSlots { Duplicate = true }.Slots, Throws.InvalidOperationException);
     }
 
     [TestCase(false)]
@@ -126,7 +123,7 @@ public class UiNodeSlotTests
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(200, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiProbeLayout layout = new UiProbeLayout { SlotList = single ? [Slot.Content] : UiTest.ItemsOnly };
+        UiProbe layout = new UiProbe { SlotList = single ? [Slot.Content] : UiTest.ItemsOnly };
         UiNode probe = UiTest.Add(page, layout);
         UiNode realized = Box(root, 10);
         layout.OnArrange = context => context.Realize(Slot.Content, realized);
@@ -140,9 +137,9 @@ public class UiNodeSlotTests
     {
         UiRoot root = UiTest.Root(200, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiProbeLayout layout = new UiProbeLayout();
+        UiProbe layout = new UiProbe();
         UiNode probe = UiTest.Add(page, layout);
-        UiNode authored = UiTest.Add(probe, new UiBox(0, 10, 0, 10));
+        UiBox authored = UiTest.Add(probe, new UiBox(0, 10, 0, 10));
         UiNode realized = Box(root, 10);
         layout.OnArrange = context =>
         {
@@ -184,7 +181,7 @@ public class UiNodeSlotTests
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(200, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiProbeLayout layout = new UiProbeLayout();
+        UiProbe layout = new UiProbe();
         UiNode probe = UiTest.Add(page, layout);
         UiNode realized = Box(root, 10);
         realized.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 10, 10));

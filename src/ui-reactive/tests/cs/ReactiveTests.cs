@@ -58,12 +58,11 @@ public class UiReactiveTests
         {
             using (UiScope counted = ui.Container(static () =>
             {
-                UiNode node = new UiNode();
-                node.Layout = new RxCountingColumn();
+                RxCountingColumn node = new RxCountingColumn();
                 return node;
             }))
             {
-                column[0] = (RxCountingColumn)counted.Node.Layout!;
+                column[0] = (RxCountingColumn)counted.Node;
                 UiLeaf made = ui.Label("label");
                 UiNode label = made.Node;
                 if (modifiers)
@@ -128,7 +127,7 @@ public class UiReactiveTests
                 }
                 ui.Dropdown(1, Options, static chosen => { });
                 ui.TextField("text", static text => { });
-                ui.Island(static () => new UiNode());
+                ui.Island(static () => new UiBlank());
                 using (ui.Key(5))
                 {
                     ui.Label("keyed");
@@ -169,7 +168,7 @@ public class UiReactiveTests
                     }
                     else
                     {
-                        ui.Island(() => new UiNode { TextStyle = style });
+                        ui.Island(() => new UiBlank { TextStyle = style });
                     }
                 });
                 ui.Label("after");
@@ -362,11 +361,11 @@ public class UiReactiveTests
         {
             using (ui.Layer(rig.Main))
             {
-                first = model.Flag ? ui.Island(static () => new UiNode()).Node : ui.Label("label").Node;
+                first = model.Flag ? ui.Island(static () => new UiBlank()).Node : ui.Label("label").Node;
                 island = ui.Island(() =>
                 {
                     creates++;
-                    return new UiNode();
+                    return new UiBlank();
                 }).Node;
             }
         });
@@ -522,7 +521,7 @@ public class UiReactiveTests
                     }
                     else
                     {
-                        _ = args.Model.Flag ? ui.Island(static () => new UiNode()) : ui.Label("dropped");
+                        _ = args.Model.Flag ? ui.Island(static () => new UiBlank()) : ui.Label("dropped");
                     }
                     if (args.Model.Throw)
                     {
@@ -555,7 +554,7 @@ public class UiReactiveTests
         rig.Frame();
         Assert.That(() => kept!.Label("late"), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
         Assert.That(() => kept!.Key(1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
-        Assert.That(() => kept!.Widget(static (UiWidgetContext context) => (new UiNode(), new object()), "file", 1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
+        Assert.That(() => kept!.Widget(static (UiWidgetContext context) => (new UiBlank(), new object()), "file", 1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
         Assert.That(() => kept!.Enclosing<object>(), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
     }
 
@@ -666,9 +665,9 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UiNode foreign = new UiNode();
+        UiBlank foreign = new UiBlank();
         stack!.Add(foreign);
-        UiNode owned = new UiNode();
+        UiBlank owned = new UiBlank();
         island!.Add(owned);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("didn't make it"));
         rig.Rerun();
@@ -865,7 +864,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        object? unset = PropertyOf(new UiNode(), name);
+        object? unset = PropertyOf(new UiBlank(), name);
         Assert.That(PropertyOf(label!, name), Is.Not.EqualTo(unset), "the modifier applied");
 
         model.Flag = false;
@@ -889,7 +888,7 @@ public class UiReactiveTests
         RxCountingColumn[] column = new RxCountingColumn[1];
         using RxRig rig = new RxRig((ui, rig) => EveryCall(ui, rig, column, false));
         rig.Frame();
-        UiNode fresh = new UiNode();
+        UiBlank fresh = new UiBlank();
         List<UiNode> built = Subtree(rig.Main.Root).Skip(1).Concat(rig.Popups.Popups.SelectMany(popup => Subtree(popup.Content))).ToList();
         Assert.That(built.Any(node => node is UiLabel text && text.Text == "in a popup"), Is.True, "popup content is checked too");
         Assert.That(built, Has.Count.GreaterThan(20));
@@ -897,7 +896,7 @@ public class UiReactiveTests
         {
             foreach (string name in ModifierNames())
             {
-                Assert.That(PropertyOf(node, name), Is.EqualTo(PropertyOf(fresh, name)), $"node {node.Id} ({node.Layout?.GetType().Name ?? "no layout"}) starts with {name} set; a widget's factory leaves what modifiers set unset");
+                Assert.That(PropertyOf(node, name), Is.EqualTo(PropertyOf(fresh, name)), $"node {node.Id} ({node.GetType().Name}) starts with {name} set; a widget's factory leaves what modifiers set unset");
             }
         }
     }
@@ -1216,7 +1215,7 @@ public class UiReactiveTests
             {
                 if (model.Flag)
                 {
-                    kept = ui.Island(static () => new UiNode()).Width(SizeSpec.Fixed(40)).SizeChanged(static change => { }).Node;
+                    kept = ui.Island(static () => new UiBlank()).Width(SizeSpec.Fixed(40)).SizeChanged(static change => { }).Node;
                 }
             }
         });
@@ -1239,7 +1238,7 @@ public class UiReactiveTests
             {
                 ui.Island(static () =>
                 {
-                    UiNode node = new UiNode();
+                    UiBlank node = new UiBlank();
                     node.Width = SizeSpec.Fixed(200);
                     return node;
                 }).Width(SizeSpec.Fixed(100));
@@ -1454,8 +1453,8 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Assert.That(split!.ChildrenIn(RxSplitLayout.Start).Select(TextOf), Is.EqualTo(new[] { "start" }));
-        Assert.That(split.ChildrenIn(RxSplitLayout.End).Select(TextOf), Is.EqualTo(new[] { "end" }));
+        Assert.That(split!.ChildrenIn(RxSplitNode.Start).Select(TextOf), Is.EqualTo(new[] { "start" }));
+        Assert.That(split.ChildrenIn(RxSplitNode.End).Select(TextOf), Is.EqualTo(new[] { "end" }));
         UiNode start = split.Children[0];
         model.Count = 1;
         rig.Rerun();
@@ -1556,8 +1555,8 @@ public class UiReactiveTests
         });
         rig.Frame();
         split = rig.Main.Root.Children[0];
-        UiNode start = split.ChildrenIn(RxSplitLayout.Start)[0];
-        UiNode end = split.ChildrenIn(RxSplitLayout.End)[0];
+        UiNode start = split.ChildrenIn(RxSplitNode.Start)[0];
+        UiNode end = split.ChildrenIn(RxSplitNode.End)[0];
         model.Throw = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
         rig.Rerun();

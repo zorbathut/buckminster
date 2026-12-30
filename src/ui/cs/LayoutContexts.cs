@@ -3,6 +3,11 @@ using System.Collections.Generic;
 
 namespace Buckminster.Ui;
 
+/// <summary>Marks a type as per-child parameters for a particular container, carried on the child as <see cref="UiNode.LayoutParams"/>. Parameters are compared by value, so they should be immutable records.</summary>
+public interface ILayoutParams
+{
+}
+
 /// <summary>What a layout sees while measuring: its node's children, as measure-only proxies, and the node's inherited values.</summary>
 public readonly struct MeasureContext
 {
@@ -92,15 +97,6 @@ public sealed class ArrangeContext
         return node.GetInherited(property);
     }
 
-    /// <summary>The tree this layout belongs to.</summary>
-    public UiRoot Root
-    {
-        get
-        {
-            return node.Root!;
-        }
-    }
-
     /// <summary>Adds <paramref name="child"/>, a detached node of the same tree or of none yet, to <paramref name="slot"/>, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.</summary>
     public LayoutChild Realize(Slot slot, UiNode child)
     {
@@ -110,7 +106,7 @@ public sealed class ArrangeContext
         return new LayoutChild(child, this);
     }
 
-    /// <summary>Repaints the arranging node: for a layout whose own <see cref="Layout.Paint"/> draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a layout can mark this, as its properties' setters are refused during it.</summary>
+    /// <summary>Repaints the arranging node: for a layout whose own <see cref="UiNode.Paint"/> draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a layout can mark this, as its properties' setters are refused during it.</summary>
     public void Repaint()
     {
         CheckOpen();

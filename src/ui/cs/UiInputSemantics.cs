@@ -32,7 +32,7 @@ public sealed partial class UiInput
         return role is SemanticRole.Button or SemanticRole.CheckBox or SemanticRole.Switch or SemanticRole.RadioButton or SemanticRole.Tab or SemanticRole.MenuItem or SemanticRole.ListItem;
     }
 
-    /// <summary>The semantics of everything on <paramref name="surface"/>, as of now: each attached root's nodes in attach order under one <see cref="SemanticRole.Window"/> node. A node is in it if it has semantics (its own <see cref="UiNode.Semantics"/> or its layout's <see cref="Layout.Describe"/>) or is focusable; other nodes are passed over and their children taken up by the nearest node that is in it. Unplaced nodes and anything under a modal are left out, and a popup sits right after the node that owns it, among that node's siblings, so it neither takes its owner's role as presentational nor sits inside its clip. Call between frames, after layout, as for drawing.</summary>
+    /// <summary>The semantics of everything on <paramref name="surface"/>, as of now: each attached root's nodes in attach order under one <see cref="SemanticRole.Window"/> node. A node is in it if it has semantics (its own <see cref="UiNode.Semantics"/> or its layout's <see cref="UiNode.Describe"/>) or is focusable; other nodes are passed over and their children taken up by the nearest node that is in it. Unplaced nodes and anything under a modal are left out, and a popup sits right after the node that owns it, among that node's siblings, so it neither takes its owner's role as presentational nor sits inside its clip. Call between frames, after layout, as for drawing.</summary>
     public SemanticTree SemanticsOf(UiSurface surface)
     {
         ArgumentNullException.ThrowIfNull(surface);

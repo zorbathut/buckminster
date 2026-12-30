@@ -12,8 +12,8 @@ public class UiStackTests
     {
         UiRoot root = UiTest.Root(300, 100);
         UiNode row = UiTest.Layer(root, Axis.Horizontal);
-        UiNode a = UiTest.Add(row, new UiBox(10, 50, 10, 20));
-        UiNode b = UiTest.Add(row, new UiBox(10, 70, 10, 20));
+        UiBox a = UiTest.Add(row, new UiBox(10, 50, 10, 20));
+        UiBox b = UiTest.Add(row, new UiBox(10, 70, 10, 20));
         b.Height = SizeSpec.Grow(1);
         root.UpdateLayout();
         Assert.That(a.Bounds, Is.EqualTo(UiTest.R(0, 0, 50, 20)));
@@ -25,9 +25,9 @@ public class UiStackTests
     {
         UiRoot root = UiTest.Root(300, 100);
         UiNode row = UiTest.Layer(root, Axis.Horizontal);
-        UiNode a = UiTest.Add(row, new UiBox(0, 0, 0, 0));
-        UiNode b = UiTest.Add(row, new UiBox(0, 0, 0, 0));
-        UiNode c = UiTest.Add(row, new UiBox(0, 100, 0, 0));
+        UiBox a = UiTest.Add(row, new UiBox(0, 0, 0, 0));
+        UiBox b = UiTest.Add(row, new UiBox(0, 0, 0, 0));
+        UiBox c = UiTest.Add(row, new UiBox(0, 100, 0, 0));
         a.Width = SizeSpec.Grow(1);
         b.Width = SizeSpec.Grow(3);
         root.UpdateLayout();
@@ -42,9 +42,9 @@ public class UiStackTests
         UiRoot root = UiTest.Root(100, 300);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         ((UiStack)column).Gap = 5;
-        UiNode a = UiTest.Add(column, new UiBox(10, 40, 10, 20));
-        UiNode b = UiTest.Add(column, new UiBox(10, 40, 10, 20));
-        UiNode c = UiTest.Add(column, new UiBox(10, 40, 10, 20));
+        UiBox a = UiTest.Add(column, new UiBox(10, 40, 10, 20));
+        UiBox b = UiTest.Add(column, new UiBox(10, 40, 10, 20));
+        UiBox c = UiTest.Add(column, new UiBox(10, 40, 10, 20));
         b.AlignInline = Align.Center;
         c.AlignInline = Align.End;
         root.UpdateLayout();
@@ -60,7 +60,7 @@ public class UiStackTests
         UiNode outer = UiTest.Layer(root, Axis.Vertical);
         UiStack panel = UiTest.Add(outer, new UiStack(Axis.Vertical));
         panel.Padding = new Thickness(5, 6, 7, 8);
-        UiNode inner = UiTest.Add(panel, new UiBox(0, 40, 0, 20));
+        UiBox inner = UiTest.Add(panel, new UiBox(0, 40, 0, 20));
         root.UpdateLayout();
         Assert.That(panel.Bounds, Is.EqualTo(UiTest.R(0, 0, 52, 34)));
         Assert.That(inner.Bounds, Is.EqualTo(UiTest.R(5, 6, 40, 20)));
@@ -71,7 +71,7 @@ public class UiStackTests
     {
         UiRoot root = UiTest.Root(300, 300);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode node = UiTest.Add(column, new UiBox(100, 200, 100, 200));
+        UiBox node = UiTest.Add(column, new UiBox(100, 200, 100, 200));
         node.Width = SizeSpec.Fixed(30);
         node.Height = SizeSpec.Fixed(40);
         root.UpdateLayout();
@@ -83,9 +83,9 @@ public class UiStackTests
     {
         UiRoot root = UiTest.Root(300, 300);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode small = UiTest.Add(column, new UiBox(0, 10, 0, 10));
+        UiBox small = UiTest.Add(column, new UiBox(0, 10, 0, 10));
         small.MinWidth = 60;
-        UiNode capped = UiTest.Add(column, new UiBox(80, 100, 0, 10));
+        UiBox capped = UiTest.Add(column, new UiBox(80, 100, 0, 10));
         capped.MaxWidth = 50;
         root.UpdateLayout();
         Assert.That(small.Bounds.Size.X, Is.EqualTo(60));
@@ -99,8 +99,8 @@ public class UiStackTests
         UiRoot root = UiTest.Root(120, 500);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
         UiStack row = UiTest.Add(page, new UiStack(Axis.Horizontal));
-        UiNode first = UiTest.Add(row, new UiMonoText("aaa bbb ccc"));
-        UiNode second = UiTest.Add(row, new UiMonoText("dd ee"));
+        UiMonoText first = UiTest.Add(row, new UiMonoText("aaa bbb ccc"));
+        UiMonoText second = UiTest.Add(row, new UiMonoText("dd ee"));
         root.UpdateLayout();
         Assert.That(second.Bounds.Size.X, Is.EqualTo(50));
         Assert.That(first.Bounds.Size.X, Is.EqualTo(70));
@@ -113,8 +113,8 @@ public class UiStackTests
     {
         UiRoot root = UiTest.Root(50, 100);
         UiNode row = UiTest.Layer(root, Axis.Horizontal);
-        UiNode a = UiTest.Add(row, new UiBox(40, 40, 10, 10));
-        UiNode b = UiTest.Add(row, new UiBox(40, 40, 10, 10));
+        UiBox a = UiTest.Add(row, new UiBox(40, 40, 10, 10));
+        UiBox b = UiTest.Add(row, new UiBox(40, 40, 10, 10));
         root.UpdateLayout();
         Assert.That(a.Bounds.Size.X, Is.EqualTo(40));
         Assert.That(b.Bounds, Is.EqualTo(UiTest.R(40, 0, 40, 10)));

@@ -6,7 +6,7 @@ using Buckminster.Input;
 
 namespace Buckminster.Ui;
 
-/// <summary>What a node is to assistive tech and to tests that find nodes by role and name: set on <see cref="UiNode.Semantics"/>, over what the node's layout says of itself (<see cref="Layout.Describe"/>), field by field. Null fields are unset, so the layout's show through. Immutable and comparable by value, so one instance can be shared.</summary>
+/// <summary>What a node is to assistive tech and to tests that find nodes by role and name: set on <see cref="UiNode.Semantics"/>, over what the node's layout says of itself (<see cref="UiNode.Describe"/>), field by field. Null fields are unset, so the layout's show through. Immutable and comparable by value, so one instance can be shared.</summary>
 public sealed record Semantics
 {
     /// <summary>The node's role; unset, the layout's, else <see cref="SemanticRole.Group"/>.</summary>

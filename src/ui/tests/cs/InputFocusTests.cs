@@ -147,7 +147,7 @@ public class UiFocusTests : UiInputFixture
         rig.Input.Update(0);
         rig.Input.PrimaryUser.Focus(b);
         // A dialog over the menu takes focus; closing it brings back the menu's remembered node.
-        Layer dialogs = rig.Root.AddLayer("dialogs", new UiNode { Layout = new UiPlaceLayout() });
+        Layer dialogs = rig.Root.AddLayer("dialogs", new UiPlace());
         dialogs.Navigation = true;
         UiNode ok = rig.Button(dialogs.Root, "ok", 100, 100);
         rig.Layout();
@@ -396,8 +396,7 @@ public class UiNavigationTests : UiInputFixture
         UiInputRig rig = Menu();
         UiScroll scroll = new UiScroll();
         UiNode viewport = rig.Box(rig.Page, scroll, 0, 0, 100, 100, HitMode.Children);
-        UiNode content = new UiNode();
-        content.Layout = new UiPlaceLayout();
+        UiPlace content = new UiPlace();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
         for (int row = 0; row < 10; row++)
@@ -505,8 +504,7 @@ public class UiFocusEdgeTests : UiInputFixture
         UiNode opener = rig.Button(rig.Page, "opener", 0, 30);
         rig.Layout();
         rig.Input.PrimaryUser.Focus(opener);
-        UiNode list = new UiNode();
-        list.Layout = new UiPlaceLayout();
+        UiPlace list = new UiPlace();
         list.Width = SizeSpec.Fixed(60);
         list.Height = SizeSpec.Fixed(60);
         list.Modal = true;
@@ -608,7 +606,7 @@ public class UiFocusEdgeTests : UiInputFixture
         Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("was dropped"));
         UiInputRig rig = Menu();
         UiNode low = rig.Button(rig.Page, "low", 0, 0);
-        Layer dialogs = rig.Root.AddLayer("dialogs", new UiNode { Layout = new UiPlaceLayout() });
+        Layer dialogs = rig.Root.AddLayer("dialogs", new UiPlace());
         dialogs.Navigation = true;
         UiNode ok = rig.Button(dialogs.Root, "ok", 100, 100);
         rig.Layout();
@@ -666,8 +664,7 @@ public class UiFocusEdgeTests : UiInputFixture
         UiInputRig rig = Menu();
         UiScroll scroll = new UiScroll();
         UiNode viewport = rig.Box(rig.Page, scroll, 0, 0, 100, 100, HitMode.Children);
-        UiNode content = new UiNode();
-        content.Layout = new UiPlaceLayout();
+        UiPlace content = new UiPlace();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
         for (int row = 0; row < 10; row++)

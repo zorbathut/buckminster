@@ -191,9 +191,9 @@ public class UiTooltipTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
-        Layer top = rig.Root.AddLayer("top", new UiNode());
+        Layer top = rig.Root.AddLayer("top", new UiBlank());
         UiNode near = rig.Box(rig.Page, 0, 0, 40, 40);
-        near.Tooltip = new Tooltip(() => new UiNode());
+        near.Tooltip = new Tooltip(() => new UiBlank());
         rig.Layout();
         Pointer finger = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
         rig.Move(10, 10, finger);
@@ -233,7 +233,7 @@ public class UiTooltipTests : UiInputFixture
         button.Behaviors.Add(new InputButton { Activated = activations.Add });
         button.Tooltip = new Tooltip(() =>
         {
-            UiNode focusable = new UiNode();
+            UiBlank focusable = new UiBlank();
             focusable.Focusable = Focusable.Navigation;
             return focusable;
         });
@@ -277,7 +277,7 @@ public class UiTooltipTests : UiInputFixture
         rig.Move(10, 10);
         for (int frame = 1; frame <= 10; frame++)
         {
-            near.Tooltip = new Tooltip(() => new UiNode());
+            near.Tooltip = new Tooltip(() => new UiBlank());
             rig.Input.Update(frame * 0.1);
         }
         Assert.That(Shown(rig), Is.Not.Null, "a fresh closure every frame, as a reactive layer sets it, doesn't restart the delay");

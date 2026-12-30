@@ -19,7 +19,7 @@ public class UiUpdateTests : UiInputFixture
 
     private static UiNode Box(UiNode parent, float width, float height)
     {
-        UiNode node = UiTest.Add(parent, null);
+        UiNode node = UiTest.Add(parent, new UiBlank());
         node.Width = SizeSpec.Fixed(width);
         node.Height = SizeSpec.Fixed(height);
         return node;
@@ -164,12 +164,12 @@ public class UiUpdateTests : UiInputFixture
     public void SizeObserver_OpeningAPopup_IsLaidOutInTheSameUpdate()
     {
         (UiRoot root, UiNode row) = Rig();
-        Layer popups = root.AddLayer("popups", new UiNode());
+        Layer popups = root.AddLayer("popups", new UiBlank());
         UiNode anchor = Box(row, 20, 10);
-        UiNode menu = new UiNode();
+        UiBlank menu = new UiBlank();
         menu.Width = SizeSpec.Fixed(40);
         menu.Height = SizeSpec.Fixed(40);
-        UiNode submenu = new UiNode();
+        UiBlank submenu = new UiBlank();
         submenu.Width = SizeSpec.Fixed(30);
         submenu.Height = SizeSpec.Fixed(30);
         popups.Open(menu, anchor, new Placement(anchor, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true));

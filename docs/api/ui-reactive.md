@@ -50,7 +50,7 @@ public sealed class UiBuilder
     /// A label showing text in the text style it inherits.
     public UiLeaf Label(string text, string file = "", int line = 0);
 
-    /// Builds into layer's root, whose children the layer then owns; the root's layout is the app's, and must have one slot.
+    /// Builds into layer's root, whose children the layer then owns; the root is the app's, and must have one slot.
     public UiLayerScope Layer(Layer layer, string file = "", int line = 0);
 
     /// A panel (the theme's panel look) stacking what's built inside along axis, with gap between items.
@@ -138,7 +138,7 @@ public readonly struct UiKeyScope
 [Obsolete("Types with embedded references are not supported in this version of your compiler.")]
 public readonly struct UiLayerScope
 {
-    /// The layer's root, whose layout is the app's.
+    /// The layer's root.
     public UiNode Node { get; }
 
     /// Closes the scope.

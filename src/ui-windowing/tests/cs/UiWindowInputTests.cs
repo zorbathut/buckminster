@@ -21,7 +21,7 @@ public class UiWindowInputTests
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         UiNode page = root.AddLayer("main", new UiStack(Axis.Vertical)).Root;
-        UiNode panel = new UiNode();
+        UiBlank panel = new UiBlank();
         panel.Height = SizeSpec.Fixed(50);
         panel.Width = SizeSpec.Grow(1);
         panel.Hit = HitMode.Self;
@@ -82,7 +82,7 @@ public class UiWindowInputTests
         List<Pointer> pointers = new List<Pointer>();
         UiNode Button(string name)
         {
-            UiNode button = new UiNode();
+            UiBlank button = new UiBlank();
             button.Height = SizeSpec.Fixed(50);
             button.Width = SizeSpec.Grow(1);
             button.Hit = HitMode.Self;
@@ -152,7 +152,7 @@ public class UiWindowInputTests
         UiWindowInput? bridge = new UiWindowInput(input, surface, window);
         UiNode Button(string name, Action? ended = null)
         {
-            UiNode button = new UiNode();
+            UiBlank button = new UiBlank();
             button.Height = SizeSpec.Fixed(50);
             button.Width = SizeSpec.Grow(1);
             button.Hit = HitMode.Self;
@@ -201,12 +201,12 @@ public class UiWindowInputTests
         dialog.Modal = true;
         Popup? popup = null;
         dialog.Behaviors.Add(new CloseOnBack(() => layer.Close(popup!)));
-        UiNode ok = new UiNode();
+        UiBlank ok = new UiBlank();
         ok.Width = SizeSpec.Fixed(20);
         ok.Height = SizeSpec.Fixed(20);
         ok.Focusable = Focusable.Navigation;
         dialog.Add(ok);
-        UiNode opener = new UiNode();
+        UiBlank opener = new UiBlank();
         page.Add(opener);
         popup = layer.Open(dialog, opener, new Placement(opener, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
@@ -304,7 +304,7 @@ public class UiWindowInputTests
         Layer layer = root.AddLayer("main", new UiStack(Axis.Vertical));
         layer.Navigation = true;
         UiNode page = layer.Root;
-        UiNode panel = new UiNode();
+        UiBlank panel = new UiBlank();
         panel.Height = SizeSpec.Fixed(50);
         panel.Width = SizeSpec.Grow(1);
         panel.Hit = HitMode.Self;
@@ -498,7 +498,7 @@ public class UiWindowInputTests
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         UiNode page = root.AddLayer("main", new UiStack(Axis.Vertical)).Root;
-        UiNode spacer = new UiNode();
+        UiBlank spacer = new UiBlank();
         spacer.Height = SizeSpec.Fixed(10);
         page.Add(spacer);
         UiStack group = new UiStack(Axis.Vertical);
@@ -507,7 +507,7 @@ public class UiWindowInputTests
         List<string> log = new List<string>();
         UiNode Button(string name)
         {
-            UiNode button = new UiNode();
+            UiBlank button = new UiBlank();
             button.Height = SizeSpec.Fixed(20);
             button.Focusable = Focusable.Navigation;
             button.Semantics = new Semantics { Role = SemanticRole.Button, Label = name };

@@ -419,7 +419,7 @@ public class UiSliderTests : UiInputFixture
     }
 }
 
-// The scroll view's bar: where it sits, what hits it, and dragging and paging.
+// The layout view's bar: where it sits, what hits it, and dragging and paging.
 [TestFixture]
 public class UiScrollBarTests : UiInputFixture
 {
@@ -428,14 +428,13 @@ public class UiScrollBarTests : UiInputFixture
     {
         UiInputRig rig = UiWidgetLooks.Rig();
         UiScroll layout = new UiScroll();
-        UiScroll scroll = layout;
-        UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
-        UiNode content = new UiNode();
+        UiWidgetLooks.Place(rig, layout, 0, 0, 100, 100);
+        UiPlace content = new UiPlace();
         content.Height = SizeSpec.Fixed(400);
-        scroll.Add(content);
+        layout.Add(content);
         rig.Layout();
         rig.Input.Update(0);
-        return (rig, scroll, layout);
+        return (rig, layout, layout);
     }
 
     [Test]
@@ -459,12 +458,11 @@ public class UiScrollBarTests : UiInputFixture
         UiInputRig rig = UiWidgetLooks.Rig();
         UiNode under = rig.Box(rig.Page, 0, 0, 200, 200);
         UiScroll layout = new UiScroll();
-        UiScroll scroll = layout;
-        UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
-        UiNode content = new UiNode();
+        UiWidgetLooks.Place(rig, layout, 0, 0, 100, 100);
+        UiBlank content = new UiBlank();
         content.Height = SizeSpec.Fixed(400);
         content.Width = SizeSpec.Fixed(20);
-        scroll.Add(content);
+        layout.Add(content);
         rig.Layout();
         UiInputRecorder below = rig.Record(under, "under", UiInputRecorder.Join.Track);
         rig.Press(50, 50);
@@ -509,7 +507,6 @@ public class UiScrollBarTests : UiInputFixture
     public void ScrollBar_LeavesPressesOnContentOverIt_ToTheContent()
     {
         (UiInputRig rig, UiNode scroll, UiScroll layout) = Scroll();
-        scroll.Children[0].Layout = new UiPlaceLayout();
         UiNode wide = rig.Box(scroll.Children[0], 0, 0, 100, 100);
         wide.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 100, 100));
         rig.Layout();
@@ -575,11 +572,10 @@ public class UiDropdownTests : UiInputFixture
         UiDropdown<int> dropdown = new UiDropdown<int>(1) { Options = Qualities };
         // In a row, so it takes the width it asks for.
         UiNode row = UiWidgetLooks.Place(rig, new UiStack(Axis.Horizontal), 10, 10, 180, 40);
-        UiNode node = dropdown;
-        row.Add(node);
+        row.Add(dropdown);
         rig.Layout();
         rig.Input.Update(0);
-        return (rig, node, dropdown);
+        return (rig, dropdown, dropdown);
     }
 
     private static void Click(UiInputRig rig, UiNode node)
@@ -599,16 +595,15 @@ public class UiDropdownTests : UiInputFixture
         UiDropdown<int> dropdown = new UiDropdown<int>(1) { Options = Qualities };
         UiNode row = UiWidgetLooks.Place(rig, new UiStack(Axis.Horizontal), 10, 10, 180, 40);
         row.Zoom = 0.5f;
-        UiNode node = dropdown;
-        node.Width = SizeSpec.Fixed(300);
-        row.Add(node);
+        dropdown.Width = SizeSpec.Fixed(300);
+        row.Add(dropdown);
         rig.Layout();
         rig.Input.Update(0);
-        Click(rig, node);
+        Click(rig, dropdown);
         UiNode list = dropdown.Popup!.Content;
-        Assert.That(list.EffectiveScale, Is.EqualTo(node.EffectiveScale));
-        Assert.That(list.AbsoluteRect.Size.X, Is.GreaterThanOrEqualTo(node.AbsoluteRect.Size.X - 0.01f));
-        Assert.That(node.AbsoluteRect.Size.X, Is.EqualTo(150).Within(0.01f));
+        Assert.That(list.EffectiveScale, Is.EqualTo(dropdown.EffectiveScale));
+        Assert.That(list.AbsoluteRect.Size.X, Is.GreaterThanOrEqualTo(dropdown.AbsoluteRect.Size.X - 0.01f));
+        Assert.That(dropdown.AbsoluteRect.Size.X, Is.EqualTo(150).Within(0.01f));
     }
 
     [Test]

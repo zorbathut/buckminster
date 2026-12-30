@@ -23,7 +23,7 @@ public class UiPinTests
     public void OnePin_PositionsAtNaturalSize()
     {
         (UiRoot root, UiNode pins) = Setup();
-        UiNode node = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
+        UiBox node = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
         node.LayoutParams = Pins(new[] { new Pin(0, null, 0, 10) }, new[] { new Pin(1, null, 1, -5) });
         root.UpdateLayout();
         Assert.That(node.Bounds, Is.EqualTo(UiTest.R(10, 175, 50, 20)));
@@ -33,9 +33,9 @@ public class UiPinTests
     public void TwoPins_SizeTheChild_AndFractionsPinCenters()
     {
         (UiRoot root, UiNode pins) = Setup();
-        UiNode stretched = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
+        UiBox stretched = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
         stretched.LayoutParams = Pins(new[] { new Pin(0, null, 0, 10), new Pin(1, null, 1, -10) }, Array.Empty<Pin>());
-        UiNode centered = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
+        UiBox centered = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
         centered.LayoutParams = Pins(new[] { new Pin(0.5f, null, 0.5f, 0) }, new[] { new Pin(0.5f, null, 0.5f, 0) });
         root.UpdateLayout();
         Assert.That(stretched.Bounds, Is.EqualTo(UiTest.R(10, 0, 280, 20)));
@@ -46,8 +46,8 @@ public class UiPinTests
     public void SiblingTarget_ResolvesAfterItsTarget()
     {
         (UiRoot root, UiNode pins) = Setup();
-        UiNode follower = UiTest.Add(pins, new UiBox(0, 30, 0, 20));
-        UiNode leader = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
+        UiBox follower = UiTest.Add(pins, new UiBox(0, 30, 0, 20));
+        UiBox leader = UiTest.Add(pins, new UiBox(0, 50, 0, 20));
         leader.LayoutParams = Pins(new[] { new Pin(0, null, 0, 20) }, Array.Empty<Pin>());
         follower.LayoutParams = Pins(new[] { new Pin(0, leader, 1, 5) }, new[] { new Pin(0, leader, 1, 0) });
         root.UpdateLayout();
@@ -58,8 +58,8 @@ public class UiPinTests
     public void CycleClosingPin_IsRefusedNamingTheChain()
     {
         (UiRoot _, UiNode pins) = Setup();
-        UiNode a = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
-        UiNode b = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
+        UiBox a = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
+        UiBox b = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
         a.LayoutParams = Pins(new[] { new Pin(0, b, 1, 0) }, Array.Empty<Pin>());
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => b.LayoutParams = Pins(new[] { new Pin(0, a, 1, 0) }, Array.Empty<Pin>()))!;
         Assert.That(error.Message, Does.Contain($"{b.Id} -> {a.Id} -> {b.Id}"));
@@ -71,8 +71,8 @@ public class UiPinTests
     {
         (UiRoot root, UiNode pins) = Setup();
         UiStack holder = UiTest.Add(pins, new UiStack(Axis.Vertical));
-        UiNode nested = UiTest.Add(holder, new UiBox(0, 10, 0, 10));
-        UiNode node = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
+        UiBox nested = UiTest.Add(holder, new UiBox(0, 10, 0, 10));
+        UiBox node = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
         Assert.Throws<InvalidOperationException>(() => node.LayoutParams = Pins(new[] { new Pin(0, nested, 1, 0) }, Array.Empty<Pin>()));
     }
 
@@ -111,10 +111,10 @@ public class UiPinEdgeTests
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(300, 100);
         UiNode pins = PinRoot(root);
-        UiNode minimap = UiTest.Add(pins, new UiBox(0, 50, 0, 10));
-        UiNode compass = UiTest.Add(pins, new UiBox(0, 20, 0, 10));
+        UiBox minimap = UiTest.Add(pins, new UiBox(0, 50, 0, 10));
+        UiBox compass = UiTest.Add(pins, new UiBox(0, 20, 0, 10));
         compass.LayoutParams = PinTo(minimap);
-        UiNode clock = UiTest.Add(pins, new UiBox(0, 20, 0, 10));
+        UiBox clock = UiTest.Add(pins, new UiBox(0, 20, 0, 10));
         root.UpdateLayout();
         pins.Remove(minimap);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"child {compass.Id} pins to node {minimap.Id}, which is no longer its sibling"));
@@ -129,12 +129,12 @@ public class UiPinEdgeTests
     {
         UiRoot root = UiTest.Root(300, 100);
         UiNode pins = PinRoot(root);
-        UiNode a = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
-        UiNode b = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
+        UiBox a = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
+        UiBox b = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
         a.LayoutParams = PinTo(b);
         pins.Remove(b);
         b.LayoutParams = PinTo(a);
-        UiNode c = UiTest.Leaf(root, new UiBox(0, 10, 0, 10));
+        UiBox c = UiTest.Leaf(root, new UiBox(0, 10, 0, 10));
         c.LayoutParams = PinTo(a);
         pins.Add(c);
         Assert.Throws<InvalidOperationException>(() => pins.Add(b));

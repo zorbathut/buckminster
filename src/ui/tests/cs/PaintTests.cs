@@ -27,17 +27,9 @@ internal sealed record class UiRectPainter(Rect2F Rect) : Painter
 }
 
 // Paints one box wider than any node it sits in, with its own paint clipped to the node: a scrolled line of text.
-internal sealed class UiClippedContent : Layout
+internal class UiClippedContent : UiNode
 {
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    public override bool ClipsContent
+    protected internal override bool ClipsContent
     {
         get
         {
@@ -45,21 +37,21 @@ internal sealed class UiClippedContent : Layout
         }
     }
 
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         return new Extent(0, 0);
     }
 
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         return new ExtentHeight(0, 0, null);
     }
 
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
     }
 
-    public override void Paint(PaintContext context, Vector2F size)
+    protected override void Paint(PaintContext context, Vector2F size)
     {
         context.Box(new Rect2F(new Vector2F(-50, 0), new Vector2F(300, size.Y)), Color.Linear(13, 0, 0, 1), 0, 0, default);
     }
@@ -107,7 +99,7 @@ public class UiPaintTests
         return Color.Linear(red, 0, 0, 1);
     }
 
-    private static UiNode Probe(UiNode parent, float width, float height, float shade)
+    private static UiPaintProbe Probe(UiNode parent, float width, float height, float shade)
     {
         UiPaintProbe probe = new UiPaintProbe(width, height);
         probe.Shade = shade;
@@ -119,7 +111,7 @@ public class UiPaintTests
     {
         UiRoot root = UiTest.Root(200, 100);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode node = Probe(column, 50, 20, 0);
+        UiPaintProbe node = Probe(column, 50, 20, 0);
         node.Padding = new Thickness(5, 6, 7, 8);
         node.Painter = new PainterBox(Color.White, 0, 0, Color.White);
         Gather(root);
@@ -136,13 +128,13 @@ public class UiPaintTests
         UiNode first = UiTest.Layer(root, Axis.Vertical);
         UiPaintCounter counter = new UiPaintCounter();
         first.Painter = new UiCountingPainter(counter, Red(1));
-        UiNode x = Probe(first, 10, 10, 2);
+        UiPaintProbe x = Probe(first, 10, 10, 2);
         x.Painter = new UiCountingPainter(counter, Red(3));
-        UiNode y = Probe(first, 10, 10, 5);
+        UiPaintProbe y = Probe(first, 10, 10, 5);
         y.Painter = new UiCountingPainter(counter, Red(4));
         Layer second = root.AddLayer("second", new UiStack(Axis.Vertical));
         second.Root.Painter = new UiCountingPainter(counter, Red(6));
-        UiNode popup = UiTest.Leaf(root, new UiPaintProbe(10, 10) { Shade = 8 });
+        UiPaintProbe popup = UiTest.Leaf(root, new UiPaintProbe(10, 10) { Shade = 8 });
         root.Layers[0].Open(popup, x, new Placement(x, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         float[] reds = Quads(Gather(root)).Select(vertex => vertex.Fill.R).ToArray();
         Assert.That(reds, Is.EqualTo(new float[] { 1, 3, 2, 4, 5, 8, 6 }));
@@ -154,12 +146,12 @@ public class UiPaintTests
         UiRoot root = UiTest.Root(100, 100);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiPaintCounter counter = new UiPaintCounter();
-        UiNode skipper = UiTest.Add(column, new UiProbeLayout { PlaceChildren = false, OnArrange = context => context.Children(Slot.Children)[0].Skip() });
-        UiNode skipped = UiTest.Add(skipper, null);
+        UiProbe skipper = UiTest.Add(column, new UiProbe { PlaceChildren = false, OnArrange = context => context.Children(Slot.Children)[0].Skip() });
+        UiNode skipped = UiTest.Add(skipper, new UiBlank());
         skipped.Painter = new UiCountingPainter(counter, Red(1));
-        UiNode detached = new UiNode();
+        UiBlank detached = new UiBlank();
         detached.Painter = new UiCountingPainter(counter, Red(2));
-        UiNode removed = Probe(column, 10, 10, 3);
+        UiPaintProbe removed = Probe(column, 10, 10, 3);
         Assert.That(Quads(Gather(root)).Select(vertex => vertex.Fill.R), Does.Contain(3f));
         column.Remove(removed);
         List<UiBatch> batches = Gather(root);
@@ -173,7 +165,7 @@ public class UiPaintTests
         UiRoot root = UiTest.Root(200, 100);
         Layer layer = root.AddLayer("main", new UiPin());
         UiPaintCounter counter = new UiPaintCounter();
-        UiNode node = Probe(layer.Root, 40, 20, 0);
+        UiPaintProbe node = Probe(layer.Root, 40, 20, 0);
         node.Painter = new UiCountingPainter(counter, Red(1));
         node.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 30) }, new[] { new Pin(0, null, 0, 10) });
         Gather(root);
@@ -196,25 +188,43 @@ public class UiPaintTests
     {
         UiRoot root = UiTest.Root(200, 100);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode a = Probe(column, 10, 10, 0);
-        UiNode b = Probe(column, 10, 10, 0);
-        UiPaintProbe probeA = (UiPaintProbe)a.Layout!;
-        UiPaintProbe probeB = (UiPaintProbe)b.Layout!;
+        UiPaintProbe a = Probe(column, 10, 10, 0);
+        UiPaintProbe b = Probe(column, 10, 10, 0);
         Gather(root);
-        (int measures, int arranges) = (probeA.Measures, probeA.Arranges);
-        probeA.Shade = 1;
+        (int measures, int arranges) = (a.Measures, a.Arranges);
+        a.Shade = 1;
         Gather(root);
-        Assert.That((probeA.Paints, probeB.Paints), Is.EqualTo((2, 1)));
-        Assert.That((probeA.Measures, probeA.Arranges), Is.EqualTo((measures, arranges)));
+        Assert.That((a.Paints, b.Paints), Is.EqualTo((2, 1)));
+        Assert.That((a.Measures, a.Arranges), Is.EqualTo((measures, arranges)));
+    }
+
+    // A kind that only paints, on the engine's blank.
+    private sealed class PaintingBlank : UiBlank
+    {
+        public int Paints { get; private set; }
+
+        protected override void Paint(PaintContext context, Vector2F size)
+        {
+            Paints++;
+        }
     }
 
     [Test]
-    public void Repaint_PaddingLayoutAndAncestorDirection_RepaintTheContent()
+    public void AKindOfBlank_Paints()
+    {
+        UiRoot root = UiTest.Root(200, 100);
+        PaintingBlank node = UiTest.Add(UiTest.Layer(root, Axis.Vertical), new PaintingBlank { Width = SizeSpec.Fixed(20), Height = SizeSpec.Fixed(20) });
+        Gather(root);
+        Assert.That(node.Paints, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Repaint_PaddingAndAncestorDirection_RepaintTheContent()
     {
         UiRoot root = UiTest.Root(200, 100);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiStack group = UiTest.Add(column, new UiStack(Axis.Vertical));
-        UiNode node = Probe(group, 10, 10, 0);
+        UiPaintProbe node = Probe(group, 10, 10, 0);
         Gather(root);
         node.Padding = new Thickness(1, 2, 3, 4);
         Gather(root);
@@ -222,9 +232,6 @@ public class UiPaintTests
         group.Direction = Direction.Rtl;
         Gather(root);
         Assert.That(node.DrawList.Single().Rect.Min, Is.EqualTo(new Vector2F(3, 2)), "an ancestor's direction mirrors the padding the content paints inside");
-        node.Layout = new UiPaintProbe(10, 10) { Shade = 0.5f };
-        Gather(root);
-        Assert.That(node.DrawList.Single().Fill.R, Is.EqualTo(0.5f), "a new layout paints its own content");
     }
 
     // The node keeps its size throughout (it is fixed), so only the failure itself can say its content must change.
@@ -242,11 +249,11 @@ public class UiPaintTests
         Assert.That(node.DrawList, Has.Count.EqualTo(1));
         probe.ThrowInArrange = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {node.Id}'s layout"));
-        UiTest.Add(node, null);
+        UiTest.Add(node, new UiBlank());
         Gather(root);
         Assert.That(node.DrawList, Is.Empty, "a failed layout's content isn't drawn");
         probe.ThrowInArrange = false;
-        UiTest.Add(node, null);
+        UiTest.Add(node, new UiBlank());
         Gather(root);
         Assert.That(node.DrawList, Has.Count.EqualTo(1), "recovering through a child change repaints the content");
     }
@@ -257,7 +264,7 @@ public class UiPaintTests
         UiRoot root = UiTest.Root(200, 100);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiPaintCounter counter = new UiPaintCounter();
-        UiNode node = Probe(column, 10, 10, 0);
+        UiPaintProbe node = Probe(column, 10, 10, 0);
         node.Painter = new UiCountingPainter(counter, Red(1));
         Gather(root);
         node.Painter = new UiCountingPainter(counter, Red(1));
@@ -275,18 +282,18 @@ public class UiPaintTests
         UiRoot root = UiTest.Root(200, 100);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiStack group = UiTest.Add(column, new UiStack(Axis.Vertical));
-        UiNode inheriting = Probe(group, 10, 10, 0);
-        UiNode own = Probe(group, 10, 10, 0);
+        UiPaintProbe inheriting = Probe(group, 10, 10, 0);
+        UiPaintProbe own = Probe(group, 10, 10, 0);
         own.SetInherited(shade, 5);
-        UiNode outside = Probe(column, 10, 10, 0);
+        UiPaintProbe outside = Probe(column, 10, 10, 0);
         Gather(root);
-        int measures = ((UiPaintProbe)inheriting.Layout!).Measures;
+        int measures = inheriting.Measures;
         group.SetInherited(shade, 1);
         Gather(root);
-        Assert.That(((UiPaintProbe)inheriting.Layout!).Paints, Is.EqualTo(2));
-        Assert.That(((UiPaintProbe)own.Layout!).Paints, Is.EqualTo(1));
-        Assert.That(((UiPaintProbe)outside.Layout!).Paints, Is.EqualTo(1));
-        Assert.That(((UiPaintProbe)inheriting.Layout!).Measures, Is.EqualTo(measures));
+        Assert.That(inheriting.Paints, Is.EqualTo(2));
+        Assert.That(own.Paints, Is.EqualTo(1));
+        Assert.That(outside.Paints, Is.EqualTo(1));
+        Assert.That(inheriting.Measures, Is.EqualTo(measures));
     }
 
     [Test]
@@ -295,9 +302,9 @@ public class UiPaintTests
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(200, 100);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode mutating = Probe(column, 10, 10, 0);
-        ((UiPaintProbe)mutating.Layout!).OnPaint = context => context.Node.Padding = new Thickness(1, 1, 1, 1);
-        UiNode sibling = Probe(column, 10, 10, 0);
+        UiPaintProbe mutating = Probe(column, 10, 10, 0);
+        mutating.OnPaint = context => context.Node.Padding = new Thickness(1, 1, 1, 1);
+        UiPaintProbe sibling = Probe(column, 10, 10, 0);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {mutating.Id} failed to paint") && record.Message.Contains("paint must not change anything"));
         Gather(root);
         Assert.That(mutating.Padding, Is.Null);
@@ -313,8 +320,8 @@ public class UiPaintTests
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiStack failing = UiTest.Add(column, new UiStack(Axis.Vertical));
         failing.Painter = new UiThrowingPainter();
-        UiNode child = Probe(failing, 10, 10, 0);
-        UiNode sibling = Probe(column, 10, 10, 0);
+        UiPaintProbe child = Probe(failing, 10, 10, 0);
+        UiPaintProbe sibling = Probe(column, 10, 10, 0);
         UiPaintProbe content = new UiPaintProbe(10, 10);
         content.OnPaint = context => throw new InvalidOperationException("probe throws");
         UiNode throwingContent = UiTest.Add(column, content);
@@ -339,13 +346,13 @@ public class UiPaintTests
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         bool refusedInArrange = false;
         bool refusedInPaint = false;
-        UiTest.Add(column, new UiProbeLayout
+        UiTest.Add(column, new UiProbe
         {
             OnArrange = context =>
             {
                 try
                 {
-                    context.Root.Paint();
+                    root.Paint();
                 }
                 catch (InvalidOperationException)
                 {
@@ -353,8 +360,8 @@ public class UiPaintTests
                 }
             },
         });
-        UiNode painting = Probe(column, 10, 10, 0);
-        ((UiPaintProbe)painting.Layout!).OnPaint = context =>
+        UiPaintProbe painting = Probe(column, 10, 10, 0);
+        painting.OnPaint = context =>
         {
             try
             {
@@ -397,7 +404,7 @@ public class UiPaintTests
     {
         UiRoot root = UiTest.Root(200, 200);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode field = UiTest.Add(column, new UiClippedContent());
+        UiClippedContent field = UiTest.Add(column, new UiClippedContent());
         field.Width = SizeSpec.Fixed(60);
         field.Height = SizeSpec.Fixed(20);
         Assert.That(QuadOf(Gather(root), 13).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(60, 20))));
@@ -470,8 +477,8 @@ public class UiPaintTests
         UiScroll scroll = UiTest.Add(column, new UiScroll());
         scroll.Width = SizeSpec.Fixed(50);
         scroll.Height = SizeSpec.Fixed(30);
-        UiNode button = Probe(scroll, 40, 20, 1);
-        Layer popups = root.AddLayer("popups", new UiNode());
+        UiPaintProbe button = Probe(scroll, 40, 20, 1);
+        Layer popups = root.AddLayer("popups", new UiBlank());
         popups.Open(UiTest.Leaf(root, new UiPaintProbe(80, 80) { Shade = 2 }), button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         Assert.That(QuadOf(Gather(root), 2).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(200, 200))));
     }
@@ -495,7 +502,7 @@ public class UiPaintTests
     {
         UiRoot root = UiTest.Root(100, 100);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode node = UiTest.Add(column, null);
+        UiNode node = UiTest.Add(column, new UiBlank());
         node.Width = SizeSpec.Fixed(10);
         node.Height = SizeSpec.Fixed(10);
         node.Painter = new PainterBox(Color.Linear(4, -0.5f, 1, 0.5f), 0, 0, Color.Linear(1, 1, 1, 0.25f));
@@ -510,7 +517,7 @@ public class UiPaintTests
     {
         Rect2F rect = new Rect2F(new Vector2F(5.03f, 7.5f), new Vector2F(11, 12.97f));
         UiRoot root = UiTest.Root(100, 100);
-        UiNode node = UiTest.Add(UiTest.Layer(root, Axis.Vertical), null);
+        UiNode node = UiTest.Add(UiTest.Layer(root, Axis.Vertical), new UiBlank());
         node.Width = SizeSpec.Fixed(50);
         node.Height = SizeSpec.Fixed(50);
         node.Painter = new UiRectPainter(rect);
@@ -530,11 +537,11 @@ public class UiPaintTests
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(100, 100);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode inverted = UiTest.Add(column, null);
+        UiNode inverted = UiTest.Add(column, new UiBlank());
         inverted.Width = SizeSpec.Fixed(10);
         inverted.Height = SizeSpec.Fixed(10);
         inverted.Painter = new UiRectPainter(new Rect2F(new Vector2F(5, 0), new Vector2F(4, 10)));
-        UiNode empty = UiTest.Add(column, null);
+        UiNode empty = UiTest.Add(column, new UiBlank());
         empty.Width = SizeSpec.Fixed(10);
         empty.Height = SizeSpec.Fixed(10);
         empty.Painter = new UiRectPainter(new Rect2F(new Vector2F(5, 5), new Vector2F(5, 5)));
