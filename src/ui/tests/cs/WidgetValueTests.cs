@@ -84,11 +84,11 @@ internal static class UiWidgetLooks
 [TestFixture]
 public class UiCheckBoxTests : UiInputFixture
 {
-    private static (UiInputRig Rig, UiNode Node, LayoutCheck Check) CheckBox(bool navigation = false)
+    private static (UiInputRig Rig, UiNode Node, UiCheckBox Check) CheckBox(bool navigation = false)
     {
         UiInputRig rig = UiWidgetLooks.Rig(navigation);
-        LayoutCheck check = new LayoutCheck();
-        UiNode node = UiWidgetLooks.Place(rig, Widgets.CheckBox(check), 0, 0, 60, 20);
+        UiCheckBox check = new UiCheckBox();
+        UiNode node = UiWidgetLooks.Place(rig, check, 0, 0, 60, 20);
         rig.Layout();
         rig.Input.Update(0);
         return (rig, node, check);
@@ -97,7 +97,7 @@ public class UiCheckBoxTests : UiInputFixture
     [Test]
     public void CheckBox_AClickAndAcceptToggleIt()
     {
-        (UiInputRig rig, UiNode _, LayoutCheck check) = CheckBox(navigation: true);
+        (UiInputRig rig, UiNode _, UiCheckBox check) = CheckBox(navigation: true);
         rig.Press(40, 10);
         rig.Release(40, 10);
         Assert.That(check.Checked.Value, Is.True, "a click anywhere on the row");
@@ -112,7 +112,7 @@ public class UiCheckBoxTests : UiInputFixture
     [Test]
     public void CheckBox_Controlled_ShowsItsProposalUntilTheEcho()
     {
-        (UiInputRig rig, UiNode _, LayoutCheck check) = CheckBox();
+        (UiInputRig rig, UiNode _, UiCheckBox check) = CheckBox();
         check.Checked.Controlled = true;
         List<bool> asked = new List<bool>();
         check.Checked.UserChanged = (value, revision) => asked.Add(value);
@@ -128,7 +128,7 @@ public class UiCheckBoxTests : UiInputFixture
     [Test]
     public void CheckBox_Checking_RepaintsTheIndicatorWithoutMeasuringAgain()
     {
-        (UiInputRig rig, UiNode node, LayoutCheck check) = CheckBox();
+        (UiInputRig rig, UiNode node, UiCheckBox check) = CheckBox();
         Assert.That(UiWidgetLooks.Fills(node), Is.EqualTo(new[] { UiWidgetLooks.Off }));
         check.Checked.Value = true;
         Assert.That(node.IsWidthMeasured, Is.True);
@@ -139,7 +139,7 @@ public class UiCheckBoxTests : UiInputFixture
     [Test]
     public void CheckBox_Disabled_NeverTogglesAndShowsItsDisabledIndicator()
     {
-        (UiInputRig rig, UiNode node, LayoutCheck check) = CheckBox(navigation: true);
+        (UiInputRig rig, UiNode node, UiCheckBox check) = CheckBox(navigation: true);
         node.Enabled = false;
         rig.Press(5, 5);
         rig.Release(5, 5);
@@ -152,7 +152,7 @@ public class UiCheckBoxTests : UiInputFixture
     public void CheckBox_IsACheckBoxNamedByItsLabel_InTheRightToLeftCorner()
     {
         using FontLibrary fonts = new FontLibrary();
-        (UiInputRig rig, UiNode node, LayoutCheck check) = CheckBox();
+        (UiInputRig rig, UiNode node, UiCheckBox check) = CheckBox();
         rig.Root.Fonts = fonts;
         node.Add(new UiLabel("Sound"));
         check.Checked.Value = true;
@@ -182,7 +182,7 @@ public class UiRadioTests : UiInputFixture
         string[] values = ["a", "b", "c"];
         UiNode[] buttons = values.Select(value =>
         {
-            UiNode button = Widgets.Radio(new LayoutRadio<string>(group, value));
+            UiNode button = new UiRadio<string>(group, value);
             node.Add(button);
             return button;
         }).ToArray();
@@ -194,7 +194,7 @@ public class UiRadioTests : UiInputFixture
 
     private static bool[] Checked(UiNode[] buttons)
     {
-        return buttons.Select(button => ((LayoutRadio<string>)button.Layout!).IsChecked).ToArray();
+        return buttons.Select(button => ((UiRadio<string>)button).IsChecked).ToArray();
     }
 
     [Test]
@@ -245,11 +245,11 @@ public class UiRadioTests : UiInputFixture
         (UiInputRig rig, RadioGroup<string> group, UiNode[] buttons, UiNode _, UiNode _) = Group("b");
         UiNode groupNode = group.Node!;
         groupNode.Remove(buttons[1]);
-        UiNode again = Widgets.Radio(new LayoutRadio<string>(group, "b"));
+        UiNode again = new UiRadio<string>(group, "b");
         groupNode.Add(again);
         rig.Layout();
-        Assert.That(((LayoutRadio<string>)again.Layout!).IsChecked, Is.True);
-        Assert.That(((LayoutRadio<string>)buttons[1].Layout!).IsChecked, Is.False, "outside its group's node, a button shows nothing");
+        Assert.That(((UiRadio<string>)again).IsChecked, Is.True);
+        Assert.That(((UiRadio<string>)buttons[1]).IsChecked, Is.False, "outside its group's node, a button shows nothing");
         Assert.Throws<InvalidOperationException>(() => Widgets.RadioGroup(new UiStack(Axis.Vertical), group), "a group binds once");
     }
 
@@ -270,11 +270,11 @@ public class UiRadioTests : UiInputFixture
 public class UiSliderTests : UiInputFixture
 {
     // A slider 110 wide: its thumb (10) travels 100, so x = 5 + value * 100 over the range 0..1.
-    private static (UiInputRig Rig, UiNode Node, LayoutSlider Slider) Slider(bool navigation = false)
+    private static (UiInputRig Rig, UiNode Node, UiSlider Slider) Slider(bool navigation = false)
     {
         UiInputRig rig = UiWidgetLooks.Rig(navigation);
-        LayoutSlider slider = new LayoutSlider();
-        UiNode node = UiWidgetLooks.Place(rig, Widgets.Slider(slider), 0, 0, 110, 10);
+        UiSlider slider = new UiSlider();
+        UiNode node = UiWidgetLooks.Place(rig, slider, 0, 0, 110, 10);
         rig.Layout();
         rig.Input.Update(0);
         return (rig, node, slider);
@@ -283,7 +283,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_APressOnTheThumbKeepsItsGrip_OneOnTheTrackJumps_AndEachDragCommitsOnce()
     {
-        (UiInputRig rig, UiNode _, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode _, UiSlider slider) = Slider();
         List<double> committed = new List<double>();
         slider.Value.Committed = committed.Add;
         rig.Press(8, 5);
@@ -301,7 +301,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_AnotherButtonDuringADrag_Reverts()
     {
-        (UiInputRig rig, UiNode _, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode _, UiSlider slider) = Slider();
         rig.Press(5, 5);
         rig.Move(55, 5);
         rig.Press(55, 5, MouseButton.Right);
@@ -313,7 +313,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_LeftAndRightStep_MirroredRightToLeft_WhileUpAndDownNavigate()
     {
-        (UiInputRig rig, UiNode node, LayoutSlider slider) = Slider(navigation: true);
+        (UiInputRig rig, UiNode node, UiSlider slider) = Slider(navigation: true);
         UiNode below = rig.Button(rig.Page, "below", 0, 50);
         rig.Layout();
         slider.Range = new SliderRange(0, 10, 1);
@@ -340,7 +340,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_KeepsItsValueAsSet_AndAppliesItCoerced()
     {
-        (UiInputRig _, UiNode _, LayoutSlider slider) = Slider();
+        (UiInputRig _, UiNode _, UiSlider slider) = Slider();
         slider.Value.Value = 7.3;
         slider.Range = new SliderRange(0, 5, 2);
         Assert.That((slider.Value.Value, slider.AppliedValue), Is.EqualTo((7.3, 5.0)), "Max is reachable off the steps");
@@ -353,7 +353,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_ByTouch_DragsOnlyAlongItsTrack()
     {
-        (UiInputRig rig, UiNode _, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode _, UiSlider slider) = Slider();
         Pointer finger = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
         rig.Press(5, 5, pointer: finger);
         rig.Move(5, 40, pointer: finger);
@@ -369,7 +369,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_ASecondTouchWaitsOutTheFirstsDrag()
     {
-        (UiInputRig rig, UiNode _, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode _, UiSlider slider) = Slider();
         List<double> committed = new List<double>();
         slider.Value.Committed = committed.Add;
         Pointer first = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
@@ -387,7 +387,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_AssistiveTechSetsAndStepsIt()
     {
-        (UiInputRig rig, UiNode node, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode node, UiSlider slider) = Slider();
         slider.Range = new SliderRange(0, 10, 2);
         rig.Input.Perform(node, SemanticAction.SetValue, 5, "");
         Assert.That(slider.Value.Value, Is.EqualTo(6), "an assistive value is coerced like the user's");
@@ -400,7 +400,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_TheThumbHoversAndPressesOnItsOwn()
     {
-        (UiInputRig rig, UiNode node, LayoutSlider _) = Slider();
+        (UiInputRig rig, UiNode node, UiSlider _) = Slider();
         rig.Move(80, 5);
         Assert.That(UiWidgetLooks.Fills(node), Does.Contain(UiWidgetLooks.Thumb).And.Not.Contain(UiWidgetLooks.ThumbHovered), "over the track, not the thumb");
         rig.Move(5, 5);
@@ -529,8 +529,8 @@ public class UiProgressTests : UiInputFixture
     public void Progress_FillsFromTheInlineStart_Clamped()
     {
         UiInputRig rig = UiWidgetLooks.Rig();
-        LayoutProgress progress = new LayoutProgress { Max = 10, Value = 4 };
-        UiNode node = UiWidgetLooks.Place(rig, Widgets.Progress(progress), 0, 0, 100, 10);
+        UiProgress progress = new UiProgress { Max = 10, Value = 4 };
+        UiNode node = UiWidgetLooks.Place(rig, progress, 0, 0, 100, 10);
         rig.Layout();
         Assert.That(UiWidgetLooks.RectOf(node, UiWidgetLooks.Fill), Is.EqualTo(UiTest.R(0, 0, 40, 10)));
         node.Direction = Direction.Rtl;
@@ -567,15 +567,15 @@ public class UiDropdownTests : UiInputFixture
 
     private static readonly DropdownOption<int>[] Qualities = [new DropdownOption<int>(0, "Low"), new DropdownOption<int>(1, "Medium"), new DropdownOption<int>(2, "Very high")];
 
-    private (UiInputRig Rig, UiNode Node, LayoutDropdown<int> Dropdown) Dropdown(bool navigation = false)
+    private (UiInputRig Rig, UiNode Node, UiDropdown<int> Dropdown) Dropdown(bool navigation = false)
     {
         UiInputRig rig = UiWidgetLooks.Rig(navigation);
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
-        LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
+        UiDropdown<int> dropdown = new UiDropdown<int>(1) { Options = Qualities };
         // In a row, so it takes the width it asks for.
         UiNode row = UiWidgetLooks.Place(rig, new UiStack(Axis.Horizontal), 10, 10, 180, 40);
-        UiNode node = Widgets.Dropdown(dropdown);
+        UiNode node = dropdown;
         row.Add(node);
         rig.Layout();
         rig.Input.Update(0);
@@ -596,10 +596,10 @@ public class UiDropdownTests : UiInputFixture
         UiInputRig rig = UiWidgetLooks.Rig(false);
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
-        LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
+        UiDropdown<int> dropdown = new UiDropdown<int>(1) { Options = Qualities };
         UiNode row = UiWidgetLooks.Place(rig, new UiStack(Axis.Horizontal), 10, 10, 180, 40);
         row.Zoom = 0.5f;
-        UiNode node = Widgets.Dropdown(dropdown);
+        UiNode node = dropdown;
         node.Width = SizeSpec.Fixed(300);
         row.Add(node);
         rig.Layout();
@@ -614,7 +614,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_OpensItsOptions_AndChoosingSetsTheValueAndCloses()
     {
-        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, UiDropdown<int> dropdown) = Dropdown();
         Click(rig, node);
         Popup popup = dropdown.Popup!;
         Assert.That(popup, Is.Not.Null);
@@ -628,7 +628,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_AnOutsidePressOrBackClosesIt_ChoosingNothing()
     {
-        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown(navigation: true);
+        (UiInputRig rig, UiNode node, UiDropdown<int> dropdown) = Dropdown(navigation: true);
         Click(rig, node);
         rig.Press(190, 190);
         rig.Release(190, 190);
@@ -649,7 +649,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_ItsListGoesWithIt_HoweverItGoes()
     {
-        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, UiDropdown<int> dropdown) = Dropdown();
         Click(rig, node);
         node.Enabled = false;
         rig.Input.Update(0.1);
@@ -672,7 +672,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_AssistiveTechExpandsAndCollapsesIt()
     {
-        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, UiDropdown<int> dropdown) = Dropdown();
         rig.Input.Perform(node, SemanticAction.Expand, 0, "");
         Assert.That(dropdown.IsOpen, Is.True);
         rig.Layout();
@@ -684,7 +684,7 @@ public class UiDropdownTests : UiInputFixture
     [RequiresCoreClr]
     public void Dropdown_AnEqualOptionsList_AllocatesNothing()
     {
-        LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
+        UiDropdown<int> dropdown = new UiDropdown<int>(1) { Options = Qualities };
         List<DropdownOption<int>> same = Qualities.ToList();
         dropdown.Options = same;
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -695,7 +695,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_MeasuresToItsWidestLabel_AndShowsNothingForAnUnknownValue()
     {
-        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, UiDropdown<int> dropdown) = Dropdown();
         float width = node.Bounds.Size.X;
         dropdown.Value.Value = 0;
         rig.Layout();
@@ -713,7 +713,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_AChangeToItsOptionsWhileOpen_RebuildsTheList()
     {
-        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, UiDropdown<int> dropdown) = Dropdown();
         Click(rig, node);
         dropdown.Options = Qualities.Take(2).ToArray();
         Assert.That(dropdown.Popup!.Content.Children, Has.Count.EqualTo(2));
@@ -722,7 +722,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_IsAButtonWithItsChoiceAsValue_ExpandedWhileOpen()
     {
-        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, UiDropdown<int> dropdown) = Dropdown();
         node.Semantics = new Semantics { Label = "Quality" };
         SemanticNode described = rig.Input.SemanticsOf(rig.Surface).Get(SemanticRole.Button, "Quality");
         Assert.That((described.Value, described.Expanded), Is.EqualTo(("Medium", (bool?)false)));

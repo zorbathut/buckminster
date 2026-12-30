@@ -3,8 +3,8 @@ using Buckminster.Input;
 
 namespace Buckminster.Ui;
 
-/// <summary>A progress bar: a track filled from the inline start as far as <see cref="Value"/> goes from <see cref="Min"/> to <see cref="Max"/>. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from <see cref="Style"/> in its node's interaction state. Set a node up as one with <see cref="Widgets.Progress"/>.</summary>
-public sealed class LayoutProgress : Layout
+/// <summary>A progress bar: a track filled from the inline start as far as <see cref="Value"/> goes from <see cref="Min"/> to <see cref="Max"/>. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from <see cref="PartsStyle"/> in its node's interaction state.</summary>
+public class UiProgress : UiNode
 {
     private double value;
     private double min;
@@ -60,7 +60,7 @@ public sealed class LayoutProgress : Layout
     }
 
     /// <summary>The parts' look, or null (the default) for the theme's (<see cref="Theme.Progress"/>).</summary>
-    public StyleProgress? Style
+    public StyleProgress? PartsStyle
     {
         get
         {
@@ -72,22 +72,20 @@ public sealed class LayoutProgress : Layout
             {
                 return;
             }
-            value?.Validate("a progress bar's Style", Owner?.Root);
-            Set(ref style, value, Invalidation.Measure, nameof(Style));
+            value?.Validate("a progress bar's PartsStyle", Root);
+            Set(ref style, value, Invalidation.Measure, nameof(PartsStyle));
         }
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
+    protected override void ValidateRoot(UiRoot root)
     {
-        get
-        {
-            return null;
-        }
+        base.ValidateRoot(root);
+        style?.Validate("a progress bar's PartsStyle", root);
     }
 
     /// <inheritdoc/>
-    public override bool MeasuresWithoutChildren
+    protected override bool MeasuresWithoutChildren
     {
         get
         {
@@ -96,28 +94,28 @@ public sealed class LayoutProgress : Layout
     }
 
     /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
-        return new Extent(0, EffectiveStyle.Width);
+        return new Extent(0, EffectiveParts.Width);
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        float thickness = EffectiveStyle.Thickness;
+        float thickness = EffectiveParts.Thickness;
         return new ExtentHeight(thickness, thickness, null);
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         // It has no slots, so no children to place.
     }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2F size)
+    protected override void Paint(PaintContext context, Vector2F size)
     {
-        StyleProgress look = EffectiveStyle;
+        StyleProgress look = EffectiveParts;
         BoxState state = context.Node.State;
         bool rtl = context.Node.EffectiveDirection == Direction.Rtl;
         WidgetParts.Paint(context, Rect2F.FromMinSize(Vector2F.Zero, size), look.Track, state);
@@ -126,18 +124,17 @@ public sealed class LayoutProgress : Layout
     }
 
     /// <inheritdoc/>
-    public override Semantics? Describe()
+    protected internal override Semantics? Describe()
     {
         double top = Math.Max(min, max);
         return new Semantics { Role = SemanticRole.ProgressIndicator, Range = new SemanticRange(Math.Clamp(value, min, top), min, top, 0) };
     }
 
-    private StyleProgress EffectiveStyle
+    private StyleProgress EffectiveParts
     {
         get
         {
-            UiNode node = Owner ?? throw new InvalidOperationException("UI progress bar: measured or painted with no node.");
-            return style ?? node.Root!.Theme.Progress;
+            return style ?? Root!.Theme.Progress;
         }
     }
 

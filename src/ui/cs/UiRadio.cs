@@ -4,7 +4,7 @@ using Buckminster.Input;
 
 namespace Buckminster.Ui;
 
-/// <summary>A set of radio buttons that one value chooses between: the group holds the value, and each button (<see cref="LayoutRadio{T}"/>) is checked while it equals the button's own. Bind it to the node its buttons sit inside with <see cref="Widgets.RadioGroup"/>; that node becomes a focus scope assistive tech sees as a radio group, and while focus is on one of its buttons, an arrow along <see cref="Axis"/> moves focus to the next button and chooses it. At the last button, or across the axis, arrows navigate out as usual, and focus arriving from outside chooses nothing.</summary>
+/// <summary>A set of radio buttons that one value chooses between: the group holds the value, and each button (<see cref="UiRadio{T}"/>) is checked while it equals the button's own. Bind it to the node its buttons sit inside with <see cref="Widgets.RadioGroup"/>; that node becomes a focus scope assistive tech sees as a radio group, and while focus is on one of its buttons, an arrow along <see cref="Axis"/> moves focus to the next button and chooses it. At the last button, or across the axis, arrows navigate out as usual, and focus arriving from outside chooses nothing.</summary>
 public sealed class RadioGroup<T>
 {
     // The value as the group's node publishes it to the buttons inside, which repaints them (and whatever else inside inherits it) when it changes. A per-group descriptor, so groups never see each other's values.
@@ -84,9 +84,9 @@ public sealed class RadioGroup<T>
         {
             return;
         }
-        List<(UiNode Button, LayoutRadio<T> Layout)> buttons = new List<(UiNode, LayoutRadio<T>)>();
+        List<UiRadio<T>> buttons = new List<UiRadio<T>>();
         Collect(node, buttons);
-        int at = buttons.FindIndex(button => Contains(button.Button, focused));
+        int at = buttons.FindIndex(button => Contains(button, focused));
         if (at < 0)
         {
             return;
@@ -94,12 +94,12 @@ public sealed class RadioGroup<T>
         // At either end the arrow isn't the group's, so navigation carries it out.
         for (int index = at + step; index >= 0 && index < buttons.Count; index += step)
         {
-            (UiNode button, LayoutRadio<T> layout) = buttons[index];
+            UiRadio<T> button = buttons[index];
             if (button.IsPlaced && button.IsEnabled && button.Focusable != Focusable.None)
             {
                 nav.Use();
                 nav.User.Focus(button);
-                Value.Propose(layout.Value);
+                Value.Propose(button.Value);
                 return;
             }
         }
@@ -116,13 +116,13 @@ public sealed class RadioGroup<T>
     }
 
     // The group's own buttons in tree order (a nested group's are its own).
-    private void Collect(UiNode at, List<(UiNode, LayoutRadio<T>)> buttons)
+    private void Collect(UiNode at, List<UiRadio<T>> buttons)
     {
         foreach (UiNode child in at.Children)
         {
-            if (child.Layout is LayoutRadio<T> radio && radio.Group == this)
+            if (child is UiRadio<T> radio && radio.Group == this)
             {
-                buttons.Add((child, radio));
+                buttons.Add(radio);
             }
             Collect(child, buttons);
         }
@@ -143,8 +143,8 @@ public sealed class RadioGroup<T>
     private sealed record class Selection(T Value);
 }
 
-/// <summary>A radio button: an indicator at the inline start, then at most one content child (its label, or anything). It is checked while its <see cref="Group"/>'s value equals its <see cref="Value"/>, as long as it sits inside the group's node, and activating anywhere on it (a primary press released over it, or Accept) chooses its value. It paints the indicator from <see cref="Style"/> in its node's interaction state. Set a node up as one with <see cref="Widgets.Radio"/>.</summary>
-public sealed class LayoutRadio<T> : Layout
+/// <summary>A radio button: an indicator at the inline start, then at most one content child (its label, or anything). It is checked while its <see cref="Group"/>'s value equals its <see cref="Value"/>, as long as it sits inside the group's node, and activating anywhere on it (a primary press released over it, or Accept) chooses its value. It paints the indicator from <see cref="PartsStyle"/> in its node's interaction state.</summary>
+public class UiRadio<T> : UiNode
 {
     private readonly InputButton behavior;
     private RadioGroup<T>? group;
@@ -152,8 +152,11 @@ public sealed class LayoutRadio<T> : Layout
     private StyleIndicator? style;
 
     /// <summary>A radio button choosing <paramref name="value"/> in <paramref name="group"/>.</summary>
-    public LayoutRadio(RadioGroup<T>? group, T value)
+    public UiRadio(RadioGroup<T>? group, T value)
     {
+        StyleSlot = StyleSlot.Radio;
+        Hit = HitMode.Self;
+        Focusable = Focusable.Navigation;
         this.group = group;
         this.value = value;
         behavior = new InputButton { Activated = Choose };
@@ -186,7 +189,7 @@ public sealed class LayoutRadio<T> : Layout
     }
 
     /// <summary>The indicator's look, or null (the default) for the theme's (<see cref="Theme.RadioParts"/>).</summary>
-    public StyleIndicator? Style
+    public StyleIndicator? PartsStyle
     {
         get
         {
@@ -198,8 +201,8 @@ public sealed class LayoutRadio<T> : Layout
             {
                 return;
             }
-            value?.Validate("a radio button's Style", Owner?.Root);
-            Set(ref style, value, Invalidation.Measure, nameof(Style));
+            value?.Validate("a radio button's PartsStyle", Root);
+            Set(ref style, value, Invalidation.Measure, nameof(PartsStyle));
         }
     }
 
@@ -208,12 +211,19 @@ public sealed class LayoutRadio<T> : Layout
     {
         get
         {
-            return group != null && Owner is UiNode node && group.Shows(node, value);
+            return group != null && group.Shows(this, value);
         }
     }
 
     /// <inheritdoc/>
-    public override InputBehavior? Behavior
+    protected override void ValidateRoot(UiRoot root)
+    {
+        base.ValidateRoot(root);
+        style?.Validate("a radio button's PartsStyle", root);
+    }
+
+    /// <inheritdoc/>
+    protected internal override InputBehavior? OwnBehavior
     {
         get
         {
@@ -222,71 +232,59 @@ public sealed class LayoutRadio<T> : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return null;
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Slot.Content);
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<Slot> Slots
+    protected override Extent MeasureWidth(MeasureContext context)
     {
-        get
-        {
-            return [Slot.Content];
-        }
+        return IndicatorRow.MeasureWidth(context, EffectiveParts);
     }
 
     /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        return IndicatorRow.MeasureWidth(context, EffectiveStyle);
+        return IndicatorRow.MeasureHeight(context, width, EffectiveParts);
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
-        return IndicatorRow.MeasureHeight(context, width, EffectiveStyle);
+        IndicatorRow.Arrange(context, size, EffectiveParts);
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Paint(PaintContext context, Vector2F size)
     {
-        IndicatorRow.Arrange(context, size, EffectiveStyle);
+        IndicatorRow.Paint(context, size, EffectiveParts, IsChecked);
     }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2F size)
-    {
-        IndicatorRow.Paint(context, size, EffectiveStyle, IsChecked);
-    }
-
-    /// <inheritdoc/>
-    public override Semantics? Describe()
+    protected internal override Semantics? Describe()
     {
         return new Semantics { Role = SemanticRole.RadioButton, Toggled = IsChecked ? SemanticToggled.True : SemanticToggled.False };
     }
 
-    private StyleIndicator EffectiveStyle
+    private StyleIndicator EffectiveParts
     {
         get
         {
-            UiNode node = Owner ?? throw new InvalidOperationException("UI radio button: measured or painted with no node.");
-            return style ?? node.Root!.Theme.RadioParts;
+            return style ?? Root!.Theme.RadioParts;
         }
     }
 
     private void Choose(UiUser user)
     {
-        if (group == null || Owner is not UiNode node)
+        if (group == null)
         {
             return;
         }
-        if (group.Node == null || !Contains(group.Node, node))
+        if (group.Node == null || !Contains(group.Node, this))
         {
-            Log.ErrorOnce($"UI radio button: node {node.Id} isn't inside its group's node, so it shows unchecked and chooses nothing; put it inside the node its RadioGroup is bound to.", "ui", this);
+            Log.ErrorOnce($"UI radio button: node {Id} isn't inside its group's node, so it shows unchecked and chooses nothing; put it inside the node its RadioGroup is bound to.", "ui", this);
             return;
         }
         if (!EqualityComparer<T>.Default.Equals(group.Value.Value, value))

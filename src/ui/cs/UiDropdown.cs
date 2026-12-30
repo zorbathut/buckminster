@@ -9,8 +9,8 @@ namespace Buckminster.Ui;
 /// <summary>One choice in a dropdown: the value it chooses, and the label it shows.</summary>
 public readonly record struct DropdownOption<T>(T Value, string Label);
 
-/// <summary>A dropdown: it shows the label of the option its <see cref="Value"/> chooses, then an arrow, and activating it (a primary press released over it, or Accept) opens a list of its <see cref="Options"/> below it, in a popup in its own layer. Choosing an option there sets the value and closes the list; a press outside the list, or Back, closes it without choosing. Opened by navigation, focus starts on the chosen option. It has no children: it measures to its widest label, so choosing never resizes it, and sets its text in the style and ink its node gives it. Assistive tech sees a button with the chosen label as its value, expanded while the list is open. Set a node up as one with <see cref="Widgets.Dropdown"/>.</summary>
-public sealed class LayoutDropdown<T> : Layout
+/// <summary>A dropdown: it shows the label of the option its <see cref="Value"/> chooses, then an arrow, and activating it (a primary press released over it, or Accept) opens a list of its <see cref="Options"/> below it, in a popup in its own layer. Choosing an option there sets the value and closes the list; a press outside the list, or Back, closes it without choosing. Opened by navigation, focus starts on the chosen option. It has no children: it measures to its widest label, so choosing never resizes it, and sets its text in the style and ink its node gives it. Assistive tech sees a button with the chosen label as its value, expanded while the list is open.</summary>
+public class UiDropdown<T> : UiNode
 {
     private readonly DropdownInput behavior;
     private readonly TextGlyphCache labelGlyphs = new TextGlyphCache();
@@ -23,10 +23,13 @@ public sealed class LayoutDropdown<T> : Layout
     private readonly List<(UiNode Item, T Value)> items = new List<(UiNode, T)>();
 
     /// <summary>A dropdown choosing <paramref name="initial"/>, with no options yet.</summary>
-    public LayoutDropdown(T initial)
+    public UiDropdown(T initial)
     {
+        StyleSlot = StyleSlot.Dropdown;
+        Hit = HitMode.Self;
+        Focusable = Focusable.Navigation;
         behavior = new DropdownInput(this);
-        Value = new UserValue<T>(initial, () => Owner?.Root?.Input?.Time, value => value, apply =>
+        Value = new UserValue<T>(initial, () => Root?.Input?.Time, value => value, apply =>
         {
             Change(nameof(Value), Invalidation.Paint, apply);
             MarkItems();
@@ -88,7 +91,7 @@ public sealed class LayoutDropdown<T> : Layout
     }
 
     /// <summary>The arrow's look, or null (the default) for the theme's (<see cref="Theme.DropdownParts"/>).</summary>
-    public StyleDropdown? Style
+    public StyleDropdown? PartsStyle
     {
         get
         {
@@ -100,8 +103,8 @@ public sealed class LayoutDropdown<T> : Layout
             {
                 return;
             }
-            value?.Validate("a dropdown's Style");
-            Set(ref style, value, Invalidation.Measure, nameof(Style));
+            value?.Validate("a dropdown's PartsStyle");
+            Set(ref style, value, Invalidation.Measure, nameof(PartsStyle));
         }
     }
 
@@ -140,7 +143,7 @@ public sealed class LayoutDropdown<T> : Layout
     }
 
     /// <inheritdoc/>
-    public override InputBehavior? Behavior
+    protected internal override InputBehavior? OwnBehavior
     {
         get
         {
@@ -149,16 +152,7 @@ public sealed class LayoutDropdown<T> : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    /// <inheritdoc/>
-    public override bool MeasuresWithoutChildren
+    protected override bool MeasuresWithoutChildren
     {
         get
         {
@@ -167,7 +161,7 @@ public sealed class LayoutDropdown<T> : Layout
     }
 
     /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         TextSetting setting = Setting;
         float widest = 0;
@@ -180,14 +174,14 @@ public sealed class LayoutDropdown<T> : Layout
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         TextSetting setting = Setting;
         // The tallest line of any option beside the arrow, so choosing never resizes it, as its width doesn't change either.
-        TextMetrics tallest = Line(setting, EffectiveStyle.Arrow);
+        TextMetrics tallest = Line(setting, EffectiveParts.Arrow);
         foreach (DropdownOption<T> option in options)
         {
-            TextMetrics line = Line(setting, EffectiveStyle.Arrow + option.Label);
+            TextMetrics line = Line(setting, EffectiveParts.Arrow + option.Label);
             if (line.Height > tallest.Height)
             {
                 tallest = line;
@@ -197,18 +191,18 @@ public sealed class LayoutDropdown<T> : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         // It has no slots, so no children to place.
     }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2F size)
+    protected override void Paint(PaintContext context, Vector2F size)
     {
         TextSetting setting = Setting;
         bool rtl = context.Node.EffectiveDirection == Direction.Rtl;
         Color ink = setting.Ink(null, context.Node);
-        string arrow = EffectiveStyle.Arrow;
+        string arrow = EffectiveParts.Arrow;
         float arrowWidth = LineWidth(setting, arrow);
         float labelWidth = Math.Max(0, size.X - ArrowSpan(setting));
         labelGlyphs.Paint(context, new Vector2F(WidgetParts.PhysicalX(0, labelWidth, size.X, rtl), 0), Label, setting, labelWidth, TextAlign.Start, ink);
@@ -219,7 +213,7 @@ public sealed class LayoutDropdown<T> : Layout
     }
 
     /// <inheritdoc/>
-    public override Semantics? Describe()
+    protected internal override Semantics? Describe()
     {
         return new Semantics { Role = SemanticRole.Button, Value = Label, Expanded = IsOpen };
     }
@@ -254,30 +248,28 @@ public sealed class LayoutDropdown<T> : Layout
         items.Clear();
     }
 
-    // The list is open only while its dropdown can still hear it: placed, enabled and still this layout's node, with the popup still open. Checked after every input update, so however the dropdown went (removed, hidden, disabled, its layout replaced), its list goes with it.
+    // The list is open only while its dropdown can still hear it: placed and enabled, with the popup still open. Checked after every input update, so however the dropdown went (removed, hidden, disabled), its list goes with it.
     private void CheckOpen(UiInput input)
     {
         if (popup == null)
         {
             return;
         }
-        UiNode owner = popup.Owner;
         if (!popup.Layer.PopupList.Contains(popup))
         {
             Forget();
         }
-        else if (Owner != owner || !owner.IsPlaced || !owner.IsEnabled)
+        else if (!IsPlaced || !IsEnabled)
         {
             Close();
         }
     }
 
-    private StyleDropdown EffectiveStyle
+    private StyleDropdown EffectiveParts
     {
         get
         {
-            UiNode node = Owner ?? throw new InvalidOperationException("UI dropdown: measured or painted with no node.");
-            return style ?? node.Root!.Theme.DropdownParts;
+            return style ?? Root!.Theme.DropdownParts;
         }
     }
 
@@ -290,8 +282,7 @@ public sealed class LayoutDropdown<T> : Layout
     {
         get
         {
-            UiNode node = Owner ?? throw new InvalidOperationException("UI dropdown: measured or painted with no node.");
-            return TextSetting.Resolve(node, null, null, null, null);
+            return TextSetting.Resolve(this, null, null, null, null);
         }
     }
 
@@ -304,7 +295,7 @@ public sealed class LayoutDropdown<T> : Layout
     // The arrow and the gap before it.
     private float ArrowSpan(TextSetting setting)
     {
-        StyleDropdown look = EffectiveStyle;
+        StyleDropdown look = EffectiveParts;
         return look.Arrow.Length == 0 ? 0 : look.Gap + LineWidth(setting, look.Arrow);
     }
 
@@ -315,7 +306,7 @@ public sealed class LayoutDropdown<T> : Layout
         {
             Forget();
         }
-        if (popup != null || Owner is not UiNode node || node.Top().RootInfo is not RootInfo placed)
+        if (popup != null || Top().RootInfo is not RootInfo placed)
         {
             // Expected: an activation arriving as the list opened, or after the dropdown left the tree.
             return;
@@ -327,17 +318,17 @@ public sealed class LayoutDropdown<T> : Layout
         list.Hit = HitMode.Self;
         list.NavEdge = NavEdge.Wrap;
         // In the node's own units, which the list, a popup targeting it, takes.
-        list.MinWidth = node.Size.X;
+        list.MinWidth = Size.X;
         list.Behaviors.Add(new ListInput(this));
         BuildItems(list);
-        popup = placed.Layer.Open(list, node, new Placement(node, PlacementSide.Bottom, Align.Start, Vector2F.Zero, Flip: true, Clamp: true));
+        popup = placed.Layer.Open(list, this, new Placement(this, PlacementSide.Bottom, Align.Start, Vector2F.Zero, Flip: true, Clamp: true));
         popup.OutsidePress = pointer =>
         {
             Close();
             // The press that closes the list does nothing else.
             return false;
         };
-        watched = node.Root!.Input;
+        watched = Root!.Input;
         if (watched != null)
         {
             watched.Updated += CheckOpen;
@@ -392,10 +383,10 @@ public sealed class LayoutDropdown<T> : Layout
     // A button's activation opens the list, and assistive tech can open and close it.
     private sealed class DropdownInput : InputBehavior
     {
-        private readonly LayoutDropdown<T> dropdown;
+        private readonly UiDropdown<T> dropdown;
         private readonly InputButton button;
 
-        public DropdownInput(LayoutDropdown<T> dropdown)
+        public DropdownInput(UiDropdown<T> dropdown)
         {
             this.dropdown = dropdown;
             button = new InputButton { Activated = dropdown.Open };
@@ -434,9 +425,9 @@ public sealed class LayoutDropdown<T> : Layout
     // Back inside the open list closes it.
     private sealed class ListInput : InputBehavior
     {
-        private readonly LayoutDropdown<T> dropdown;
+        private readonly UiDropdown<T> dropdown;
 
-        public ListInput(LayoutDropdown<T> dropdown)
+        public ListInput(UiDropdown<T> dropdown)
         {
             this.dropdown = dropdown;
         }

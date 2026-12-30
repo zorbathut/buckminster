@@ -7,8 +7,8 @@ namespace Buckminster.Ui;
 // The builder's vocabulary, each call a widget (Widget) like any an app writes: made once by a static create function from the call's arguments, then given this run's values.
 public sealed partial class UiBuilder
 {
-    // A widget's layout and its controlled value.
-    private sealed record Valued<TPart, TValue>(TPart Part, UiValue<TValue> Value) where TPart : class;
+    // A widget's node and its controlled value.
+    private sealed record Valued<TNode, TValue>(TNode Node, UiValue<TValue> Value) where TNode : UiNode;
 
     private sealed record RadioGroupParts<T>(UiStack Stack, RadioGroup<T> Group, UiValue<T> Value);
 
@@ -88,8 +88,8 @@ public sealed partial class UiBuilder
     {
         UiWidget<UiValue<bool>> box = Widget(static (UiWidgetContext context) =>
         {
-            LayoutCheck check = new LayoutCheck();
-            return (Widgets.CheckBox(check), context.Value(check.Checked));
+            UiCheckBox node = new UiCheckBox();
+            return (node, context.Value(node.Checked));
         }, file, line);
         box.State.Set(value, changed);
         return box.Open(null);
@@ -116,10 +116,10 @@ public sealed partial class UiBuilder
     public UiScope Radio<T>(T value, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         RadioGroup<T> group = Enclosing<RadioGroup<T>>();
-        UiWidget<LayoutRadio<T>> radio = Widget((group, value), static (UiWidgetContext context, in (RadioGroup<T> Group, T Value) args) =>
+        UiWidget<UiRadio<T>> radio = Widget((group, value), static (UiWidgetContext context, in (RadioGroup<T> Group, T Value) args) =>
         {
-            LayoutRadio<T> layout = new LayoutRadio<T>(args.Group, args.Value);
-            return (Widgets.Radio(layout), layout);
+            UiRadio<T> node = new UiRadio<T>(args.Group, args.Value);
+            return (node, node);
         }, file, line);
         radio.State.Group = group;
         radio.State.Value = value;
@@ -129,12 +129,12 @@ public sealed partial class UiBuilder
     /// <summary>A slider over <paramref name="range"/> showing <paramref name="value"/>, controlled as <see cref="CheckBox"/> is: <paramref name="changed"/> hears every step of a drag.</summary>
     public UiLeaf Slider(double value, SliderRange range, Action<double> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<Valued<LayoutSlider, double>> slider = Widget(static (UiWidgetContext context) =>
+        UiWidget<Valued<UiSlider, double>> slider = Widget(static (UiWidgetContext context) =>
         {
-            LayoutSlider layout = new LayoutSlider();
-            return (Widgets.Slider(layout), new Valued<LayoutSlider, double>(layout, context.Value(layout.Value)));
+            UiSlider node = new UiSlider();
+            return (node, new Valued<UiSlider, double>(node, context.Value(node.Value)));
         }, file, line);
-        slider.State.Part.Range = range;
+        slider.State.Node.Range = range;
         slider.State.Value.Set(value, changed);
         return slider.Leaf();
     }
@@ -142,10 +142,10 @@ public sealed partial class UiBuilder
     /// <summary>A progress bar showing <paramref name="value"/> between <paramref name="min"/> and <paramref name="max"/>.</summary>
     public UiLeaf Progress(double value, double min, double max, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<LayoutProgress> progress = Widget(static (UiWidgetContext context) =>
+        UiWidget<UiProgress> progress = Widget(static (UiWidgetContext context) =>
         {
-            LayoutProgress layout = new LayoutProgress();
-            return (Widgets.Progress(layout), layout);
+            UiProgress node = new UiProgress();
+            return (node, node);
         }, file, line);
         progress.State.Min = min;
         progress.State.Max = max;
@@ -156,12 +156,12 @@ public sealed partial class UiBuilder
     /// <summary>A dropdown choosing among <paramref name="options"/>, showing <paramref name="value"/>, controlled as <see cref="CheckBox"/> is. An equal options list each run costs nothing.</summary>
     public UiLeaf Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<Valued<LayoutDropdown<T>, T>> dropdown = Widget(value, static (UiWidgetContext context, in T value) =>
+        UiWidget<Valued<UiDropdown<T>, T>> dropdown = Widget(value, static (UiWidgetContext context, in T value) =>
         {
-            LayoutDropdown<T> layout = new LayoutDropdown<T>(value);
-            return (Widgets.Dropdown(layout), new Valued<LayoutDropdown<T>, T>(layout, context.Value(layout.Value)));
+            UiDropdown<T> node = new UiDropdown<T>(value);
+            return (node, new Valued<UiDropdown<T>, T>(node, context.Value(node.Value)));
         }, file, line);
-        dropdown.State.Part.Options = options;
+        dropdown.State.Node.Options = options;
         dropdown.State.Value.Set(value, changed);
         return dropdown.Leaf();
     }

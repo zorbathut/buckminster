@@ -470,27 +470,6 @@ public abstract class Layout
     protected internal virtual void ValidateChildParams(UiNode child, ILayoutParams parameters);
 }
 
-/// A check box: an indicator at the inline start, checked or not, then at most one content child (its label, or anything), which activating anywhere on the node toggles: a primary press released over it, or Accept. It paints the indicator from Style in its node's interaction state, so the whole row's hover, press and disabled reach it. Set a node up as one with CheckBox.
-public sealed class LayoutCheck : Layout
-{
-    /// An unchecked check box.
-    public LayoutCheck();
-    public InputBehavior? Behavior { get; }
-
-    /// Whether it is checked, which the user toggles and the app may set too.
-    public UserValue<bool> Checked { get; }
-    public Type? ParamsType { get; }
-    public IReadOnlyList<Slot> Slots { get; }
-
-    /// The indicator's look, or null (the default) for the theme's (CheckBoxParts).
-    public StyleIndicator? Style { get; set; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override Semantics? Describe();
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2F size);
-}
-
 /// A layout's handle on one child: its layout parameters, its measurements, and, while arranging, where it goes.
 public readonly struct LayoutChild
 {
@@ -545,124 +524,6 @@ public readonly struct LayoutChildren
 
     /// The child at index.
     public LayoutChild this[int index] { get; }
-}
-
-/// A dropdown: it shows the label of the option its Value chooses, then an arrow, and activating it (a primary press released over it, or Accept) opens a list of its Options below it, in a popup in its own layer. Choosing an option there sets the value and closes the list; a press outside the list, or Back, closes it without choosing. Opened by navigation, focus starts on the chosen option. It has no children: it measures to its widest label, so choosing never resizes it, and sets its text in the style and ink its node gives it. Assistive tech sees a button with the chosen label as its value, expanded while the list is open. Set a node up as one with Dropdown.
-public sealed class LayoutDropdown<T> : Layout
-{
-    /// A dropdown choosing initial, with no options yet.
-    public LayoutDropdown(T initial);
-    public InputBehavior? Behavior { get; }
-
-    /// Whether its list is open.
-    public bool IsOpen { get; }
-
-    /// The label of the option the value chooses; empty if none does.
-    public string Label { get; }
-    public bool MeasuresWithoutChildren { get; }
-
-    /// The options, in the order the list shows them. Setting an equal list changes nothing; a different one while the list is open rebuilds it.
-    public IReadOnlyList<DropdownOption<T>> Options { get; set; }
-    public Type? ParamsType { get; }
-
-    /// The arrow's look, or null (the default) for the theme's (DropdownParts).
-    public StyleDropdown? Style { get; set; }
-
-    /// The value chosen, which the user changes by choosing an option and the app may set too. Kept as set: a value no option has shows no label, so options and value can be set in either order.
-    public UserValue<T> Value { get; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-
-    /// Closes the list, if it is open, choosing nothing.
-    public void Close();
-    public override Semantics? Describe();
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2F size);
-}
-
-/// A progress bar: a track filled from the inline start as far as Value goes from Min to Max. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from Style in its node's interaction state. Set a node up as one with Progress.
-public sealed class LayoutProgress : Layout
-{
-    public LayoutProgress();
-
-    /// How full it shows, 0 to 1.
-    public double Fraction { get; }
-
-    /// The value at which it is full. Finite; default 1.
-    public double Max { get; set; }
-    public bool MeasuresWithoutChildren { get; }
-
-    /// The value at which it is empty. Finite; default 0.
-    public double Min { get; set; }
-    public Type? ParamsType { get; }
-
-    /// The parts' look, or null (the default) for the theme's (Progress).
-    public StyleProgress? Style { get; set; }
-
-    /// How far along it is. Finite; default 0.
-    public double Value { get; set; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override Semantics? Describe();
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2F size);
-}
-
-/// A radio button: an indicator at the inline start, then at most one content child (its label, or anything). It is checked while its Group's value equals its Value, as long as it sits inside the group's node, and activating anywhere on it (a primary press released over it, or Accept) chooses its value. It paints the indicator from Style in its node's interaction state. Set a node up as one with Radio.
-public sealed class LayoutRadio<T> : Layout
-{
-    /// A radio button choosing value in group.
-    public LayoutRadio(RadioGroup<T>? group, T value);
-    public InputBehavior? Behavior { get; }
-
-    /// The group it chooses in; null for none, which leaves it unchecked and inert.
-    public RadioGroup<T>? Group { get; set; }
-
-    /// Whether it shows as checked: inside its group's node, with the group's value its own.
-    public bool IsChecked { get; }
-    public Type? ParamsType { get; }
-    public IReadOnlyList<Slot> Slots { get; }
-
-    /// The indicator's look, or null (the default) for the theme's (RadioParts).
-    public StyleIndicator? Style { get; set; }
-
-    /// The value it chooses.
-    public T Value { get; set; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override Semantics? Describe();
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2F size);
-}
-
-/// A horizontal slider: a thumb along a track, filled from the inline start to the thumb, choosing a number in Range. It has no children.
-public sealed class LayoutSlider : Layout
-{
-    /// A slider from 0 to 1, continuous, at 0.
-    public LayoutSlider();
-
-    /// The value shown: Value clamped to Range and snapped to its step.
-    public double AppliedValue { get; }
-    public InputBehavior? Behavior { get; }
-    public bool MeasuresWithoutChildren { get; }
-
-    /// How far Page Up and Page Down move it; null (the default) for a tenth of the range, but at least a step. Finite and positive.
-    public double? PageStep { get; set; }
-    public Type? ParamsType { get; }
-
-    /// The bounds and step. Min and Max finite with Min no more than Max; Step finite and non-negative. Default 0 to 1, continuous. Changing it never changes Value, only what it applies as.
-    public SliderRange Range { get; set; }
-
-    /// The parts' look, or null (the default) for the theme's (SliderParts).
-    public StyleSlider? Style { get; set; }
-
-    /// The value, which the user changes by dragging or stepping and the app may set too. Kept as set; what shows is AppliedValue. The user's changes are always in range and on a step.
-    public UserValue<double> Value { get; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override Semantics? Describe();
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2F size);
 }
 
 /// What a layout sees while measuring: its node's children, as measure-only proxies, and the node's inherited values.
@@ -1064,7 +925,7 @@ public sealed class Popup
     public Placement Placement { get; set; }
 }
 
-/// A set of radio buttons that one value chooses between: the group holds the value, and each button (LayoutRadio) is checked while it equals the button's own. Bind it to the node its buttons sit inside with RadioGroup; that node becomes a focus scope assistive tech sees as a radio group, and while focus is on one of its buttons, an arrow along Axis moves focus to the next button and chooses it. At the last button, or across the axis, arrows navigate out as usual, and focus arriving from outside chooses nothing.
+/// A set of radio buttons that one value chooses between: the group holds the value, and each button (UiRadio) is checked while it equals the button's own. Bind it to the node its buttons sit inside with RadioGroup; that node becomes a focus scope assistive tech sees as a radio group, and while focus is on one of its buttons, an arrow along Axis moves focus to the next button and chooses it. At the last button, or across the axis, arrows navigate out as usual, and focus arriving from outside chooses nothing.
 public sealed class RadioGroup<T>
 {
     /// A group choosing initial, which may match none of its buttons.
@@ -1299,7 +1160,7 @@ public sealed class StyleBox : IEquatable<StyleBox>
     public StyleText? Text { get; set; }
 }
 
-/// A dropdown's own parts (LayoutDropdown): the arrow after its label. Its box is a node look (Dropdown), and so are its list's (DropdownList, DropdownItem).
+/// A dropdown's own parts (UiDropdown): the arrow after its label. Its box is a node look (Dropdown), and so are its list's (DropdownList, DropdownItem).
 public sealed class StyleDropdown : IEquatable<StyleDropdown>
 {
     public StyleDropdown();
@@ -1311,7 +1172,7 @@ public sealed class StyleDropdown : IEquatable<StyleDropdown>
     public float Gap { get; set; }
 }
 
-/// A check box's or radio button's indicator (LayoutCheck, LayoutRadio): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks On over Off.
+/// A check box's or radio button's indicator (UiCheckBox, UiRadio): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks On over Off.
 public sealed class StyleIndicator : IEquatable<StyleIndicator>
 {
     public StyleIndicator();
@@ -1353,7 +1214,7 @@ public sealed class StyleLook : IEquatable<StyleLook>
     public Color? Ink { get; set; }
 }
 
-/// A progress bar's parts (LayoutProgress): a track, and a fill from its start as far as the value goes. Both take the node's interaction state.
+/// A progress bar's parts (UiProgress): a track, and a fill from its start as far as the value goes. Both take the node's interaction state.
 public sealed class StyleProgress : IEquatable<StyleProgress>
 {
     public StyleProgress();
@@ -1389,7 +1250,7 @@ public sealed class StyleScrollBar : IEquatable<StyleScrollBar>
     public StyleBox Track { get; set; }
 }
 
-/// A slider's parts (LayoutSlider): a track across its width, the fill from its start to the thumb, and the thumb. The track and fill take the node's interaction state; the thumb its own, pressed while dragged and hovered while a pointer is over it.
+/// A slider's parts (UiSlider): a track across its width, the fill from its start to the thumb, and the thumb. The track and fill take the node's interaction state; the thumb its own, pressed while dragged and hovered while a pointer is over it.
 public sealed class StyleSlider : IEquatable<StyleSlider>
 {
     public StyleSlider();
@@ -1633,6 +1494,59 @@ public sealed class Tooltip : IEquatable<Tooltip>
 
     /// The text shown, or null for built content.
     public string? Text { get; }
+}
+
+/// A check box: an indicator at the inline start, checked or not, then at most one content child (its label, or anything), which activating anywhere on the node toggles: a primary press released over it, or Accept. It paints the indicator from PartsStyle in its node's interaction state, so the whole row's hover, press and disabled reach it.
+public class UiCheckBox : UiNode
+{
+    /// An unchecked check box.
+    public UiCheckBox();
+
+    /// Whether it is checked, which the user toggles and the app may set too.
+    public UserValue<bool> Checked { get; }
+    protected internal InputBehavior? OwnBehavior { get; }
+
+    /// The indicator's look, or null (the default) for the theme's (CheckBoxParts).
+    public StyleIndicator? PartsStyle { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots);
+    protected internal override Semantics? Describe();
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void Paint(PaintContext context, Vector2F size);
+    protected override void ValidateRoot(UiRoot root);
+}
+
+/// A dropdown: it shows the label of the option its Value chooses, then an arrow, and activating it (a primary press released over it, or Accept) opens a list of its Options below it, in a popup in its own layer. Choosing an option there sets the value and closes the list; a press outside the list, or Back, closes it without choosing. Opened by navigation, focus starts on the chosen option. It has no children: it measures to its widest label, so choosing never resizes it, and sets its text in the style and ink its node gives it. Assistive tech sees a button with the chosen label as its value, expanded while the list is open.
+public class UiDropdown<T> : UiNode
+{
+    /// A dropdown choosing initial, with no options yet.
+    public UiDropdown(T initial);
+
+    /// Whether its list is open.
+    public bool IsOpen { get; }
+
+    /// The label of the option the value chooses; empty if none does.
+    public string Label { get; }
+    protected bool MeasuresWithoutChildren { get; }
+
+    /// The options, in the order the list shows them. Setting an equal list changes nothing; a different one while the list is open rebuilds it.
+    public IReadOnlyList<DropdownOption<T>> Options { get; set; }
+    protected internal InputBehavior? OwnBehavior { get; }
+
+    /// The arrow's look, or null (the default) for the theme's (DropdownParts).
+    public StyleDropdown? PartsStyle { get; set; }
+
+    /// The value chosen, which the user changes by choosing an option and the app may set too. Kept as set: a value no option has shows no label, so options and value can be set in either order.
+    public UserValue<T> Value { get; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+
+    /// Closes the list, if it is open, choosing nothing.
+    public void Close();
+    protected internal override Semantics? Describe();
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void Paint(PaintContext context, Vector2F size);
 }
 
 /// Lays children out left to right (start to end), wrapping to a new line when the next one doesn't fit. Each child takes its natural width capped by the line's width; a line is as tall as its tallest child.
@@ -2083,6 +1997,61 @@ public class UiPin : UiNode
     protected override void ValidateChildParams(UiNode child, ILayoutParams parameters);
 }
 
+/// A progress bar: a track filled from the inline start as far as Value goes from Min to Max. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from PartsStyle in its node's interaction state.
+public class UiProgress : UiNode
+{
+    public UiProgress();
+
+    /// How full it shows, 0 to 1.
+    public double Fraction { get; }
+
+    /// The value at which it is full. Finite; default 1.
+    public double Max { get; set; }
+    protected bool MeasuresWithoutChildren { get; }
+
+    /// The value at which it is empty. Finite; default 0.
+    public double Min { get; set; }
+
+    /// The parts' look, or null (the default) for the theme's (Progress).
+    public StyleProgress? PartsStyle { get; set; }
+
+    /// How far along it is. Finite; default 0.
+    public double Value { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected internal override Semantics? Describe();
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void Paint(PaintContext context, Vector2F size);
+    protected override void ValidateRoot(UiRoot root);
+}
+
+/// A radio button: an indicator at the inline start, then at most one content child (its label, or anything). It is checked while its Group's value equals its Value, as long as it sits inside the group's node, and activating anywhere on it (a primary press released over it, or Accept) chooses its value. It paints the indicator from PartsStyle in its node's interaction state.
+public class UiRadio<T> : UiNode
+{
+    /// A radio button choosing value in group.
+    public UiRadio(RadioGroup<T>? group, T value);
+
+    /// The group it chooses in; null for none, which leaves it unchecked and inert.
+    public RadioGroup<T>? Group { get; set; }
+
+    /// Whether it shows as checked: inside its group's node, with the group's value its own.
+    public bool IsChecked { get; }
+    protected internal InputBehavior? OwnBehavior { get; }
+
+    /// The indicator's look, or null (the default) for the theme's (RadioParts).
+    public StyleIndicator? PartsStyle { get; set; }
+
+    /// The value it chooses.
+    public T Value { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots);
+    protected internal override Semantics? Describe();
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void Paint(PaintContext context, Vector2F size);
+    protected override void ValidateRoot(UiRoot root);
+}
+
 /// Draws UiRoots with an RHL Renderer. Each Draw is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Its GPU objects go with its renderer; disposing it lets go of them sooner. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.
 public sealed class UiRenderer : IDisposable
 {
@@ -2186,6 +2155,36 @@ public class UiScroll : UiNode
     protected override Extent MeasureWidth(MeasureContext context);
     protected override void Paint(PaintContext context, Vector2F size);
     protected internal override Vector2F Reveal(Rect2F rect);
+    protected override void ValidateRoot(UiRoot root);
+}
+
+/// A horizontal slider: a thumb along a track, filled from the inline start to the thumb, choosing a number in Range. It has no children.
+public class UiSlider : UiNode
+{
+    /// A slider from 0 to 1, continuous, at 0.
+    public UiSlider();
+
+    /// The value shown: Value clamped to Range and snapped to its step.
+    public double AppliedValue { get; }
+    protected bool MeasuresWithoutChildren { get; }
+    protected internal InputBehavior? OwnBehavior { get; }
+
+    /// How far Page Up and Page Down move it; null (the default) for a tenth of the range, but at least a step. Finite and positive.
+    public double? PageStep { get; set; }
+
+    /// The parts' look, or null (the default) for the theme's (SliderParts).
+    public StyleSlider? PartsStyle { get; set; }
+
+    /// The bounds and step. Min and Max finite with Min no more than Max; Step finite and non-negative. Default 0 to 1, continuous. Changing it never changes Value, only what it applies as.
+    public SliderRange Range { get; set; }
+
+    /// The value, which the user changes by dragging or stepping and the app may set too. Kept as set; what shows is AppliedValue. The user's changes are always in range and on a step.
+    public UserValue<double> Value { get; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected internal override Semantics? Describe();
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void Paint(PaintContext context, Vector2F size);
     protected override void ValidateRoot(UiRoot root);
 }
 
@@ -2395,28 +2394,13 @@ public sealed class WheelTurn
     public void Use();
 }
 
-/// The basic widgets. A button and a radio group are a setup for a container of any kind: its look (a StyleSlot, so it follows the root's theme unless given a Style), its hit-testing, focus and semantics, and a behaviour that the caller makes and keeps (such as InputButton). The rest are made whole. Sizing, placement and look overrides are the caller's, and nothing here sets them, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.
+/// The widgets that are a setup for a container of any kind, rather than a kind of their own: its look (a StyleSlot, so it follows the root's theme unless given a Style), its hit-testing, focus and semantics, and a behaviour that the caller makes and keeps (such as InputButton).  Sizing, placement and look overrides are the caller's, and nothing here sets them, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.
 public static class Widgets
 {
     /// Makes container, a node of any kind, a button: in the theme's button look, hit by a pointer, focusable by navigation (a click doesn't take focus from the game), a button named from its content to assistive tech, and activated by input. Its kind arranges its content (a label, an icon, anything), as it would otherwise.
     public static void Button(UiNode container, InputButton input);
 
-    /// A check box: a node laid out by check (an indicator, then the node's one child as its label) in the theme's check box look, that a pointer hits, navigation can focus, and assistive tech sees as a check box named from its content.
-    public static UiNode CheckBox(LayoutCheck check);
-
-    /// A dropdown: a node laid out by dropdown in the theme's dropdown look, that a pointer hits and navigation can focus.
-    public static UiNode Dropdown<T>(LayoutDropdown<T> dropdown);
-
-    /// A progress bar: a node laid out by progress, which a pointer passes through.
-    public static UiNode Progress(LayoutProgress progress);
-
-    /// A radio button: a node laid out by radio (an indicator, then the node's one child as its label) in the theme's radio look, that a pointer hits, navigation can focus, and assistive tech sees as a radio button named from its content. Put it inside its group's node.
-    public static UiNode Radio<T>(LayoutRadio<T> radio);
-
-    /// Makes container, a node of any kind, a radio group: group is bound to it (a group binds to one node), and the radio buttons (Radio) go inside it, arranged by its kind. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
+    /// Makes container, a node of any kind, a radio group: group is bound to it (a group binds to one node), and the radio buttons (UiRadio) go inside it, arranged by its kind. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
     public static void RadioGroup<T>(UiNode container, RadioGroup<T> group);
-
-    /// A slider: a node laid out by slider in the theme's slider look, that a pointer hits, navigation can focus, and assistive tech sees as a slider.
-    public static UiNode Slider(LayoutSlider slider);
 }
 ```

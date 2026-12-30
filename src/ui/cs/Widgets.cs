@@ -43,7 +43,7 @@ public sealed class InputButton : InputBehavior
     }
 }
 
-/// <summary>The basic widgets. A button and a radio group are a setup for a container of any kind: its look (a <see cref="StyleSlot"/>, so it follows the root's theme unless given a <see cref="UiNode.Style"/>), its hit-testing, focus and semantics, and a behaviour that the caller makes and keeps (such as <see cref="InputButton"/>). The rest are made whole. Sizing, placement and look overrides are the caller's, and nothing here sets them, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.</summary>
+/// <summary>The widgets that are a setup for a container of any kind, rather than a kind of their own: its look (a <see cref="StyleSlot"/>, so it follows the root's theme unless given a <see cref="UiNode.Style"/>), its hit-testing, focus and semantics, and a behaviour that the caller makes and keeps (such as <see cref="InputButton"/>).  Sizing, placement and look overrides are the caller's, and nothing here sets them, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.</summary>
 public static class Widgets
 {
     /// <summary>Makes <paramref name="container"/>, a node of any kind, a button: in the theme's button look, hit by a pointer, focusable by navigation (a click doesn't take focus from the game), a button named from its content to assistive tech, and activated by <paramref name="input"/>. Its kind arranges its content (a label, an icon, anything), as it would otherwise.</summary>
@@ -56,13 +56,7 @@ public static class Widgets
         container.Behaviors.Add(input);
     }
 
-    /// <summary>A check box: a node laid out by <paramref name="check"/> (an indicator, then the node's one child as its label) in the theme's check box look, that a pointer hits, navigation can focus, and assistive tech sees as a check box named from its content.</summary>
-    public static UiNode CheckBox(LayoutCheck check)
-    {
-        return Interactive(StyleSlot.CheckBox, check);
-    }
-
-    /// <summary>Makes <paramref name="container"/>, a node of any kind, a radio group: <paramref name="group"/> is bound to it (a group binds to one node), and the radio buttons (<see cref="Radio{T}"/>) go inside it, arranged by its kind. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.</summary>
+    /// <summary>Makes <paramref name="container"/>, a node of any kind, a radio group: <paramref name="group"/> is bound to it (a group binds to one node), and the radio buttons (<see cref="UiRadio{T}"/>) go inside it, arranged by its kind. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.</summary>
     public static void RadioGroup<T>(UiNode container, RadioGroup<T> group)
     {
         group.Bind(container);
@@ -70,43 +64,6 @@ public static class Widgets
         container.NavEdge = NavEdge.Exit;
         container.Semantics = new Semantics { Role = SemanticRole.RadioGroup };
         container.Behaviors.Add(new RadioGroupInput<T>(group));
-    }
-
-    /// <summary>A radio button: a node laid out by <paramref name="radio"/> (an indicator, then the node's one child as its label) in the theme's radio look, that a pointer hits, navigation can focus, and assistive tech sees as a radio button named from its content. Put it inside its group's node.</summary>
-    public static UiNode Radio<T>(LayoutRadio<T> radio)
-    {
-        return Interactive(StyleSlot.Radio, radio);
-    }
-
-    /// <summary>A slider: a node laid out by <paramref name="slider"/> in the theme's slider look, that a pointer hits, navigation can focus, and assistive tech sees as a slider.</summary>
-    public static UiNode Slider(LayoutSlider slider)
-    {
-        return Interactive(StyleSlot.Slider, slider);
-    }
-
-    /// <summary>A progress bar: a node laid out by <paramref name="progress"/>, which a pointer passes through.</summary>
-    public static UiNode Progress(LayoutProgress progress)
-    {
-        UiNode node = new UiNode();
-        node.Layout = progress;
-        return node;
-    }
-
-    /// <summary>A dropdown: a node laid out by <paramref name="dropdown"/> in the theme's dropdown look, that a pointer hits and navigation can focus.</summary>
-    public static UiNode Dropdown<T>(LayoutDropdown<T> dropdown)
-    {
-        return Interactive(StyleSlot.Dropdown, dropdown);
-    }
-
-    // A widget whose layout holds its value and input: hit by a pointer, focusable by navigation (a click doesn't take focus from the game).
-    private static UiNode Interactive(StyleSlot slot, Layout layout)
-    {
-        UiNode node = new UiNode();
-        node.StyleSlot = slot;
-        node.Hit = HitMode.Self;
-        node.Focusable = Focusable.Navigation;
-        node.Layout = layout;
-        return node;
     }
 
     // A radio group's arrows: its node hears them from the focused button on their way up.

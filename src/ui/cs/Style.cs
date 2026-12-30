@@ -192,7 +192,7 @@ public sealed record class StyleTooltip
     }
 }
 
-/// <summary>A check box's or radio button's indicator (<see cref="LayoutCheck"/>, <see cref="LayoutRadio{T}"/>): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks <see cref="On"/> over <see cref="Off"/>.</summary>
+/// <summary>A check box's or radio button's indicator (<see cref="UiCheckBox"/>, <see cref="UiRadio{T}"/>): a square box at the start of the row, and a mark inside it while checked. Both boxes take their node's interaction state, so the row's hover, press and disabled reach them; checked only picks <see cref="On"/> over <see cref="Off"/>.</summary>
 public sealed record class StyleIndicator
 {
     /// <summary>The indicator's side, in logical units. Finite and non-negative.</summary>
@@ -220,7 +220,7 @@ public sealed record class StyleIndicator
     }
 }
 
-/// <summary>A slider's parts (<see cref="LayoutSlider"/>): a track across its width, the fill from its start to the thumb, and the thumb. The track and fill take the node's interaction state; the thumb its own, pressed while dragged and hovered while a pointer is over it.</summary>
+/// <summary>A slider's parts (<see cref="UiSlider"/>): a track across its width, the fill from its start to the thumb, and the thumb. The track and fill take the node's interaction state; the thumb its own, pressed while dragged and hovered while a pointer is over it.</summary>
 public sealed record class StyleSlider
 {
     /// <summary>The width a slider asks for. Finite and non-negative.</summary>
@@ -276,7 +276,7 @@ public sealed record class StyleScrollBar
     }
 }
 
-/// <summary>A progress bar's parts (<see cref="LayoutProgress"/>): a track, and a fill from its start as far as the value goes. Both take the node's interaction state.</summary>
+/// <summary>A progress bar's parts (<see cref="UiProgress"/>): a track, and a fill from its start as far as the value goes. Both take the node's interaction state.</summary>
 public sealed record class StyleProgress
 {
     /// <summary>The width a progress bar asks for. Finite and non-negative.</summary>
@@ -300,7 +300,7 @@ public sealed record class StyleProgress
     }
 }
 
-/// <summary>A dropdown's own parts (<see cref="LayoutDropdown{T}"/>): the arrow after its label. Its box is a node look (<see cref="Theme.Dropdown"/>), and so are its list's (<see cref="Theme.DropdownList"/>, <see cref="Theme.DropdownItem"/>).</summary>
+/// <summary>A dropdown's own parts (<see cref="UiDropdown{T}"/>): the arrow after its label. Its box is a node look (<see cref="Theme.Dropdown"/>), and so are its list's (<see cref="Theme.DropdownList"/>, <see cref="Theme.DropdownItem"/>).</summary>
 public sealed record class StyleDropdown
 {
     /// <summary>The arrow, as text set in the dropdown's text style and ink; empty for none.</summary>

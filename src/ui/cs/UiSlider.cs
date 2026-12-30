@@ -13,8 +13,8 @@ public readonly record struct SliderRange(double Min, double Max, double Step);
 /// <item>Left and Right step it (mirrored in right-to-left), Up and Down navigate on as usual; Home and End go to the ends, Page Up and Page Down by <see cref="PageStep"/>.</item>
 /// <item>Assistive tech can set it, and step it when it has a step.</item>
 /// </list>
-/// It paints from <see cref="Style"/>: the track and fill in its node's interaction state, the thumb in its own, pressed while dragged and hovered while a pointer is over it. Set a node up as one with <see cref="Widgets.Slider"/>.</summary>
-public sealed class LayoutSlider : Layout
+/// It paints from <see cref="PartsStyle"/>: the track and fill in its node's interaction state, the thumb in its own, pressed while dragged and hovered while a pointer is over it.</summary>
+public class UiSlider : UiNode
 {
     private readonly SliderBehavior behavior;
     private SliderRange range = new SliderRange(0, 1, 0);
@@ -24,10 +24,13 @@ public sealed class LayoutSlider : Layout
     private Vector2F arranged;
 
     /// <summary>A slider from 0 to 1, continuous, at 0.</summary>
-    public LayoutSlider()
+    public UiSlider()
     {
+        StyleSlot = StyleSlot.Slider;
+        Hit = HitMode.Self;
+        Focusable = Focusable.Navigation;
         behavior = new SliderBehavior(this);
-        Value = new UserValue<double>(0, () => Owner?.Root?.Input?.Time, value =>
+        Value = new UserValue<double>(0, () => Root?.Input?.Time, value =>
         {
             if (!double.IsFinite(value))
             {
@@ -84,7 +87,7 @@ public sealed class LayoutSlider : Layout
     }
 
     /// <summary>The parts' look, or null (the default) for the theme's (<see cref="Theme.SliderParts"/>).</summary>
-    public StyleSlider? Style
+    public StyleSlider? PartsStyle
     {
         get
         {
@@ -96,13 +99,20 @@ public sealed class LayoutSlider : Layout
             {
                 return;
             }
-            value?.Validate("a slider's Style", Owner?.Root);
-            Set(ref style, value, Invalidation.Measure, nameof(Style));
+            value?.Validate("a slider's PartsStyle", Root);
+            Set(ref style, value, Invalidation.Measure, nameof(PartsStyle));
         }
     }
 
     /// <inheritdoc/>
-    public override InputBehavior? Behavior
+    protected override void ValidateRoot(UiRoot root)
+    {
+        base.ValidateRoot(root);
+        style?.Validate("a slider's PartsStyle", root);
+    }
+
+    /// <inheritdoc/>
+    protected internal override InputBehavior? OwnBehavior
     {
         get
         {
@@ -111,16 +121,7 @@ public sealed class LayoutSlider : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    /// <inheritdoc/>
-    public override bool MeasuresWithoutChildren
+    protected override bool MeasuresWithoutChildren
     {
         get
         {
@@ -129,54 +130,52 @@ public sealed class LayoutSlider : Layout
     }
 
     /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
-        StyleSlider look = EffectiveStyle;
+        StyleSlider look = EffectiveParts;
         return new Extent(look.ThumbSize, Math.Max(look.ThumbSize, look.Width));
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
-        StyleSlider look = EffectiveStyle;
+        StyleSlider look = EffectiveParts;
         float height = Math.Max(look.Thickness, look.ThumbSize);
         return new ExtentHeight(height, height, null);
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         arranged = size;
     }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2F size)
+    protected override void Paint(PaintContext context, Vector2F size)
     {
-        StyleSlider look = EffectiveStyle;
-        UiNode node = context.Node;
-        bool rtl = node.EffectiveDirection == Direction.Rtl;
-        BoxState state = node.State;
+        StyleSlider look = EffectiveParts;
+        bool rtl = Rtl;
+        BoxState state = State;
         Geometry geometry = Measure(look, size, rtl);
         float track = Math.Min(look.Thickness, size.Y);
         float top = (size.Y - track) / 2;
         WidgetParts.Paint(context, Rect2F.FromMinSize(new Vector2F(0, top), new Vector2F(size.X, track)), look.Track, state);
         float filled = geometry.ThumbStart + geometry.Thumb.Size.X / 2;
         WidgetParts.Paint(context, Rect2F.FromMinSize(new Vector2F(WidgetParts.PhysicalX(0, filled, size.X, rtl), top), new Vector2F(filled, track)), look.Fill, state);
-        WidgetParts.Paint(context, geometry.Thumb, look.Thumb, WidgetParts.PartState(node, behavior.Dragging, behavior.Hover.Over(geometry.Thumb)));
+        WidgetParts.Paint(context, geometry.Thumb, look.Thumb, WidgetParts.PartState(this, behavior.Dragging, behavior.Hover.Over(geometry.Thumb)));
     }
 
     /// <inheritdoc/>
-    public override Semantics? Describe()
+    protected internal override Semantics? Describe()
     {
         return new Semantics { Role = SemanticRole.Slider, Range = new SemanticRange(AppliedValue, range.Min, range.Max, range.Step) };
     }
 
-    private StyleSlider EffectiveStyle
+    private StyleSlider EffectiveParts
     {
         get
         {
-            UiNode node = Owner ?? throw new InvalidOperationException("UI slider: measured or painted with no node.");
-            return style ?? node.Root!.Theme.SliderParts;
+            return style ?? Root!.Theme.SliderParts;
         }
     }
 
@@ -239,11 +238,19 @@ public sealed class LayoutSlider : Layout
     // The value whose thumb centre sits at physical x `at` in the content box, with the thumb taken `grab` from its centre.
     private double ValueAt(float at, float grab, bool rtl)
     {
-        Geometry geometry = Measure(EffectiveStyle, arranged, rtl);
+        Geometry geometry = Measure(EffectiveParts, arranged, rtl);
         float logical = rtl ? arranged.X - at : at;
         float start = logical - grab - geometry.Thumb.Size.X / 2;
         double fraction = geometry.Travel > 0 ? Math.Clamp(start / geometry.Travel, 0, 1) : 0;
         return range.Min + fraction * (range.Max - range.Min);
+    }
+
+    private bool Rtl
+    {
+        get
+        {
+            return EffectiveDirection == Direction.Rtl;
+        }
     }
 
     private void Repaint()
@@ -253,13 +260,13 @@ public sealed class LayoutSlider : Layout
 
     private sealed class SliderBehavior : InputBehavior
     {
-        private readonly LayoutSlider slider;
+        private readonly UiSlider slider;
         // A press that hasn't become a drag yet (touch or pen within the slop), by pointer: where it went down, and its grab if it was on the thumb.
         private readonly Dictionary<Pointer, (Vector2F At, float? Grab)> pending = new Dictionary<Pointer, (Vector2F, float?)>();
         private Pointer? dragger;
         private float grab;
 
-        public SliderBehavior(LayoutSlider slider)
+        public SliderBehavior(UiSlider slider)
         {
             this.slider = slider;
         }
@@ -281,11 +288,11 @@ public sealed class LayoutSlider : Layout
                 return;
             }
             Vector2F at = press.LocalPosition - press.Node.ContentOrigin;
-            float? onThumb = Grab(press.Node, at);
+            float? onThumb = Grab(at);
             if (press.Pointer.Kind == PointerKind.Mouse)
             {
                 press.Claim();
-                Start(press.Pointer, press.Node, at, onThumb);
+                Start(press.Pointer, at, onThumb);
                 return;
             }
             pending[press.Pointer] = (at, onThumb);
@@ -301,12 +308,12 @@ public sealed class LayoutSlider : Layout
             Vector2F at = motion.LocalPosition - motion.Node.ContentOrigin;
             if (!motion.Interaction)
             {
-                Rehover(motion.Node, () => Hover.Moved(motion.Pointer, at));
+                Rehover(() => Hover.Moved(motion.Pointer, at));
                 return;
             }
             if (motion.Pointer == dragger)
             {
-                slider.Propose(slider.ValueAt(at.X, grab, Rtl(motion.Node)));
+                slider.Propose(slider.ValueAt(at.X, grab, slider.Rtl));
                 return;
             }
             // A second pointer's press waits out the first's drag rather than starting another.
@@ -314,9 +321,9 @@ public sealed class LayoutSlider : Layout
             {
                 pending.Remove(motion.Pointer);
                 motion.Claim();
-                Start(motion.Pointer, motion.Node, press.At, press.Grab);
+                Start(motion.Pointer, press.At, press.Grab);
                 // The move that passed the slop drags it too.
-                slider.Propose(slider.ValueAt(at.X, grab, Rtl(motion.Node)));
+                slider.Propose(slider.ValueAt(at.X, grab, slider.Rtl));
             }
         }
 
@@ -345,10 +352,7 @@ public sealed class LayoutSlider : Layout
 
         public override void Left(Pointer pointer)
         {
-            if (slider.Owner is UiNode node)
-            {
-                Rehover(node, () => Hover.Left(pointer));
-            }
+            Rehover(() => Hover.Left(pointer));
         }
 
         public override void Navigate(NavInput nav)
@@ -362,7 +366,7 @@ public sealed class LayoutSlider : Layout
             {
                 return;
             }
-            int forward = Rtl(nav.Node) ? -1 : 1;
+            int forward = slider.Rtl ? -1 : 1;
             int step = nav.Action == NavAction.Right ? forward : -forward;
             slider.Propose(slider.AppliedValue + step * slider.KeyStep);
         }
@@ -408,19 +412,19 @@ public sealed class LayoutSlider : Layout
         }
 
         // Where on the thumb a press at `at` took it, from its centre; null off the thumb.
-        private float? Grab(UiNode node, Vector2F at)
+        private float? Grab(Vector2F at)
         {
-            Rect2F thumb = slider.Measure(slider.EffectiveStyle, slider.arranged, Rtl(node)).Thumb;
+            Rect2F thumb = slider.Measure(slider.EffectiveParts, slider.arranged, slider.Rtl).Thumb;
             if (at.X < thumb.Min.X || at.X >= thumb.Max.X || at.Y < thumb.Min.Y || at.Y >= thumb.Max.Y)
             {
                 return null;
             }
             float centre = (thumb.Min.X + thumb.Max.X) / 2;
-            return Rtl(node) ? centre - at.X : at.X - centre;
+            return slider.Rtl ? centre - at.X : at.X - centre;
         }
 
         // A drag begins: the thumb keeps where it was taken, or jumps to a press on the track.
-        private void Start(Pointer pointer, UiNode node, Vector2F at, float? onThumb)
+        private void Start(Pointer pointer, Vector2F at, float? onThumb)
         {
             dragger = pointer;
             grab = onThumb ?? 0;
@@ -428,7 +432,7 @@ public sealed class LayoutSlider : Layout
             slider.Repaint();
             if (onThumb == null)
             {
-                slider.Propose(slider.ValueAt(at.X, 0, Rtl(node)));
+                slider.Propose(slider.ValueAt(at.X, 0, slider.Rtl));
             }
         }
 
@@ -447,20 +451,15 @@ public sealed class LayoutSlider : Layout
         }
 
         // Runs a hover change, repainting if it moved the thumb in or out of hover.
-        private void Rehover(UiNode node, Action change)
+        private void Rehover(Action change)
         {
-            Rect2F thumb = slider.Measure(slider.EffectiveStyle, slider.arranged, Rtl(node)).Thumb;
+            Rect2F thumb = slider.Measure(slider.EffectiveParts, slider.arranged, slider.Rtl).Thumb;
             bool before = Hover.Over(thumb);
             change();
             if (Hover.Over(thumb) != before)
             {
                 slider.Repaint();
             }
-        }
-
-        private static bool Rtl(UiNode node)
-        {
-            return node.EffectiveDirection == Direction.Rtl;
         }
     }
 }

@@ -140,7 +140,7 @@ internal sealed class RxCountingColumn : Layout
 // A custom widget built as an app would: a gauge (a slider's node) with a controlled value and an optional ping handler, whose state counts its disposals.
 internal sealed class RxGaugeState : IDisposable
 {
-    public RxGaugeState(UiWidgetContext context, LayoutSlider slider, UiValue<double> value, UiHandler ping)
+    public RxGaugeState(UiWidgetContext context, UiSlider slider, UiValue<double> value, UiHandler ping)
     {
         Context = context;
         Slider = slider;
@@ -153,7 +153,7 @@ internal sealed class RxGaugeState : IDisposable
 
     public bool ThrowOnDispose;
 
-    public LayoutSlider Slider { get; }
+    public UiSlider Slider { get; }
 
     public UiValue<double> Value { get; }
 
@@ -184,8 +184,8 @@ internal static class RxWidgets
     {
         UiWidget<RxGaugeState> gauge = ui.Widget(static (UiWidgetContext context) =>
         {
-            LayoutSlider slider = new LayoutSlider();
-            return (Widgets.Slider(slider), new RxGaugeState(context, slider, context.Value(slider.Value), context.Handler()));
+            UiSlider slider = new UiSlider();
+            return (slider, new RxGaugeState(context, slider, context.Value(slider.Value), context.Handler()));
         }, file, line);
         if (seen != null)
         {

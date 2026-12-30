@@ -17,7 +17,7 @@ public class UiNodeSlotTests
     public void SingleSlot_RefusesASecondChild()
     {
         UiRoot root = UiTest.Root(200, 100);
-        UiNode box = UiTest.Leaf(root, new LayoutCheck());
+        UiCheckBox box = UiTest.Leaf(root, new UiCheckBox());
         UiNode first = Box(root, 10);
         UiNode second = Box(root, 10);
         box.Add(first);

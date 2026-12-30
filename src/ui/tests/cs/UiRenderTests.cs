@@ -265,9 +265,9 @@ public class UiRenderTests
             string[] checks = ["Off", "On", "Disabled"];
             foreach (string name in checks)
             {
-                LayoutCheck check = new LayoutCheck();
+                UiCheckBox check = new UiCheckBox();
                 check.Checked.Value = name != "Off";
-                UiNode box = Widgets.CheckBox(check);
+                UiNode box = check;
                 box.Add(new UiLabel(name));
                 box.Enabled = name != "Disabled";
                 left.Add(box);
@@ -278,20 +278,20 @@ public class UiRenderTests
             left.Add(radios);
             for (int index = 0; index < 2; index++)
             {
-                UiNode radio = Widgets.Radio(new LayoutRadio<int>(group, index));
+                UiNode radio = new UiRadio<int>(group, index);
                 radio.Add(new UiLabel(index == 0 ? "First" : "Second"));
                 radios.Add(radio);
             }
             UiStack right = new UiStack(Axis.Vertical) { Gap = 6 };
             columns.Add(right);
-            LayoutSlider slider = new LayoutSlider();
+            UiSlider slider = new UiSlider();
             slider.Value.Value = 0.4;
-            UiNode sliderNode = Widgets.Slider(slider);
+            UiNode sliderNode = slider;
             right.Add(sliderNode);
-            right.Add(Widgets.Progress(new LayoutProgress { Value = 0.6 }));
-            LayoutDropdown<int> dropdown = new LayoutDropdown<int>(0) { Options = [new DropdownOption<int>(0, "Dropdown"), new DropdownOption<int>(1, "Other")] };
+            right.Add(new UiProgress { Value = 0.6 });
+            UiDropdown<int> dropdown = new UiDropdown<int>(0) { Options = [new DropdownOption<int>(0, "Dropdown"), new DropdownOption<int>(1, "Other")] };
             UiStack dropdownRow = new UiStack(Axis.Horizontal);
-            dropdownRow.Add(Widgets.Dropdown(dropdown));
+            dropdownRow.Add(dropdown);
             right.Add(dropdownRow);
             UiScroll scroll = new UiScroll();
             scroll.Height = SizeSpec.Fixed(30);

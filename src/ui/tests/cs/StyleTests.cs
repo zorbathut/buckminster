@@ -82,8 +82,8 @@ public class UiStyleTests : UiInputFixture
         Assert.That(() => root.Theme = new Theme { RadioParts = new StyleIndicator { Mark = new StyleBox { Padding = new Thickness(-1, 0, 0, 0) } } }, Throws.ArgumentException.With.Message.Contains("Theme.RadioParts.Mark"));
         Assert.That(() => root.Theme = new Theme { SliderParts = new StyleSlider { Thumb = null! } }, Throws.ArgumentException.With.Message.Contains("Theme.SliderParts has no Thumb"));
         Assert.That(() => root.Theme = new Theme { DropdownParts = new StyleDropdown { Arrow = null! } }, Throws.ArgumentException.With.Message.Contains("Theme.DropdownParts"));
-        LayoutSlider slider = new LayoutSlider();
-        Assert.That(() => slider.Style = new StyleSlider { Width = float.NaN }, Throws.ArgumentException.With.Message.Contains("a slider's Style"));
+        UiSlider slider = new UiSlider();
+        Assert.That(() => slider.PartsStyle = new StyleSlider { Width = float.NaN }, Throws.ArgumentException.With.Message.Contains("a slider's PartsStyle"));
     }
 
     // A data layer (Dec) builds objects through a no-argument constructor and sets their members, skipping any other constructor: every look type must be buildable that way, or a look written as data could never load.

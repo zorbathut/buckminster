@@ -607,7 +607,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UserValue<bool> value = ((LayoutCheck)box!.Layout!).Checked;
+        UserValue<bool> value = ((UiCheckBox)box!).Checked;
         List<bool> shown = new List<bool>();
         value.Changed = (on, origin) => shown.Add(on);
         rig.Click(box);

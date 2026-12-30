@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Buckminster.Text;
@@ -197,6 +198,30 @@ public class UiJoinTests
         bad.TextStyle = null;
         page.Add(box);
         Assert.That(sound.Root, Is.SameAs(root));
+    }
+
+    private static IEnumerable<TestCaseData> KindsWithAStyleOfTheirOwn()
+    {
+        StyleText text = new StyleText { Family = "Nowhere Sans" };
+        StyleBox box = new StyleBox { Text = text };
+        yield return new TestCaseData(new Func<UiNode>(() => new UiLabel("") { LabelStyle = text })).SetName("{m}(label)");
+        yield return new TestCaseData(new Func<UiNode>(() => new UiTextField("") { FieldStyle = text })).SetName("{m}(text field)");
+        yield return new TestCaseData(new Func<UiNode>(() => new UiScroll { PartsStyle = new StyleScrollBar { Track = box } })).SetName("{m}(scroll view)");
+        yield return new TestCaseData(new Func<UiNode>(() => new UiCheckBox { PartsStyle = new StyleIndicator { Off = box } })).SetName("{m}(check box)");
+        yield return new TestCaseData(new Func<UiNode>(() => new UiRadio<int>(null, 0) { PartsStyle = new StyleIndicator { Off = box } })).SetName("{m}(radio button)");
+        yield return new TestCaseData(new Func<UiNode>(() => new UiSlider { PartsStyle = new StyleSlider { Track = box } })).SetName("{m}(slider)");
+        yield return new TestCaseData(new Func<UiNode>(() => new UiProgress { PartsStyle = new StyleProgress { Track = box } })).SetName("{m}(progress bar)");
+    }
+
+    [TestCaseSource(nameof(KindsWithAStyleOfTheirOwn))]
+    public void AKindsOwnStyle_IsCheckedAsItJoins(Func<UiNode> make)
+    {
+        using FontLibrary fonts = new FontLibrary();
+        UiRoot root = UiTest.Root(100, 100);
+        root.Fonts = fonts;
+        UiNode node = make();
+        Assert.That(() => root.Join(node), Throws.ArgumentException.With.Message.Contains("Nowhere Sans"));
+        Assert.That(node.Root, Is.Null);
     }
 
     [Test]
