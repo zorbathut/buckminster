@@ -43,7 +43,7 @@ class Layout:
 
     @property
     def cs_results(self) -> str:
-        """coverlet's lcov files, one dir per test project."""
+        """coverlet's lcov files of the C# test suites, one dir per test project."""
         return os.path.join(self.root, "cs")
 
     @property
@@ -69,22 +69,26 @@ EXCLUDED_PREFIXES = (
     "src/test-ios/",
     "src/test-macros/",
     "src/test-support/",
+    "src/test-support-gamepad/",
     "src/test-support-rll/",
     "src/test-support-text/",
     "src/test-support-windowing/",
     "src/test-wasm/",
     # Build tooling: their tests still run, but they're not the engine.
     "src/api-dump/",
+    "src/export-link/",
     "src/ffi-dump/",
     "src/ref-filter/",
     "src/shader-compile/",
 )
-# Engine code no native test can run, which would only count as uncovered, by however many lines some test app happens to load: the web host's C#, which runs only in the browser.
-NATIVE_UNREACHABLE = ("src/host-web/cs/",)
+# The modules that are another platform's host, reported apart from the headline, which is what Linux desktop can test. Some of their code runs natively all the same (their Rust suites, host-android's C# tests).
+OTHER_HOSTS = ("host-android", "host-android-app", "host-ios", "host-web", "launcher-ios")
+# What of other platforms' hosts nothing can run on Linux, so the report says it isn't measured: counted, it would only read as uncovered, by however many lines some test app happens to load.
+NATIVE_UNREACHABLE = ("src/host-android-app/cs/", "src/host-ios/cs/", "src/host-web/cs/")
 # Path segments that exclude a file wherever they appear: a module's tests, and build intermediates (the compiler's generated assembly attributes and entry points).
 EXCLUDED_SEGMENTS = ("tests", "obj")
-# File names that exclude a file wherever it is: a Rust module's tests split out of its file.
-EXCLUDED_FILE_NAMES = ("tests.rs",)
+# File names that exclude a file wherever it is: a Rust module's tests split out of its file, and what stands in for a phone host's app where that phone's system isn't there.
+EXCLUDED_FILE_NAMES = ("tests.rs", "app_absent.rs")
 
 
 def is_excluded(path: str) -> bool:
@@ -265,39 +269,54 @@ def _add_totals(totals: dict[str, dict[str, int]], record: FileRecord) -> None:
 
 
 def summary(records: dict[str, FileRecord]) -> dict[str, object]:
-    """The report's totals: per language, and per module per language, as lines (and branches where the collector measures them) covered of total."""
+    """The report's totals, as lines (and branches where the collector measures them) covered of total: the headline, `linux_desktop`, per language and per module per language, and apart from it `other_hosts`, each other platform's host per language, null for one nothing here can run (NATIVE_UNREACHABLE)."""
     languages: dict[str, dict[str, dict[str, int]]] = {}
     modules: dict[str, dict[str, dict[str, dict[str, int]]]] = {}
+    hosts: dict[str, dict[str, dict[str, dict[str, int]] | None]] = {name: {} for name in OTHER_HOSTS}
+    for prefix in NATIVE_UNREACHABLE:
+        hosts[module(prefix)]["csharp"] = None
     for path in sorted(records):
         record = records[path]
         language_name = language(path)
+        name = module(path)
+        if name in OTHER_HOSTS:
+            totals = hosts[name].get(language_name)
+            if totals is None:
+                totals = hosts[name][language_name] = {}
+            _add_totals(totals, record)
+            continue
         _add_totals(languages.setdefault(language_name, {}), record)
-        _add_totals(modules.setdefault(module(path), {}).setdefault(language_name, {}), record)
-    return {"languages": languages, "modules": modules}
+        _add_totals(modules.setdefault(name, {}).setdefault(language_name, {}), record)
+    return {"linux_desktop": {"languages": languages, "modules": modules}, "other_hosts": hosts}
 
 
-def _percent(counts: dict[str, int] | None) -> str:
+def _percent(by_language: dict[str, dict[str, dict[str, int]] | None], language_name: str, kind: str) -> str:
+    """One cell: a dash where the module has no such code, and "not measured" where it has some that nothing here can run."""
+    if language_name not in by_language:
+        return "–"
+    totals = by_language[language_name]
+    if totals is None:
+        return "not measured"
+    counts = totals.get(kind)
     if counts is None or counts["total"] == 0:
         return "–"
     return f"{100.0 * counts['covered'] / counts['total']:.1f}% ({counts['covered']}/{counts['total']})"
 
 
 def summary_markdown(totals: dict[str, object]) -> str:
-    """The summary as a Markdown table, for a CI job's summary page and the terminal."""
-    languages = totals["languages"]
-    modules = totals["modules"]
-    assert isinstance(languages, dict) and isinstance(modules, dict)
-    out = ["## Coverage", "", "| | Rust lines | C# lines | C# branches |", "|---|---|---|---|"]
+    """The summary as Markdown tables, the headline's and the other platforms' hosts', for a CI job's summary page and the terminal."""
+    linux = totals["linux_desktop"]
+    hosts = totals["other_hosts"]
+    assert isinstance(linux, dict) and isinstance(hosts, dict)
 
-    def row(label: str, by_language: dict[str, dict[str, dict[str, int]]]) -> str:
-        rust = by_language.get("rust", {})
-        csharp = by_language.get("csharp", {})
-        return f"| {label} | {_percent(rust.get('lines'))} | {_percent(csharp.get('lines'))} | {_percent(csharp.get('branches'))} |"
+    def table(title: str, rows: list[tuple[str, dict[str, dict[str, dict[str, int]] | None]]]) -> list[str]:
+        out = [f"## {title}", "", "| | Rust lines | C# lines | C# branches |", "|---|---|---|---|"]
+        return [*out, *(f"| {label} | {_percent(row, 'rust', 'lines')} | {_percent(row, 'csharp', 'lines')} | {_percent(row, 'csharp', 'branches')} |" for label, row in rows)]
 
-    out.append(row("**All**", languages))  # pyright: ignore[reportUnknownArgumentType]
-    for name in sorted(modules):  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
-        out.append(row(f"`{name}`", modules[name]))  # pyright: ignore[reportUnknownArgumentType]
-    return "\n".join(out) + "\n"
+    modules = linux["modules"]  # pyright: ignore[reportUnknownVariableType]
+    headline = [("**All**", linux["languages"]), *((f"`{name}`", modules[name]) for name in sorted(modules))]  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
+    apart = [(f"`{name}`", hosts[name]) for name in sorted(hosts)]  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
+    return "\n".join([*table("Coverage: Linux desktop", headline), "", *table("Other platforms' hosts, as far as Linux can test them", apart), "", "Rust that only the platform itself compiles isn't in these numbers at all."]) + "\n"  # pyright: ignore[reportUnknownArgumentType]
 
 
 def write_report(records: dict[str, FileRecord], report_dir: str) -> dict[str, object]:

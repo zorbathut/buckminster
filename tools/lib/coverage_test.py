@@ -84,15 +84,48 @@ class ExclusionTest(unittest.TestCase):
                 self.assertTrue(os.path.isdir(os.path.join(util.repo_root(), prefix)))
 
 
+    def test_a_folder_that_counts_is_a_package_or_known_to_be_engine_code(self) -> None:
+        # So a new tool or test harness under src/ can't join the report unnoticed.
+        source = os.path.join(util.repo_root(), "src")
+        counted = {name for name in os.listdir(source) if any(os.path.isdir(os.path.join(source, name, language)) for language in ("rust", "cs")) and not coverage.is_excluded(f"src/{name}/rust/lib.rs")}
+        packages = {name for name in counted if os.path.isfile(os.path.join(source, name, "package.xml"))}
+        self.assertEqual(counted - packages - set(coverage.OTHER_HOSTS), {"ffi-macros", "host-desktop", "wasm-root", "webgpu-sys"})
+
+
 class SummaryTest(unittest.TestCase):
     def test_totals_per_language_and_module(self) -> None:
         text = _record("./src/core/cs/A.cs", {1: 1, 2: 0}, {(1, "0", "0"): 1, (1, "0", "1"): 0}) + _record("src/core/rust/lib.rs", {1: 0, 2: 0, 3: 1}) + _record("src/ui/cs/B.cs", {1: 1})
         totals = coverage.summary(coverage.merge([("a", text)], _REPO, _DROPPED))
-        self.assertEqual(totals["languages"], {"csharp": {"lines": {"covered": 2, "total": 3}, "branches": {"covered": 1, "total": 2}}, "rust": {"lines": {"covered": 1, "total": 3}}})
-        self.assertEqual(totals["modules"], {"core": {"csharp": {"lines": {"covered": 1, "total": 2}, "branches": {"covered": 1, "total": 2}}, "rust": {"lines": {"covered": 1, "total": 3}}}, "ui": {"csharp": {"lines": {"covered": 1, "total": 1}}}})
+        self.assertEqual(totals["linux_desktop"], {
+            "languages": {"csharp": {"lines": {"covered": 2, "total": 3}, "branches": {"covered": 1, "total": 2}}, "rust": {"lines": {"covered": 1, "total": 3}}},
+            "modules": {"core": {"csharp": {"lines": {"covered": 1, "total": 2}, "branches": {"covered": 1, "total": 2}}, "rust": {"lines": {"covered": 1, "total": 3}}}, "ui": {"csharp": {"lines": {"covered": 1, "total": 1}}}},
+        })
         markdown = coverage.summary_markdown(totals)
         self.assertIn("`core`", markdown)
         self.assertIn("`ui`", markdown)
+
+    def test_other_platforms_hosts_stay_out_of_the_headline(self) -> None:
+        text = _record("src/core/rust/lib.rs", {1: 1}) + _record("src/host-desktop/rust/lib.rs", {1: 0}) + "".join(_record(f"src/{name}/rust/lib.rs", {1: 1, 2: 0}) for name in coverage.OTHER_HOSTS)
+        totals = coverage.summary(coverage.merge([("a", text)], _REPO, _DROPPED))
+        linux, hosts = totals["linux_desktop"], totals["other_hosts"]
+        assert isinstance(linux, dict) and isinstance(hosts, dict)
+        self.assertEqual(linux["languages"], {"rust": {"lines": {"covered": 1, "total": 2}}})
+        self.assertEqual({name for name in ("core", "host-desktop", *coverage.OTHER_HOSTS) if name in linux["modules"]}, {"core", "host-desktop"})
+        for name in coverage.OTHER_HOSTS:
+            self.assertEqual(hosts[name]["rust"], {"lines": {"covered": 1, "total": 2}}, name)
+
+    def test_what_nothing_here_can_run_isnt_measured_rather_than_uncovered(self) -> None:
+        totals = coverage.summary(coverage.merge([("a", _record("./src/host-ios/cs/HostIos.cs", {1: 0}))], _REPO, _DROPPED))
+        hosts = totals["other_hosts"]
+        assert isinstance(hosts, dict)
+        self.assertEqual(hosts["host-ios"], {"csharp": None})
+        rows = {line.split("|")[1].strip(): line for line in coverage.summary_markdown(totals).splitlines() if line.startswith("| `")}
+        self.assertIn("not measured", rows["`host-ios`"])
+        self.assertNotIn("%", rows["`host-ios`"])
+
+    def test_every_host_but_the_desktops_is_listed(self) -> None:
+        hosts = {name for name in os.listdir(os.path.join(util.repo_root(), "src")) if name.startswith(("host-", "launcher-"))}
+        self.assertEqual(hosts - {"host-desktop"}, set(coverage.OTHER_HOSTS))
 
     def test_code_outside_a_module_is_refused(self) -> None:
         with self.assertRaises(coverage.CoverageError):
