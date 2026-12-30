@@ -81,7 +81,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: failures-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}
+          name: failures-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}${{ matrix.image == 'xcode-27' && '-ios-27' || '' }}
           path: |
             src/*/tests/cs/bin/**/golden-failures/**
             src/target/**/golden-failures/**
@@ -146,11 +146,15 @@ jobs:
 
   # As the Linux job, on the only Mac there is, GitHub's macOS runner, for the targets with a row macOS can run: the desktop one, whose rows run the engine natively on Metal, the web ones, whose Safari rows are why the web targets are here, and the iOS Simulator one, which no other host can run, on the runner image's Xcode and iOS runtime. It has a list of its own; tools/lib/matrix_test.py pins it to the rows. Its desktop leg runs the static gates too, so clippy sees macOS's cfg. The timeout is a backstop well past a cold run's length, so a hang outside check's unit tests (which time out on their own) fails the job instead of running to GitHub's six-hour cap. Safari and the VM's GPU are the runner image's own, never pinned, and DXC, which Microsoft publishes no macOS build of, builds from source into the install root, once: it has a cache of its own, keyed by DXC's pin and recipe alone (ARCHITECTURE.md "The test matrix").
   macos:
+    name: macos (${{ matrix.target }}${{ matrix.image == 'xcode-27' && ', iOS 27' || '' }})
     strategy:
       fail-fast: false
       matrix:
         target: [desktop, web-debug, web-release-aot, web-release-aot-threads, ios-simulator]
-    runs-on: macos-26
+        image: [macos-26]
+        # The iOS Simulator target once more on iOS 27, which the other image has no runtime of. On dev and the weekly run only: it takes a Mac for 18 to 37 minutes (measured in its first three runs), and Macs are what a push waits for.
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.ref == 'refs/heads/dev') && '[{"target":"ios-simulator","image":"xcode-27"}]' || '[]') }}
+    runs-on: ${{ matrix.image }}
     timeout-minutes: 120
     env:
       CACHE_FAMILY: ${{ startsWith(matrix.target, 'web-') && 'web' || matrix.target }}
