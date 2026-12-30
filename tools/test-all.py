@@ -171,26 +171,11 @@ def _run_desktop_smoke(dotnet: str, dll: str) -> bool:
 
 # The windowed demo smokes: the same executable on an owned Xvfb with lavapipe, driven by xdotool, each dumping its failed screenshots next to the dll, where CI's failure upload collects them. windowsmoke steps it through input, resizes and screenshots; windowlost destroys its window from outside (another X client's XDestroyWindow), and the run must end through the game's close path.
 def _run_windowed_smoke(dotnet: str, dll: str) -> bool:
-    return _report_window_smoke(lambda: windowsmoke.run(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "golden-failures")))
+    return windowsmoke.report(lambda: windowsmoke.run(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "golden-failures")))
 
 
 def _run_window_lost_smoke(dotnet: str, dll: str) -> bool:
-    return _report_window_smoke(lambda: windowlost.run(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "golden-failures")))
-
-
-def _report_window_smoke(run: Callable[[], windowsmoke.Outcome]) -> bool:
-    try:
-        outcome = run()
-    except (RuntimeError, OSError) as error:
-        print(f"FAIL: {error}")
-        return False
-    print(outcome.stdout, end="")
-    if outcome.stderr:
-        print("--- host stderr ---")
-        print(outcome.stderr, end="")
-    for reason in outcome.reasons:
-        print(f"FAIL: {reason}")
-    return not outcome.reasons
+    return windowsmoke.report(lambda: windowlost.run(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "golden-failures")))
 
 
 def _report_page(drive: Callable[[], websmoke.Outcome]) -> bool:
@@ -686,7 +671,7 @@ def _project_page_publish_row(project_dir: str) -> str:
 def _run_project_desktop(dotnet: str, project_dir: str) -> bool:
     layout = _project_layout(project_dir)
     dll = _project_executable(dotnet, project_dir)
-    return layout is not None and dll is not None and _report_window_smoke(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke"), list(layout.modules), projectsmoke.Ending.CLOSE))
+    return layout is not None and dll is not None and windowsmoke.report(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke"), list(layout.modules), projectsmoke.Ending.CLOSE))
 
 
 # The empty project quit through macOS's Quit (its app menu's, where Cmd+Q goes too), which the desktop host turns into a close request on each window, so it must end as cleanly as on its close button.
@@ -697,14 +682,14 @@ _QUIT = MappingProxyType({matrix.Platform.LINUX: "Quit is macOS's, an app-wide r
 def _run_project_quit(dotnet: str) -> bool:
     layout = _project_layout(_QUIT_PROJECT)
     dll = _project_executable(dotnet, _QUIT_PROJECT)
-    return layout is not None and dll is not None and _report_window_smoke(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke-quit"), list(layout.modules), projectsmoke.Ending.QUIT))
+    return layout is not None and dll is not None and windowsmoke.report(lambda: projectsmoke.run_desktop(dotnet, dll, util.repo_root(), os.path.join(os.path.dirname(dll), "project-smoke-quit"), list(layout.modules), projectsmoke.Ending.QUIT))
 
 
 # The generic headless run of one project's executable (driver and verdict: projectsmoke).
 def _run_project_headless(dotnet: str, project_dir: str) -> bool:
     layout = _project_layout(project_dir)
     dll = _project_executable(dotnet, project_dir)
-    return layout is not None and dll is not None and _report_window_smoke(lambda: projectsmoke.run_headless(dotnet, dll, util.repo_root(), list(layout.modules)))
+    return layout is not None and dll is not None and windowsmoke.report(lambda: projectsmoke.run_headless(dotnet, dll, util.repo_root(), list(layout.modules)))
 
 
 # The generic web run of one project's page, as its publish row left it, in one browser (driver and verdict: projectsmoke).
@@ -876,8 +861,8 @@ def _run_project_ios(context: Context, project_dir: str) -> bool:
     window_dir = os.path.join(output_dir, "window")
     demo = project_dir == _DEMO_DIR
     drive = functools.partial(iossmoke.drive_window, device, iosapp.bundle_id(layout), window_dir) if demo else None
-    passed = _report_window_smoke(lambda: projectsmoke.run_ios(device, layout, True, iossmoke.drive_headless if demo else None, _simulator_variables(), os.path.join(output_dir, "headless")))
-    passed = _report_window_smoke(lambda: projectsmoke.run_ios(device, layout, False, drive, _simulator_variables(), window_dir)) and passed
+    passed = windowsmoke.report(lambda: projectsmoke.run_ios(device, layout, True, iossmoke.drive_headless if demo else None, _simulator_variables(), os.path.join(output_dir, "headless")))
+    passed = windowsmoke.report(lambda: projectsmoke.run_ios(device, layout, False, drive, _simulator_variables(), window_dir)) and passed
     # Gone again on passing: each app carries the whole .NET runtime.
     if passed:
         _remove_tree(app)
@@ -930,8 +915,8 @@ def _run_project_android(context: Context, project_dir: str, processor: androidp
             device.install(app)
             driver = androidsmoke.drive_demo if demo else androidsmoke.drive_fixture if driven and project_dir == _PHONE_PROJECT else None
             drive = functools.partial(driver, device, window_dir) if driver is not None else None
-            passed = _report_window_smoke(lambda: projectsmoke.run_android(device, layout, package, True, androidsmoke.drive_demo_headless if demo else None, os.path.join(output_dir, "headless")))
-            passed = _report_window_smoke(lambda: projectsmoke.run_android(device, layout, package, False, drive, window_dir)) and passed
+            passed = windowsmoke.report(lambda: projectsmoke.run_android(device, layout, package, True, androidsmoke.drive_demo_headless if demo else None, os.path.join(output_dir, "headless")))
+            passed = windowsmoke.report(lambda: projectsmoke.run_android(device, layout, package, False, drive, window_dir)) and passed
             if not passed:
                 # What an app printed doesn't say what became of it, or of Android.
                 with open(os.path.join(output_dir, "android.log"), "w", encoding="utf-8") as handle:
@@ -995,7 +980,7 @@ def _export_android(context: Context) -> bool:
                 assert layout.app.id is not None
                 app_id = layout.app.id
                 drive = functools.partial(androidsmoke.drive_exported, device, run_dir, run)
-                passed = _report_window_smoke(lambda layout=layout, app_id=app_id, drive=drive, run_dir=run_dir: projectsmoke.run_android(device, layout, app_id, False, drive, run_dir)) and passed
+                passed = windowsmoke.report(lambda layout=layout, app_id=app_id, drive=drive, run_dir=run_dir: projectsmoke.run_android(device, layout, app_id, False, drive, run_dir)) and passed
             if not passed:
                 with open(os.path.join(output_dir, "android.log"), "w", encoding="utf-8") as handle:
                     handle.write(device.shell(f"logcat -b all -d -T {since}", timeout=120))

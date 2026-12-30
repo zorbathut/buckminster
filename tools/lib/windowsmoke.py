@@ -414,6 +414,22 @@ class Outcome:
     reasons: list[str]
 
 
+def report(run: Callable[[], Outcome]) -> bool:
+    """Runs a smoke's driver and prints the host's output and each reason it failed; True for a pass."""
+    try:
+        outcome = run()
+    except (RuntimeError, OSError) as error:
+        print(f"FAIL: {error}")
+        return False
+    print(outcome.stdout, end="")
+    if outcome.stderr:
+        print("--- host stderr ---")
+        print(outcome.stderr, end="")
+    for reason in outcome.reasons:
+        print(f"FAIL: {reason}")
+    return not outcome.reasons
+
+
 @timing.timed_judged("smoke")
 def run(dotnet: str, host_dll: str, cwd: str, dump_dir: str) -> Outcome:
     """Runs the windowed demo through STEPS and judges it. Each step's action waits for the previous step's lines, so the table drives the host in lockstep with no fixed delays. Raises RuntimeError when Xvfb fails to start."""
