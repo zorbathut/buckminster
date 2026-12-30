@@ -14,16 +14,28 @@ namespace Buckminster;
 public static class Engine
 {
     private static bool initialized;
-    // The fault that left the engine unable to continue, refused by PumpEvents, Tick and Render until Shutdown + Initialize. A failed module init sets it, since re-pumping would re-run the Initializes that already succeeded; so does an internal fault escaping one of those entry points, since the state it leaves is suspect. First fault wins.
+    // The fault that left the engine unable to continue, refused by PumpEvents, Tick and Render until Shutdown + Initialize. A failed module init or start sets it, since re-pumping would re-run what already succeeded; so does an internal fault escaping one of those entry points, since the state it leaves is suspect. First fault wins.
     private static Exception? latched;
     private static readonly List<IModule> modules = new List<IModule>();
     // Actual init order (topo order isn't unique); Shutdown walks it in reverse.
     private static readonly List<IModule> initOrder = new List<IModule>();
+    // How many of initOrder have started (IModuleStart); a module without the interface has once its turn comes.
+    private static int startedCount;
 
     // What the Info record logged once every module has initialized starts with, before the modules' full type names in init order, joined by ", ". The project smokes (tools/lib/projectsmoke.py MODULES_INITIALIZED, which a test pins to this) read it to check each of a project's package modules started.
     internal const string ModulesInitialized = "modules initialized:";
 
+    // What the Info record logged as the engine becomes ready is. The headless project smokes (tools/lib/projectsmoke.py ENGINE_READY, which a test pins to this) wait for it, since a game loads before it.
+    internal const string Ready = "engine ready";
+
+    /// <summary>Whether every module has started (<see cref="IModuleStart"/>), and the usergame's Started with them. Nothing ticks or renders before.</summary>
     public static bool IsReady { get; private set; }
+
+    // Whether every module has initialized, from when their events are pumped.
+    internal static bool IsInitialized { get; private set; }
+
+    // Whether a module's Start is running, which a pump inside it would run again.
+    private static bool starting;
 
     // Deferred because the caller is usually a module mid-Tick, where synchronous teardown is impossible; the host loop honors it. The engine itself never acts on it, and ticking past it is legal.
     public static bool ExitQueued { get; private set; }
@@ -31,7 +43,7 @@ public static class Engine
     // Mirrors the native tick counter; a throwing module Tick advances neither.
     public static ulong TickCount { get; private set; }
 
-    /// <summary>Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns; on the web it also saves as it goes, since what a closing page writes can be lost (<see cref="Storage.AreKept"/>). Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.</summary>
+    /// <summary>Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns; on the web it also saves as it goes, since what a closing page writes can be lost (<see cref="Storage.AreKept"/>). It can come before the usergame's Started has run, when the app leaves the screen while a module still starts (IModuleStart): a game with nothing loaded yet mustn't save over what it has. Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.</summary>
     public static event Action<LifecycleEvent>? Lifecycle;
 
     /// <summary>Whether the app is suspended: from just before Lifecycle raises Suspended until just before it raises Resumed. MainLoop runs no tick or render meanwhile, and the time away never reaches the sim.</summary>
@@ -74,6 +86,9 @@ public static class Engine
         initialized = true;
         latched = null;
         IsReady = false;
+        IsInitialized = false;
+        starting = false;
+        startedCount = 0;
         ExitQueued = false;
         TickCount = 0;
         Lifecycle = null;
@@ -174,7 +189,11 @@ public static class Engine
     {
         ThrowIfNotInitialized();
         ThrowIfLatched();
-        if (!IsReady)
+        if (starting)
+        {
+            throw new InvalidOperationException("a module's Start (a usergame's Started runs in one) can't pump the engine; to load across frames, return false from an IModuleStart.Start and go on in the next");
+        }
+        if (!IsInitialized)
         {
             try
             {
@@ -185,7 +204,7 @@ public static class Engine
                 throw new UnreachableException();
             }
             Log.Info($"{ModulesInitialized} {string.Join(", ", initOrder.ConvertAll(module => module.GetType().FullName))}");
-            IsReady = true;
+            IsInitialized = true;
         }
         else
         {
@@ -202,6 +221,46 @@ public static class Engine
                 throw new UnreachableException();
             }
         }
+        if (IsReady)
+        {
+            return;
+        }
+        try
+        {
+            starting = true;
+            if (!StartModules())
+            {
+                return;
+            }
+        }
+        catch (Exception exception) when (Latch(exception))
+        {
+            throw new UnreachableException();
+        }
+        finally
+        {
+            starting = false;
+        }
+        Log.Info(Ready);
+        IsReady = true;
+    }
+
+    // Takes the modules' starts as far as they go now; true once all are done.
+    private static bool StartModules()
+    {
+        while (startedCount < initOrder.Count)
+        {
+            if (initOrder[startedCount] is IModuleStart module)
+            {
+                // A start can be a game's whole load: not for a run that is ending, nor in the background, where the system may end the app for it.
+                if (ExitQueued || IsSuspended || !module.Start())
+                {
+                    return false;
+                }
+            }
+            startedCount += 1;
+        }
+        return true;
     }
 
     public static void Tick(double dt)

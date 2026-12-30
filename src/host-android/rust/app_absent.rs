@@ -65,6 +65,8 @@ pub(crate) fn hidden(_activity: u64) {}
 
 pub(crate) fn launched(_activity: u64) {}
 
+pub(crate) fn ready() {}
+
 pub(crate) fn window_given(_activity: u64, _env: u64, _surface: u64) -> Result<(), FfiError> {
     refused()
 }

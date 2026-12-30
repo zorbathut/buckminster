@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Exporting for Android 13 and up, from Linux, as an app bundle for Google Play or an APK; incomplete so far, for very early prototypes only (`./tool.bat export`, `android-bundle`, `android-apk`).
 - A phone app's version and orientation, and on Android its icon (`<app>` in `project.xml`).
 - Stating the license of a NuGet package whose own license information the build refuses (`<nugetLicenses>` in `project.xml`).
+- Modules whose start takes several frames, which the engine's readiness and a game's setup wait for (`IModuleStart`).
 - Host-facing API for what a phone's game presents to its window through, for where a host puts a game's content and storage, and for putting an app in the background (`buckminster_rll::windowsurfaces`, `HostContent`, `HostStorage`, `IPlatformBackground`).
 - Mip levels for textures, and separate filters for magnifying, minifying and going between mip levels (`Renderer.CreateTexture`, `Renderer.CreateSampler`, `RenderMipmapFilterMode`).
 - Testing: a log sink that fails the test that logged an error, for a project's tests that run in parallel on one engine (`LogFailures`), and a storage of a test's own (`TemporaryStorage`).

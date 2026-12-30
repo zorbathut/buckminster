@@ -1,4 +1,4 @@
-"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed, on Linux in an X session of its own (xsession) on lavapipe, on macOS on the session's own desktop (macsession), waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). A headless run starts the project's executable with --headless, waits for its modules to initialize, lets it run DWELL seconds, then ends it unless it exited by itself, which is judged by its exit code and sentinel; it requires nothing on stderr, and neither a frame nor a clean shutdown, since a headless run has no frame and nothing in it need quit. So a run that hangs once its modules are up, or never ticks, still passes: a headless run logs nothing per tick to check. Every run also requires the engine's record of its initialized modules (MODULES_INITIALIZED) to name every package module of the project's closure, which the caller derives from the project (projectgen), so a package listed is a module started, with code or without, windowed or headless. The pure verdicts are pinned by projectsmoke_test.py."""
+"""The generic project smokes: the run every project gets from the tooling, whatever its code does, so a project can't go unrun. A desktop run starts the project's executable windowed, on Linux in an X session of its own (xsession) on lavapipe, on macOS on the session's own desktop (macsession), waits for its first frame, lets it run DWELL seconds, then asks each of its windows to close, as a window manager's close button does, and requires a clean exit: code 0, the host's exit sentinel after at least one tick, nothing on stderr. A web run loads the project's published page in a headed browser, on whatever screen the caller gives it, waits for its first frame, lets it run DWELL seconds, and requires a console with nothing at warning level or above; a canvas has no close request, so the web run has no shutdown to judge. The evidence of a first frame is the RLL's first-present record (websmoke.FIRST_PRESENT). A headless run starts the project's executable with --headless, waits for the engine to be ready (ENGINE_READY), the game's load included, lets it run DWELL seconds, then ends it unless it exited by itself, which is judged by its exit code and sentinel; it requires nothing on stderr, and neither a frame nor a clean shutdown, since a headless run has no frame and nothing in it need quit. So a run that hangs once the engine is ready, or never ticks, still passes: a headless run logs nothing per tick to check. Every run also requires the engine's record of its initialized modules (MODULES_INITIALIZED) to name every package module of the project's closure, which the caller derives from the project (projectgen), so a package listed is a module started, with code or without, windowed or headless. The pure verdicts are pinned by projectsmoke_test.py."""
 
 import contextlib
 import enum
@@ -41,10 +41,16 @@ _DESKTOP_PREREQUISITES = [xsession.XVFB, xsession.XDOTOOL, xsession.XKBCOMMON, x
 
 # The start of the engine's record of its initialized modules (src/core/cs/Engine.cs ModulesInitialized, which projectsmoke_test pins to this).
 MODULES_INITIALIZED = "modules initialized:"
+# The engine's record that every module and the game started, so the game has loaded (src/core/cs/Engine.cs Ready, which projectsmoke_test pins to this).
+ENGINE_READY = "engine ready"
 
 
 def _present_reasons(lines: list[str]) -> list[str]:
     return [] if websmoke.presented(lines) else [f"the RLL never logged a surface's first present ('{websmoke.FIRST_PRESENT}'): the project never drew a frame"]
+
+
+def _ready_reasons(lines: list[str]) -> list[str]:
+    return [] if any(ENGINE_READY in line for line in lines) else [f"the engine never logged that it was ready ('{ENGINE_READY}'): a module or the game never finished starting"]
 
 
 def _modules_reasons(lines: list[str], modules: list[str]) -> list[str]:
@@ -66,13 +72,14 @@ def judge_desktop(returncode: int, stdout: str, stderr: str, modules: list[str])
 def judge_headless(returncode: int | None, stdout: str, stderr: str, modules: list[str]) -> list[str]:
     """Why a headless run failed, or an empty list for a pass. `returncode` is None when the run was still going when the smoke ended it, which is no failure; a run that exited by itself is judged by how. `modules` are the full type names of the project's package modules."""
     exited = [] if returncode is None else desktopsmoke.returncode_reasons(returncode) + desktopsmoke.sentinel_reasons(stdout, 1)
-    return exited + _modules_reasons(stdout.splitlines(), modules) + desktopsmoke.stderr_reasons(stderr)
+    lines = stdout.splitlines()
+    return exited + _ready_reasons(lines) + _modules_reasons(lines, modules) + desktopsmoke.stderr_reasons(stderr)
 
 
 def judge_phone(ended: bool, headless: bool, stdout: str, stderr: str, modules: list[str]) -> list[str]:
     """Why a run on a phone's simulator or emulator failed, or an empty list for a pass. An app has no close request, or not on every phone, and its launcher can't see an exit code, so a run still going when the smoke ended it passes as a web run does, and one that `ended` by itself is judged by its exit sentinel. `modules` are the full type names of the project's package modules."""
     lines = stdout.splitlines()
-    return (desktopsmoke.sentinel_reasons(stdout, 1) if ended else []) + ([] if headless else _present_reasons(lines)) + _modules_reasons(lines, modules) + desktopsmoke.stderr_reasons(stderr)
+    return (desktopsmoke.sentinel_reasons(stdout, 1) if ended else []) + (_ready_reasons(lines) if headless else _present_reasons(lines)) + _modules_reasons(lines, modules) + desktopsmoke.stderr_reasons(stderr)
 
 
 def judge_web(console: list[str], modules: list[str]) -> list[str]:
@@ -263,17 +270,17 @@ def _phone_arguments(headless: bool) -> list[str]:
 
 
 def _run_phone(app: PhoneAppT, layout: projectgen.Layout, headless: bool, start_timeout: float, drive: Callable[[PhoneAppT], list[str]] | None, screenshot: Callable[[], None]) -> windowsmoke.Outcome:
-    """Judges an app just launched once it has drawn, or headless initialized its modules, and run DWELL seconds more. `drive`, when given, then acts on the running app and returns why that failed it."""
+    """Judges an app just launched once it has drawn, or headless become ready, and run DWELL seconds more. `drive`, when given, then acts on the running app and returns why that failed it."""
     def started() -> bool:
         stdout = app.stdout()
-        return MODULES_INITIALIZED in stdout if headless else websmoke.presented(stdout.splitlines())
+        return ENGINE_READY in stdout if headless else websmoke.presented(stdout.splitlines())
 
     broke_off: list[str] = []
     try:
         deadline = time.monotonic() + start_timeout
         while not started() and app.running():
             if time.monotonic() > deadline:
-                broke_off = [f"{'the modules never all initialized' if headless else 'no first frame'} within {start_timeout}s"]
+                broke_off = [f"{'the engine was never ready' if headless else 'no first frame'} within {start_timeout}s"]
                 break
             time.sleep(0.2)
         deadline = time.monotonic() + (0 if broke_off else DWELL)
@@ -296,15 +303,15 @@ def _run_phone(app: PhoneAppT, layout: projectgen.Layout, headless: bool, start_
 
 
 def _drive_headless(host: subprocess.Popen[str], stdout: xsession.OutputCollector) -> str | None:
-    """Waits for the modules to initialize, then dwells. Returns why the smoke had to end the run early, or None."""
+    """Waits for the engine to be ready, then dwells. Returns why the smoke had to end the run early, or None."""
     deadline = time.monotonic() + _START_TIMEOUT
-    while MODULES_INITIALIZED not in stdout.text():
+    while ENGINE_READY not in stdout.text():
         remaining = deadline - time.monotonic()
         if host.poll() is not None:
-            # Exited before its modules all initialized: the verdict names what's missing.
+            # Exited before the engine was ready: the verdict names what's missing.
             return None
         if remaining <= 0:
-            return f"the modules never all initialized within {_START_TIMEOUT}s"
+            return f"the engine was never ready within {_START_TIMEOUT}s"
         stdout.wait(min(remaining, 1.0))
     try:
         host.wait(timeout=DWELL)

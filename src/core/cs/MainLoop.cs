@@ -70,21 +70,21 @@ public static class MainLoop
 
     private static void IterateCore(double elapsed)
     {
-        bool wasReady = Engine.IsReady;
-        Engine.PumpEvents();
         if (!Engine.IsReady)
         {
-            // Still initializing: nothing to pace or render.
-            return;
-        }
-        if (!wasReady)
-        {
-            // Tick 0 is pinned to Ready (PLAN.md determinism), so init time must never become a tick burst: the accumulator starts here. No Render either; the first real frame is one heartbeat away.
+            // The pump that initializes delivers no events, and one that starts a module may take as long as a game's load. What came meanwhile is delivered after either: this may be the one frame a host runs to suspend an app that left the screen as it started.
+            bool again = true;
+            while (again)
+            {
+                (bool, bool) before = (Engine.IsInitialized, Engine.IsReady);
+                Engine.PumpEvents();
+                again = (Engine.IsInitialized, Engine.IsReady) != before;
+            }
+            // Tick 0 is pinned to Ready (PLAN.md determinism), so the time it took must never become a tick burst: the accumulator starts at Ready. No Render either; the first real frame is one heartbeat away.
             accumulator = 0.0;
-            // The init pump runs no module pumps, so what the platform has waiting is delivered here: this may be the one frame a host runs to suspend an app that left the screen as it started.
-            Engine.PumpEvents();
             return;
         }
+        Engine.PumpEvents();
         if (Engine.IsSuspended)
         {
             return;

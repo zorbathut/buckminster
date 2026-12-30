@@ -5,7 +5,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// A usergame's Started and Stopping around the run, as HostBoot composes it: Started once every module has initialized, inside the init pump, and Stopping before any module shuts down, only after a Started that completed.
+// A usergame's Started and Stopping around the run, as HostBoot composes it: Started once every module has started, which with none slow to start (ModuleStartTests) is inside the init pump, and Stopping before any module shuts down, only after a Started that completed.
 [TestFixture]
 public class UsergameLifecycleTests
 {

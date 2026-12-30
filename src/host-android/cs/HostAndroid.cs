@@ -42,6 +42,7 @@ public static class HostAndroid
     private static void Run(IAndroidApp app, bool headless)
     {
         bool started = false;
+        bool ready = false;
         HostFrames.Register(() =>
         {
             // In the first frame, so the engine starts only once the app has a window, and an app that leaves the screen meanwhile doesn't have Android's UI thread wait for the start.
@@ -57,7 +58,13 @@ public static class HostAndroid
             {
                 Engine.QueueExit();
             }
-            return HostPhone.Frame(app.ProjectName, headless ? null : Native.AndroidAppSuspend);
+            bool more = HostPhone.Frame(app.ProjectName, headless ? null : Native.AndroidAppSuspend);
+            if (more && !ready && Engine.IsReady)
+            {
+                ready = true;
+                Native.AndroidAppReady();
+            }
+            return more;
         });
         Native.AndroidAppRun(headless);
         End(app);

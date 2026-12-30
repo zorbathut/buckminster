@@ -158,10 +158,17 @@ fn android_activity_shown(activity: u64) -> Result<(), FfiError> {
     Ok(())
 }
 
-/// The activity left the screen. Returns once the game heard of it, or after a few seconds, with an error logged; at once while the engine is starting.
+/// The activity left the screen. Returns once the game heard of it, or after a few seconds, with an error logged; at once until the engine is ready (`android_app_ready`).
 #[buckminster_export]
 fn android_activity_hidden(activity: u64) -> Result<(), FfiError> {
     app::hidden(activity);
+    Ok(())
+}
+
+/// The engine is ready, the game's load included: before, it can't be told that the activity left the screen while it loads, and has nothing to save.
+#[buckminster_export]
+fn android_app_ready() -> Result<(), FfiError> {
+    app::ready();
     Ok(())
 }
 

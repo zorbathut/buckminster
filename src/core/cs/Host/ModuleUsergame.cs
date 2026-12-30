@@ -4,11 +4,12 @@ using System.Linq;
 
 namespace Buckminster.Host;
 
-// Runs a usergame's Started and Stopping on the engine's own module lifecycle: HostBoot puts it last in the boot list, depending on every other module, so it initializes after all of them and shuts down before any. A throwing Started is then a failed init, latched as any is, with no Stopping, and a throwing Stopping is logged with the walk going on, as a module's Shutdown.
-internal sealed class ModuleUsergame : IModule
+// Runs a usergame's Started and Stopping on the engine's own module lifecycle: HostBoot puts it last in the boot list, depending on every other module, so it starts once all of them have and shuts down before any. A throwing Started is then a failed start, latched as any is, with no Stopping, and a throwing Stopping is logged with the walk going on, as a module's Shutdown.
+internal sealed class ModuleUsergame : IModule, IModuleStart
 {
     private readonly IUsergame usergame;
     private readonly Type[] dependencies;
+    private bool started;
 
     public ModuleUsergame(IUsergame usergame, IEnumerable<IModule> others)
     {
@@ -24,12 +25,21 @@ internal sealed class ModuleUsergame : IModule
 
     public void Initialize()
     {
+    }
+
+    public bool Start()
+    {
         usergame.Started();
+        started = true;
+        return true;
     }
 
     public void Shutdown()
     {
-        usergame.Stopping();
+        if (started)
+        {
+            usergame.Stopping();
+        }
     }
 
     public void PumpEvents()

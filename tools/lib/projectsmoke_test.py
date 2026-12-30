@@ -11,6 +11,7 @@ _PRESENT = f"[Info] buckminster_rll::surface ./src/rll/rust/surface.rs:1 render_
 # Fixture modules: a project whose packages declare two, booted after a platform module.
 _MODULES = ["Fixture.ModuleStage", "Fixture.ModuleGamepad"]
 _INITIALIZED = f"[Info] cs ./src/core/cs/Engine.cs:1 {projectsmoke.MODULES_INITIALIZED} Fixture.ModulePlatform, Fixture.ModuleStage, Fixture.ModuleGamepad"
+_READY = f"[Info] cs ./src/core/cs/Engine.cs:1 {projectsmoke.ENGINE_READY}"
 _CLEAN = f"{_INITIALIZED}\n{_PRESENT}\nBuckminster Test: finished after 12 ticks, shutting down clean\nBUCKMINSTER-EXIT ticks=12\n"
 
 
@@ -90,21 +91,29 @@ class ModulesInitialized(unittest.TestCase):
             self.assertIn(f'const string ModulesInitialized = "{projectsmoke.MODULES_INITIALIZED}";', source.read())
 
 
+class EngineReady(unittest.TestCase):
+    def test_the_engine_logs_the_text_the_smokes_wait_for(self) -> None:
+        # The two must agree and can't share code; a mismatch would fail every headless row only after a full build.
+        with open(os.path.join(util.repo_root(), "src", "core", "cs", "Engine.cs"), encoding="utf-8") as source:
+            self.assertIn(f'const string Ready = "{projectsmoke.ENGINE_READY}";', source.read())
+
+
 class JudgeHeadless(unittest.TestCase):
-    _RUNNING = f"{_INITIALIZED}\n"
+    _RUNNING = f"{_INITIALIZED}\n{_READY}\n"
 
     def test_a_run_still_going_with_every_module_passes(self) -> None:
         self.assertEqual(projectsmoke.judge_headless(None, self._RUNNING, "", _MODULES), [])
 
     def test_a_run_that_exited_clean_passes(self) -> None:
-        self.assertEqual(projectsmoke.judge_headless(0, f"{_INITIALIZED}\nBUCKMINSTER-EXIT ticks=100\n", "", _MODULES), [])
+        self.assertEqual(projectsmoke.judge_headless(0, f"{self._RUNNING}BUCKMINSTER-EXIT ticks=100\n", "", _MODULES), [])
 
     def test_each_failure_fails_alone(self) -> None:
         cases = {
             "a missing module": (None, self._RUNNING.replace("Fixture.ModuleGamepad", "Fixture.ModuleOther"), ""),
-            "no modules record": (None, "", ""),
+            "no modules record": (None, f"{_READY}\n", ""),
+            "an engine never ready": (None, f"{_INITIALIZED}\n", ""),
             "a warning": (None, self._RUNNING, "[Warn] cs ./x.cs:1 careful\n"),
-            "a nonzero exit": (134, f"{_INITIALIZED}\nBUCKMINSTER-EXIT ticks=100\n", ""),
+            "a nonzero exit": (134, f"{self._RUNNING}BUCKMINSTER-EXIT ticks=100\n", ""),
             "an exit with no sentinel": (0, self._RUNNING, ""),
         }
         for name, (returncode, stdout, stderr) in cases.items():
@@ -121,7 +130,7 @@ class JudgeIos(unittest.TestCase):
         self.assertEqual(len(projectsmoke.judge_phone(True, False, self._DREW, "", _MODULES)), 1)
 
     def test_only_a_headless_run_needs_no_frame(self) -> None:
-        self.assertEqual(projectsmoke.judge_phone(False, True, _INITIALIZED, "", _MODULES), [])
+        self.assertEqual(projectsmoke.judge_phone(False, True, f"{_INITIALIZED}\n{_READY}", "", _MODULES), [])
         self.assertEqual(len(projectsmoke.judge_phone(False, False, _INITIALIZED, "", _MODULES)), 1)
 
 

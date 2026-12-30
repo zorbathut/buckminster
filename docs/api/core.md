@@ -1190,13 +1190,15 @@ public sealed class Demesne : IDisposable
 public static class Engine
 {
     public static bool ExitQueued { get; }
+
+    /// Whether every module has started (IModuleStart), and the usergame's Started with them. Nothing ticks or renders before.
     public static bool IsReady { get; }
 
     /// Whether the app is suspended: from just before Lifecycle raises Suspended until just before it raises Resumed. MainLoop runs no tick or render meanwhile, and the time away never reaches the sim.
     public static bool IsSuspended { get; }
     public static ulong TickCount { get; }
 
-    /// Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns; on the web it also saves as it goes, since what a closing page writes can be lost (AreKept). Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.
+    /// Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns; on the web it also saves as it goes, since what a closing page writes can be lost (AreKept). It can come before the usergame's Started has run, when the app leaves the screen while a module still starts (IModuleStart): a game with nothing loaded yet mustn't save over what it has. Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.
     public static event Action<LifecycleEvent>? Lifecycle;
     public static void Initialize(EngineConfig config, Action<LogRecord> logSink, IReadOnlyList<IModule> bootModules);
 
@@ -1262,13 +1264,20 @@ public interface IModuleRender
     void Render();
 }
 
-/// A game's code entry: the type a project's project.xml names as its usergame, for a game whose setup needs code. The host constructs it with its parameterless constructor, asks it to Compose the game once, before the engine initializes, then calls Started once every module has initialized and Stopping before any shuts down. Each hook defaults to doing nothing, so a game writes only those it uses; a misspelled or non-public one compiles and never runs. An instance serves one run, so it may keep what it composes and starts until it stops. A project without one runs on its packages' modules alone.
+/// Opt-in for a module whose start takes longer than its Initialize, such as one that waits for a GPU: the engine isn't ready, so nothing ticks or renders and the usergame's Started hasn't run, until the module says it has started. Every module's events are pumped meanwhile.
+public interface IModuleStart
+{
+    /// Goes on with the module's start; true once it's done, after which it isn't called again. Modules start one at a time, in the order they initialized, once all have: one that isn't done is called again next pump, after the events, and holds back those after it. Not called while the app is suspended or once exit is queued. A throw stops the engine, as one from Initialize does, and the module still shuts down.
+    bool Start();
+}
+
+/// A game's code entry: the type a project's project.xml names as its usergame, for a game whose setup needs code. The host constructs it with its parameterless constructor, asks it to Compose the game once, before the engine initializes, then calls Started once every module has started and Stopping before any shuts down. Each hook defaults to doing nothing, so a game writes only those it uses; a misspelled or non-public one compiles and never runs. An instance serves one run, so it may keep what it composes and starts until it stops. A project without one runs on its packages' modules alone.
 public interface IUsergame
 {
     /// Before the engine exists: the game's settings for the modules it builds on (the stage's window, through ModuleStage.From) and its own modules, appended to the boot list after the host's and the project's package modules. Engine services aren't up yet, so setup that uses them (logging, loading, building scenes) belongs in Started. The host's modules the game builds on (windowing's ModuleWindow) are in the context's HostModules, and the package modules (the gamepad package's ModuleGamepad) in its PackageModules. A game composes the same modules on every run (owner call, 2026-12-16); a module whose behaviour depends on whether the run has windows asks ModuleWindow.CanCreateWindows at its Initialize. None by default.
     IEnumerable<IModule> Compose(UsergameContext context);
 
-    /// Once every module has initialized, inside the engine's first pump, before any module pumps or ticks and before Engine.IsReady: the game's setup, such as adding its scene trees and its stage layers. A throw fails the engine's initialization as a module's would, and then Stopping isn't called, so fallible work goes first, before anything needs releasing.
+    /// Once every module has started, before any ticks or renders and before Engine.IsReady: the game's setup and its loading, which may take as long as it needs, though the system may call an app that takes seconds unresponsive. If a module took several pumps to start (IModuleStart), modules have pumped events before it, Lifecycle's Suspended possibly among them. It never runs when the run ends before that. A throw stops the engine as a module's failed initialization would, and then Stopping isn't called, so fallible work goes first, before anything needs releasing.
     void Started();
 
     /// As the engine shuts down, before any module does, when Started completed: the game releases what it made with the modules' resources, such as layers drawing with the stage's renderer. The engine is shutting down, so Engine.Module no longer finds modules: keep what's needed from Compose or Started. A throw is logged and shutdown goes on. Never guaranteed: a closed browser tab or a killed process runs no shutdown at all.

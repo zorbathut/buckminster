@@ -38,7 +38,7 @@ struct Shared {
     drawing_in: Option<u64>,
     // The engine's thread's, while it runs the app.
     looper: Option<Looper>,
-    // Whether it is in the frame that starts the engine, which may take seconds.
+    // From the frame that starts the engine until the engine is ready, a game's load included, any of which may take seconds.
     starting: bool,
 }
 
@@ -335,9 +335,13 @@ fn frame() -> bool {
         return true;
     }
     let more = buckminster_core::frames::run();
-    with_shared(|shared| shared.starting = false);
     with_app(|app| app.started = true);
     more
+}
+
+/// The engine is ready, so what the activity reports from here on is waited for.
+pub(crate) fn ready() {
+    with_shared(|shared| shared.starting = false);
 }
 
 impl Shared {
