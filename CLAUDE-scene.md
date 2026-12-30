@@ -1,6 +1,6 @@
 # CLAUDE-scene.md
 
-The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical node concept for every tree, whose trees are sim state that ticks, clones, saves and checksums. The design and its owner decisions are in the plan the package came from; this file holds the rules no single file owns, and what's knowingly left out.
+The scenegraph (`src/scene`, namespace `Buckminster.Scene`): the hierarchical node concept the UI shares (CLAUDE-ui.md), with trees that are sim state that ticks, clones, saves and checksums. The design and its owner decisions are in the plan the package came from; this file holds the rules no single file owns, and what's knowingly left out.
 
 ## Map
 
@@ -8,7 +8,7 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 - `SceneTrees.cs` — a run's trees as their owner (the stage, src/stage) holds them: lineage ids, when trees are built, the tree-major tick.
 - `Node.cs` — the abstract node: adding, moving and destroying, lifecycle hooks, attachments, signal connections, and recording (`RecordState`).
 - `NodeSpaces.cs` — a kind's space.
-- The structure under `Node` (name, parent, slots, children, and what may go where) is General's `NodeBase<TNode>` and `Slot` (src/general/cs), which the UI is to share.
+- The structure under `Node` (name, parent, slots, children, and what may go where) is General's `NodeBase<TNode>` and `Slot` (src/general/cs), shared with the UI, whose nodes differ from these where CLAUDE-ui.md says.
 - `Signals.cs` — `Signal` and `Signal<T>`, the keys kinds declare signals with.
 - `Ids.cs` — `TreeId`, `NodeId`, `Handle<T>`.
 - `Group.cs`, `Node2D.cs`, `Area2D.cs` — the plain holder, the positioned holder (with its visibility and tint), and the overlap-reporting rect.

@@ -67,9 +67,9 @@ Entries are grouped by the project they wait on. A new one goes in its project's
 ### Mono wasm AOT: a generic element-equality loop traps
 
 - **Since:** 2026-12-09 (M18).
-- **Waiting on:** a .NET fix for Mono's wasm AOT, which traps with "function signature mismatch" in `LayoutDropdown<int>.SameAsShown` when it compared options in a loop over `EqualityComparer<DropdownOption<T>>.Default.Equals` (release-aot cells, and a hang in release-aot-threads). Not yet reported upstream: it needs a minimal repro first, which nobody has made.
+- **Waiting on:** a .NET fix for Mono's wasm AOT, which traps with "function signature mismatch" in the dropdown's `SameAsShown` (`UiDropdown<int>`) when it compared options in a loop over `EqualityComparer<DropdownOption<T>>.Default.Equals` (release-aot cells, and a hang in release-aot-threads). Not yet reported upstream: it needs a minimal repro first, which nobody has made.
 - **Check:** restore the loop (`value[i]` against `options[i]` through `EqualityComparer<DropdownOption<T>>.Default`) and run the `cs-wasm-node-release-aot` cell on a newer .NET 11 SDK.
-- **Then:** let `SameAsShown` in `src/ui/cs/LayoutDropdown.cs` compare any `IReadOnlyList` in place, dropping the array and `List` cases and the comment pointing here.
+- **Then:** let `SameAsShown` in `src/ui/cs/UiDropdown.cs` compare any `IReadOnlyList` in place, dropping the array and `List` cases and the comment pointing here.
 
 ## Browsers in general
 
