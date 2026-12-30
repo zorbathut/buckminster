@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Buckminster.Tests;
 
-// The Warn and Error records a test declared it will log, for the sinks that fail a test on any other. Unsynchronized: its owner's lock guards it.
+// The Warn and Error records a test declared it will log, and those it logged undeclared, for the sinks that fail a test on the latter. Unsynchronized: its owner's lock guards it.
 internal sealed class LogExpectations
 {
     private sealed class Expectation
@@ -23,6 +23,9 @@ internal sealed class LogExpectations
 
     private readonly List<Expectation> expectations = new List<Expectation>();
 
+    // The records that met no expectation.
+    public readonly List<LogRecord> Undeclared = new List<LogRecord>();
+
     // Whether a record of this level fails a test that didn't declare it.
     public static bool Fails(LogLevel level)
     {
@@ -38,8 +41,25 @@ internal sealed class LogExpectations
         expectations.Add(new Expectation(level, match, $"{file}:{line}"));
     }
 
-    // Whether the record was declared: it meets the first-declared unmet expectation it satisfies, which absorbs no other.
+    // Whether the record was declared: it meets the first-declared unmet expectation it satisfies, which absorbs no other. One that wasn't joins Undeclared, as does one on which a test's matcher throws, since the code that logged it may catch that.
     public bool Consume(LogRecord record)
+    {
+        bool declared = false;
+        try
+        {
+            declared = Meets(record);
+        }
+        finally
+        {
+            if (!declared)
+            {
+                Undeclared.Add(record);
+            }
+        }
+        return declared;
+    }
+
+    private bool Meets(LogRecord record)
     {
         foreach (Expectation expectation in expectations)
         {

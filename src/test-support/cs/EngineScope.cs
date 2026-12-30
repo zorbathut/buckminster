@@ -26,9 +26,8 @@ public sealed class EngineScope : IDisposable
     // Volatile because drains on other threads (concurrent demesnes) read it.
     private volatile Phase phase = Phase.Initializing;
     private bool disposed;
-    // Guards the three collections below, for the same reason. Initialize's residue goes to its own list, since it fails the construction rather than the test body.
+    // Guards the two collections below, for the same reason. Initialize's residue goes to its own list, since it fails the construction rather than the test body.
     private readonly object gate = new object();
-    private readonly List<LogRecord> failures = new List<LogRecord>();
     private readonly List<LogRecord> residue = new List<LogRecord>();
     private readonly LogExpectations expectations = new LogExpectations();
 
@@ -108,7 +107,7 @@ public sealed class EngineScope : IDisposable
             List<(string Message, string? Trace)> reports = new List<(string, string?)>();
             lock (gate)
             {
-                foreach (LogRecord record in failures)
+                foreach (LogRecord record in expectations.Undeclared)
                 {
                     reports.Add((Describe(record), record.Trace));
                 }
@@ -116,7 +115,6 @@ public sealed class EngineScope : IDisposable
                 {
                     reports.Add((unmet, null));
                 }
-                failures.Clear();
             }
             TestFailures.Record(false, reports);
         }
@@ -135,7 +133,6 @@ public sealed class EngineScope : IDisposable
                 }
                 else if (!expectations.Consume(record))
                 {
-                    failures.Add(record);
                     unexpected = true;
                 }
             }

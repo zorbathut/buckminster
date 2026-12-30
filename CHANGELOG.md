@@ -27,6 +27,7 @@ All notable changes to this project will be documented in this file.
 - UTF-16 license texts garbled in a game's notices.
 - Exports incorrectly refused over build paths inside NuGet packages, as on GitHub's runners.
 - In the iOS Simulator, a suspension and return incorrectly reported to a game whose app was hidden before its first frame.
+- Testing: a logged error lost when the match given to `EngineScope.Expect` throws on it.
 
 ## [0.0.2-dev] - 2026-12-29
 

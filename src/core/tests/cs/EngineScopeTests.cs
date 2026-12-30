@@ -284,6 +284,20 @@ public class EngineScopeTests
     }
 
     [Test]
+    public void Expect_AMatchThatThrows_LeavesTheRecordAFailure()
+    {
+        (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
+        {
+            using EngineScope scope = new EngineScope();
+            scope.Expect(LogLevel.Error, record => throw new FormatException("[match]"));
+            Assert.Throws<FormatException>(() => Log.Error("probe error"));
+        });
+        Assert.That(escaped, Is.Null);
+        Assert.That(status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(recorded.Select(result => result.Message).ToList(), Has.Count.EqualTo(2).And.Some.Contains("probe error"));
+    }
+
+    [Test]
     public void Expect_Unmet_FailsAtDispose()
     {
         (Exception? escaped, List<AssertionResult> recorded, TestStatus status) = RunIsolated(() =>
