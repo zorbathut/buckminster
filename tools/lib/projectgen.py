@@ -1043,6 +1043,14 @@ def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shaderg
     return layout
 
 
+def tests_command(layout: Layout, dotnet: str, test_args: list[str]) -> list[str]:
+    """The `dotnet test` of a built project's test programs, all of them, run with cwd the engine's root for its global.json. `test_args` go to every one of the programs, past the `--`, so that dotnet itself takes none: a `-c Release` would have it run what an earlier build left.
+
+    It fails when no test ran. Without `test_args` it also fails when any one program ran none, so that a program whose tests are no longer found can't pass; with them it doesn't, since they may pick tests that only some of the programs have."""
+    # --no-build: the build is the caller's, which may have left out the project's executables. The results go in the project, not in the cwd.
+    return [dotnet, "test", "--solution", layout.solution, "--no-build", "--results-directory", os.path.join(layout.project_dir, GENERATED_DIR, "TestResults"), "--", *(test_args or ["--minimum-expected-tests", "1"])]
+
+
 def build_desktop(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools, properties: list[str]) -> Layout:
     """build's desktop executable alone, and the library it references, without the project's tests: what running the game needs, built with MSBuild `properties` (a build type's, buildtype.BuildType.msbuild_properties). Raises as build does."""
     layout = prepare(project_dir, engine_root, shader_tools)

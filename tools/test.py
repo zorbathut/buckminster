@@ -45,7 +45,7 @@ def run(arguments: cli.Arguments) -> None:
         for project_dir in projectgen.discover(util.repo_root()):
             layout = projectgen.plan(project_dir, util.repo_root())
             if layout.tests:
-                util.run([tc.dotnet, "test", "--solution", layout.solution, "--no-build"], cwd=util.repo_root(), env=native_env)
+                util.run(projectgen.tests_command(layout, tc.dotnet, []), cwd=util.repo_root(), env=native_env)
         # Neither gate is part of the test suites; without this tail, fmt/clippy-dirty commits and stale api dumps get through. They run last so a red test shows first, and check's never-mutate contract holds once the build's mutations are done. Subprocesses because both scripts sys.exit on failure.
         tools = os.path.join(util.repo_root(), "tools")
         util.run([sys.executable, "-u", os.path.join(tools, "check.py")], cwd=tools)

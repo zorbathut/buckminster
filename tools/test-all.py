@@ -454,10 +454,10 @@ def _export_web_page(browser: browsers.Browser) -> Callable[["Context"], bool]:
     return run
 
 
-# The engine's projects that have tests, as the solutions dotnet test takes; the build already generated their glue.
-def _project_test_solutions() -> list[str]:
+# The engine's projects that have tests; the build already generated their glue.
+def _tested_projects() -> list[projectgen.Layout]:
     layouts = [projectgen.plan(project_dir, util.repo_root()) for project_dir in projectgen.discover(util.repo_root())]
-    return [layout.solution for layout in layouts if layout.tests]
+    return [layout for layout in layouts if layout.tests]
 
 
 # A smoke's subject: a project's desktop executable, as MSBuild names it, or None after reporting why there's none to run.
@@ -1121,8 +1121,8 @@ def _rust_wasm_browser(browser: browsers.Browser) -> Callable[[Context], bool]:
 
 def _cs_native(context: Context) -> bool:
     ok = _run_section([context.tc.dotnet, "test", "--solution", suites.SOLUTION, "--no-build"], cwd=util.repo_root(), env=softvulkan.native_suite_env(dict(os.environ)))
-    for solution in _project_test_solutions():
-        ok = _run_section([context.tc.dotnet, "test", "--solution", solution, "--no-build"], cwd=util.repo_root(), env=softvulkan.native_suite_env(dict(os.environ))) and ok
+    for layout in _tested_projects():
+        ok = _run_section(projectgen.tests_command(layout, context.tc.dotnet, []), cwd=util.repo_root(), env=softvulkan.native_suite_env(dict(os.environ))) and ok
     return ok
 
 
