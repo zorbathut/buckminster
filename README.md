@@ -122,6 +122,8 @@ To run in the browser (WebGPU needs a reasonably modern browser):
 ./tool.bat serve demo/pong [port] [--release] [--aot] [--threads]
 ```
 
+`--threads` isn't safe yet: a bug in .NET crashes such a build at random, so it needs `--allow-unsafe-threads` too.
+
 To export as a native platform release, as a folder of files to zip and ship (`game/`) and the debug files kept beside it (`symbols/`):
 
 ```

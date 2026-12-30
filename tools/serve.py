@@ -15,6 +15,7 @@ from lib import shadergen
 from lib import toolchains
 from lib import util
 from lib import wasmnative
+from lib import webthreads
 from lib import webvariant
 
 # What this command resolves before it starts (toolchains.ensure_toolchains); `./tool.bat provision --resolve serve` reads it too.
@@ -47,8 +48,8 @@ PROJECT_DIR = cli.Positional("project-dir", "the directory holding the project's
 _DEFAULT_PORT = 8000
 PORT = cli.OptionalPositional("port", f"the port to serve on ({_DEFAULT_PORT} without it)", _port)
 FLAGS = tuple(cli.Flag(flag, "picks the web variant, together with the other flags (the variants are listed above)") for flag in webvariant.FLAGS)
-_VARIANTS = "; ".join(f"{variant.name}: {' '.join(variant.flags) or 'no flags'}" for variant in webvariant.ALL)
-CLI = cli.Command(doc=f"{__doc__}\n\nThe web variants, and the flags that pick each: {_VARIANTS}.", arguments=(PROJECT_DIR, PORT, *FLAGS), installs=True)
+_VARIANTS = "; ".join(f"{variant.name}: {' '.join(variant.flags + ([webthreads.ALLOW.name] if variant.threads else [])) or 'no flags'}" for variant in webvariant.ALL)
+CLI = cli.Command(doc=f"{__doc__}\n\nThe web variants, and the flags that pick each: {_VARIANTS}.", arguments=(PROJECT_DIR, PORT, *FLAGS, webthreads.ALLOW), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:
@@ -56,6 +57,11 @@ def run(arguments: cli.Arguments) -> None:
         variant = webvariant.from_flags([flag.name for flag in FLAGS if arguments[flag]])
     except webvariant.VariantError as error:
         raise cli.UsageError(str(error)) from error
+    try:
+        webthreads.check(variant, "a web build with --threads isn't safe yet", "Serve it without --threads", allowed=arguments[webthreads.ALLOW])
+    except webthreads.ThreadsError as error:
+        print(f"Error: {error}")
+        sys.exit(1)
     invocation_dir = os.environ.get("BUCKMINSTER_INVOCATION_DIR")
     if invocation_dir is None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat serve, which records the directory it was invoked from")
@@ -82,6 +88,9 @@ def run(arguments: cli.Arguments) -> None:
         print(f"Error: cannot serve on port {port} ({error}); pass a free one: ./tool.bat serve <project-dir> <port>")
         sys.exit(1)
     print(f"Serving {page} ({variant.name} web build) at http://127.0.0.1:{port}/ -- Ctrl+C stops it. Open it in a browser with WebGPU and exnref wasm exceptions (Chrome or Edge 137+).")
+    if variant.threads:
+        # Again, since the build's output has scrolled the first one away, and this is where someone looks when the page crashes.
+        print(webthreads.warning(variant))
     # Ctrl+C is the normal way to stop a server, not a failure to report.
     try:
         server.serve_forever()

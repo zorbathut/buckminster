@@ -31,7 +31,7 @@ The shipped module uses exnref exceptions only, so it needs an engine that has t
 
 ## Web build variants
 
-`./tool.bat serve <dir> [--release] [--aot] [--threads]` and test-all's matrix build a wasm executable as one of four variants. `tools/lib/webvariant.py` is their single definition, and everything below derives from it. AOT without release is refused, since the SDK AOT-compiles only release builds. Threads without AOT is refused, since the interpreter runs all but one of several concurrently working threads 6–30× slower, while AOT code scales.
+`./tool.bat serve <dir> [--release] [--aot] [--threads]` and test-all's matrix build a wasm executable as one of four variants. `tools/lib/webvariant.py` is their single definition, and everything below derives from it. AOT without release is refused, since the SDK AOT-compiles only release builds. Threads without AOT is refused, since the interpreter runs all but one of several concurrently working threads 6–30× slower, while AOT code scales. And while .NET can crash a threaded build at random, `serve` refuses one unless `--allow-unsafe-threads` is given, as `export` does (`tools/lib/webthreads.py`, WAITING.md); test-all isn't affected.
 
 | Variant | What changes |
 |---|---|

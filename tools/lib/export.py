@@ -39,6 +39,7 @@ from lib import util
 from lib import vocabulary
 from lib import wasmnames
 from lib import wasmnative
+from lib import webthreads
 from lib import webvariant
 from lib.arch import Arch
 
@@ -273,12 +274,13 @@ def check_placeholders(engine_root: str, project_dir: str, allowed: bool) -> Non
 
 
 def check_threads(target: Target, allowed: bool) -> None:
-    """Refuses to export a web build with threads, which .NET can crash at random (WAITING.md ".NET's threaded wasm runtime: finalizable objects made while another thread allocates corrupt the heap"), or with `allowed` only warns."""
-    if not (isinstance(target, WebTarget) and target.variant.threads):
+    """Refuses to export a web build with threads, or with `allowed` only warns (tools/lib/webthreads.py)."""
+    if not isinstance(target, WebTarget):
         return
-    if not allowed:
-        raise ExportError(f"{target.name} isn't safe to ship yet: a bug in .NET crashes web builds with threads at random, mostly once C# runs on more than one of them (dotnet/runtime#137903). Export web-release-aot instead, or, to try it anyway, pass --allow-unsafe-threads.")
-    print(f"Warning: a {target.name} build can crash at random, mostly once C# runs on more than one thread (dotnet/runtime#137903), so don't ship it.")
+    try:
+        webthreads.check(target.variant, f"{target.name} isn't safe to ship yet", "Export web-release-aot instead", allowed)
+    except webthreads.ThreadsError as error:
+        raise ExportError(str(error)) from error
 
 
 def begin(out_dir: str, guarded: list[str]) -> str:
