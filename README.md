@@ -106,7 +106,6 @@ The demo games live outside the engine's source as Buckminster projects.
 
 | Project | What it is |
 |---|---|
-| `demo/usergame` | Simple "demo game": a window drawing shaded quads and a cube, plus a checker texture loaded from its `content/`; it logs every input event, and `--headless` runs 100 ticks without a window for the test matrix |
 | `demo/raymarch` | A small GPU tech demo: a raymarched signed-distance scene in one full-screen pixel shader. Drag to orbit, wheel to zoom, click to send a pulse, Space to change scene |
 | `demo/pong` | A port of Godot's `2d/pong` demo onto the scenegraph: two paddles on held keys (W/S and Up/Down) and a ball that speeds up, on a 640x400 canvas scaled by whole steps |
 | `demo/empty` | A project with no code at all: it lists the stage, so it opens a window titled with its name that quits on close |
@@ -114,25 +113,25 @@ The demo games live outside the engine's source as Buckminster projects.
 To run natively:
 
 ```
-./tool.bat run demo/usergame
+./tool.bat run demo/pong
 ```
 
 To run in the browser (WebGPU needs a reasonably modern browser):
 
 ```
-./tool.bat serve demo/usergame [port] [--release] [--aot] [--threads]
+./tool.bat serve demo/pong [port] [--release] [--aot] [--threads]
 ```
 
 To export as a native platform release, as a folder of files to zip and ship (`game/`) and the debug files kept beside it (`symbols/`):
 
 ```
-./tool.bat export demo/usergame linux-x64 ../destination-directory-native
+./tool.bat export demo/pong linux-x64 ../destination-directory-native
 ```
 
 And the same, except for a web server to serve up to web browsers:
 
 ```
-./tool.bat export demo/usergame web-release-aot ../destination-directory-web-aot
+./tool.bat export demo/pong web-release-aot ../destination-directory-web-aot
 ```
 
 And for Android, which isn't usable for more than very early prototypes yet. The project has to say what a phone needs to know of it, in its `project.xml` (each field is described in ARCHITECTURE.md, "Phone apps"):
