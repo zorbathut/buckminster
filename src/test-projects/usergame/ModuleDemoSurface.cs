@@ -80,13 +80,7 @@ internal sealed class ModuleDemoSurface : IModule, IStageLayer
 
     public void Draw(in StageFrame frame)
     {
-        // The resources are made with the stage's renderer the first time it hands one over.
-        if (renderer == null)
-        {
-            renderer = frame.Renderer;
-            Build(renderer);
-        }
-        if (quads == null || cubeDrawable == null || pixels == null)
+        if (renderer == null || quads == null || cubeDrawable == null || pixels == null)
         {
             return;
         }
@@ -159,10 +153,18 @@ internal sealed class ModuleDemoSurface : IModule, IStageLayer
         renderer = null;
     }
 
-    private void Build(Renderer renderer)
+    // A 2x2 checker, white and a light gray, from the project's content: every host reads it there with plain file IO. It's the loading picture too.
+    public static Image<Rgba8> Checker()
     {
-        // A 2x2 checker, white and a light gray, from the project's content: every host reads it there with plain file IO. A file holds straight colour, premultiplied before upload.
-        Image<Rgba8> checkerImage = PngRead.Decode(File.ReadAllBytes(Path.Combine(Content.Directory, "checker.png")));
+        return PngRead.Decode(File.ReadAllBytes(Path.Combine(Content.Directory, "checker.png")));
+    }
+
+    // Makes what it draws with, once the stage's renderer is up.
+    public void Load(Renderer renderer)
+    {
+        this.renderer = renderer;
+        // A file holds straight colour, premultiplied before upload.
+        Image<Rgba8> checkerImage = Checker();
         Texels.PremultiplyRgba8Srgb(checkerImage.Pixels);
         checker = renderer.CreateTexture(checkerImage, TextureContents.ColorPremultiplied);
         sampler = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
