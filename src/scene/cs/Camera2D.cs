@@ -38,7 +38,7 @@ public class Camera2D : Node2D
         {
             if (!(value > 0 && float.IsFinite(value)))
             {
-                throw new ArgumentOutOfRangeException(nameof(value), value, $"{Describe()}'s zoom must be finite and positive");
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"{this}'s zoom must be finite and positive");
             }
             zoom = value;
         }
@@ -78,9 +78,9 @@ public class Camera2D : Node2D
     protected override void RecordState(Dec.Recorder recorder)
     {
         base.RecordState(recorder);
-        SceneRecording.CheckFinite(recorder, zoom, $"{Describe()}'s zoom");
-        SceneRecording.CheckFinite(recorder, fitDesignX, $"{Describe()}'s fit");
-        SceneRecording.CheckFinite(recorder, fitDesignY, $"{Describe()}'s fit");
+        SceneRecording.CheckFinite(recorder, zoom, $"{this}'s zoom");
+        SceneRecording.CheckFinite(recorder, fitDesignX, $"{this}'s fit");
+        SceneRecording.CheckFinite(recorder, fitDesignY, $"{this}'s fit");
         recorder.Record(ref enabled, "enabled");
         recorder.Record(ref zoom, "zoom");
         recorder.Record(ref fitted, "fitted");

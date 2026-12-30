@@ -30,7 +30,7 @@ public class SceneSlotTests
         ProbeShelf shelf = new ProbeShelf();
         shelf.Add(Slot.Children, new Probe());
         Assert.That(() => shelf.Add(Slot.Children, new Node2D()), Throws.InvalidOperationException.With.Message.Contains("accepts Probe"));
-        Assert.That(() => new WideningShelf().Slots(), Throws.InvalidOperationException.With.Message.Contains("widen"));
+        Assert.That(() => new WideningShelf().Slots, Throws.InvalidOperationException.With.Message.Contains("widen"));
     }
 
     [Test]
@@ -39,7 +39,7 @@ public class SceneSlotTests
         Group group = new Group();
         Assert.That(() => group.Add(Slot.Children, new Node2D()), Throws.InvalidOperationException.With.Message.Contains("space"));
         group.Add(Slot.Children, new Group());
-        Assert.That(() => new SpatialSlotGroup().Slots(), Throws.InvalidOperationException.With.Message.Contains("space"));
+        Assert.That(() => new SpatialSlotGroup().Slots, Throws.InvalidOperationException.With.Message.Contains("space"));
     }
 
     [Test]
@@ -52,7 +52,7 @@ public class SceneSlotTests
         Probe fresh = new Probe("fresh");
         Probe inner = new Probe("inner");
         fresh.Add(Slot.Children, inner);
-        Assert.That(() => inner.Add(Slot.Children, fresh), Throws.InvalidOperationException.With.Message.Contains("under itself"));
+        Assert.That(() => inner.Add(Slot.Children, fresh), Throws.InvalidOperationException.With.Message.Contains("own subtree"));
     }
 
     [Test]
@@ -508,7 +508,7 @@ public class SceneLifecycleTests
     private static IEnumerable<Node> Reachable(Node node)
     {
         yield return node;
-        foreach (SlotDeclaration slot in node.Slots())
+        foreach (SlotDeclaration slot in node.Slots)
         {
             foreach (Node child in node.Children(slot.Slot))
             {
@@ -659,13 +659,17 @@ public class SceneRecordCoverageTests
         return typeof(Node).Assembly.GetTypes().Where(type => typeof(Dec.IRecordable).IsAssignableFrom(type) && !type.IsInterface && !type.IsValueType).OrderBy(type => type.FullName, StringComparer.Ordinal);
     }
 
+    private static readonly string[] notStateInTheBase = { "declared", "bySlot", "declaring" };
+
     private static IEnumerable<System.Reflection.FieldInfo> StateFields(Type type)
     {
         for (Type? level = type; level != null && level != typeof(object); level = level.BaseType)
         {
             foreach (System.Reflection.FieldInfo field in level.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly))
             {
-                if (field.GetCustomAttributes(typeof(SceneTransientAttribute), false).Length == 0)
+                // The shared base knows nothing of SceneTransient, so what it works out from its children, and its reentrancy guard, are named here; anything else it grows must be recorded.
+                bool notState = level == typeof(NodeBase<Node>) && notStateInTheBase.Contains(field.Name);
+                if (!notState && field.GetCustomAttributes(typeof(SceneTransientAttribute), false).Length == 0)
                 {
                     yield return field;
                 }
@@ -870,16 +874,60 @@ public class SceneGuardTests
     }
 
     [Test]
-    public void Children_IsASnapshotSafeToDestroyWhileWalking()
+    public void Children_IsLive_SoDestroyingWhileWalkingItThrows()
     {
         (SceneTree _, JournalRoot root) = Trees.Journaled();
+        IReadOnlyList<Node> children = root.Children(Slot.Children);
         root.Add(Slot.Children, new Probe("a"));
         root.Add(Slot.Children, new Probe("b"));
-        foreach (Node child in root.Children(Slot.Children))
+        Assert.That(children, Has.Count.EqualTo(2), "a view taken before the adds shows them");
+        Assert.That(() =>
+        {
+            foreach (Node child in children)
+            {
+                child.Destroy();
+            }
+        }, Throws.InvalidOperationException);
+        foreach (Node child in children.ToArray())
         {
             child.Destroy();
         }
-        Assert.That(root.Children(Slot.Children), Is.Empty);
+        Assert.That(children, Is.Empty);
+    }
+
+    [Test]
+    public void ReadingSlots_NeverChangesWhatTheTreeRecords()
+    {
+        (SceneTree tree, JournalRoot root) = Trees.Journaled();
+        Paddle paddle = new Paddle();
+        root.Add(Slot.Children, paddle);
+        ulong before = tree.Checksum();
+        string written = tree.Write();
+        Assert.That(paddle.Child(Paddle.WeaponSlot), Is.Null);
+        Assert.That(paddle.Children(Paddle.BodySlot)[0].AllChildren, Is.Empty);
+        Assert.That(tree.Checksum(), Is.EqualTo(before));
+        Assert.That(tree.Write(), Is.EqualTo(written));
+    }
+
+    // Paddle builds its body in its constructor, which Dec runs before recording puts the real one in its place.
+    [Test]
+    public void ChildrenOfACopy_AreItsOwn_AndTakeMore()
+    {
+        (SceneTree tree, JournalRoot root) = Trees.Journaled();
+        Paddle paddle = new Paddle();
+        root.Add(Slot.Children, paddle);
+        foreach (SceneTree copy in new[] { tree.Clone(), SceneTree.Read(tree.Write()), tree.Clone().Clone() })
+        {
+            Paddle copied = (Paddle)copy.Root!.Children(Slot.Children)[0];
+            Node body = copied.Children(Paddle.BodySlot).Single();
+            Assert.That(body, Is.Not.SameAs(paddle.Children(Paddle.BodySlot)[0]));
+            Assert.That((body.Parent, body.ParentSlot, body.Tree), Is.EqualTo(((Node?)copied, (Slot?)Paddle.BodySlot, (SceneTree?)copy)));
+            Assert.That(copied.Slots.Select(slot => slot.Slot), Is.EqualTo(paddle.Slots.Select(slot => slot.Slot)));
+            Node2D weapon = new Node2D();
+            copied.Add(Paddle.WeaponSlot, weapon);
+            Assert.That(copied.Child(Paddle.WeaponSlot), Is.SameAs(weapon));
+            Assert.That(copied.AllChildren, Is.EqualTo(new[] { body, weapon }), "slots stay in the order they're declared");
+        }
     }
 }
 

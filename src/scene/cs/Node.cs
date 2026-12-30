@@ -10,19 +10,18 @@ public interface IAttachment : Dec.IRecordable
 {
 }
 
-/// <summary>A node of a scene tree. Abstract: a tree is built from kinds (<see cref="Group"/>, <see cref="Node2D"/>, a game's own), each declaring the child slots it holds (<see cref="DeclareSlots"/>), and a script is a subclass of one. A kind records its own fields in <see cref="RecordState"/>.</summary>
+/// <summary>A node of a scene tree. Abstract: a tree is built from kinds (<see cref="Group"/>, <see cref="Node2D"/>, a game's own), each declaring the child slots it holds (<see cref="NodeBase{TNode}.DeclareSlots"/>), and a script is a subclass of one. A kind records its own fields in <see cref="RecordState"/>.</summary>
 /// <remarks>Create a node with its constructor, which sets defaults and may build the kind's required children with <see cref="Add"/>, then add it under a node in a tree: it gets its id there, <see cref="EnteredTree"/> runs top-down over the added subtree and <see cref="Ready"/> bottom-up, and it ticks from the tree's next tick. <see cref="Destroy"/> is immediate. A node is never removed but alive: <see cref="Move"/> reparents within a tree, and removing is destroying. See CLAUDE-scene.md.</remarks>
-public abstract class Node : Dec.IRecordable
+public abstract class Node : NodeBase<Node>, Dec.IRecordable
 {
+    // What changes the node's structure, the same for its whole life.
+    [SceneTransient]
+    private readonly NodeLinks<Node> links;
     private SceneTree? tree;
-    private Node? parent;
-    private string parentSlot = "";
     private NodeId id;
-    private string name = "";
     private int tickPriority;
     private bool ready;
     private bool destroyed;
-    private List<SlotChildren> slots = new List<SlotChildren>();
     private List<IAttachment> attachments = new List<IAttachment>();
     private List<Connection> connections = new List<Connection>();
     // Connections made while the node was in no tree, resolved into connections as it enters one; always empty in a tree, which recording enforces.
@@ -34,17 +33,10 @@ public abstract class Node : Dec.IRecordable
     [SceneTransient]
     private bool exited;
 
-    /// <summary>A free-text label for debugging: not unique, not identity.</summary>
-    public string Name
+    /// <summary>A node in no tree yet.</summary>
+    protected Node() : base(out NodeLinks<Node> given)
     {
-        get
-        {
-            return name;
-        }
-        set
-        {
-            name = value;
-        }
+        links = given;
     }
 
     /// <summary>The tree the node is in, or null before its first attach and once destroyed.</summary>
@@ -53,28 +45,6 @@ public abstract class Node : Dec.IRecordable
         get
         {
             return tree;
-        }
-    }
-
-    /// <summary>The node it's a child of, or null for a tree's root and a node never added anywhere.</summary>
-    public Node? Parent
-    {
-        get
-        {
-            return parent;
-        }
-    }
-
-    /// <summary>The slot of its parent it sits in, or null without a parent.</summary>
-    public Slot? ParentSlot
-    {
-        get
-        {
-            if (parent == null)
-            {
-                return null;
-            }
-            return parent.Declared(parent.Slots(), parentSlot).Slot;
         }
     }
 
@@ -117,7 +87,7 @@ public abstract class Node : Dec.IRecordable
             InputFrame? frame = tree?.TickInput;
             if (frame == null)
             {
-                throw new InvalidOperationException($"{Describe()} read Input outside a tick of its tree: input is only the tick's, so read it in Tick or what a tick runs");
+                throw new InvalidOperationException($"{this} read Input outside a tick of its tree: input is only the tick's, so read it in Tick or what a tick runs");
             }
             return frame;
         }
@@ -130,15 +100,10 @@ public abstract class Node : Dec.IRecordable
         {
             if (tree == null || !tree.IsBusy)
             {
-                throw new InvalidOperationException($"{Describe()} read Random outside its tree's sim code: the stream is the tree's sim state, so draw in Tick, a hook or a signal handler");
+                throw new InvalidOperationException($"{this} read Random outside its tree's sim code: the stream is the tree's sim state, so draw in Tick, a hook or a signal handler");
             }
             return tree.Random;
         }
-    }
-
-    /// <summary>Declares the kind's child slots, in the order its children tick and traverse. An override calls the base first, then declares or narrows slots.</summary>
-    protected virtual void DeclareSlots(SlotDeclarations<Node> slots)
-    {
     }
 
     /// <summary>Runs when the node enters a tree, parents before children. Children it adds here enter and ready at once, before the rest of the subtree it entered with.</summary>
@@ -170,63 +135,46 @@ public abstract class Node : Dec.IRecordable
     {
         if (recorder.UserSettings is SceneRecording recording && recorder.Mode == Dec.Recorder.Direction.Write && tree != recording.Tree)
         {
-            throw new InvalidOperationException($"{Describe()} is reachable from {recording.Tree} but {(tree == null ? (destroyed ? "destroyed" : "in no tree") : $"in {tree}")}: a tree's state may reference only its own live nodes (use a handle across trees)");
+            throw new InvalidOperationException($"{this} is reachable from {recording.Tree} but {(tree == null ? (destroyed ? "destroyed" : "in no tree") : $"in {tree}")}: a tree's state may reference only its own live nodes (use a handle across trees)");
         }
         if (recorder.Mode == Dec.Recorder.Direction.Write && drafts.Count > 0)
         {
-            throw new InvalidOperationException($"{Describe()} is in a tree but holds a connection made before it entered, which entering should have resolved");
+            throw new InvalidOperationException($"{this} is in a tree but holds a connection made before it entered, which entering should have resolved");
         }
         recorder.Shared().Record(ref tree, "tree");
-        recorder.Shared().Record(ref parent, "parent");
-        recorder.Record(ref parentSlot, "parentSlot");
+        RecordStructure(recorder);
         recorder.Record(ref id, "id");
+        string name = Name;
         recorder.Record(ref name, "name");
+        Name = name;
         recorder.Record(ref tickPriority, "tickPriority");
         recorder.Record(ref ready, "ready");
         recorder.Record(ref destroyed, "destroyed");
-        recorder.Record(ref slots, "slots");
         recorder.Record(ref attachments, "attachments");
         recorder.Record(ref connections, "connections");
         recorder.Record(ref drafts, "drafts");
         RecordState(recorder);
     }
 
+    // The structure the base holds, which knows nothing of Dec: its parent and children are shared, since every node is, and Dec reads a shared field only into null.
+    private void RecordStructure(Dec.Recorder recorder)
+    {
+        bool writing = recorder.Mode == Dec.Recorder.Direction.Write;
+        Node? parent = writing ? Parent : null;
+        string parentSlot = writing ? ParentSlot?.Name ?? "" : "";
+        bool parentSlotMany = writing && ParentSlot != null && ParentSlot.IsMany;
+        List<Node>? children = writing && AllChildren.Count > 0 ? AllChildren.ToList() : null;
+        recorder.Shared().Record(ref parent, "parent");
+        recorder.Record(ref parentSlot, "parentSlot");
+        recorder.Record(ref parentSlotMany, "parentSlotMany");
+        recorder.Shared().Record(ref children, "children");
+        if (!writing)
+        {
+            links.Restore(parent, parentSlot.Length == 0 ? null : parentSlotMany ? Slot.Many(parentSlot) : Slot.One(parentSlot), children);
+        }
+    }
+
     // --- Slots and children ---
-
-    /// <summary>The kind's slots, as <see cref="DeclareSlots"/> declares them.</summary>
-    public IReadOnlyList<SlotDeclaration> Slots()
-    {
-        SlotDeclarations<Node> declarations = new SlotDeclarations<Node>();
-        DeclareSlots(declarations);
-        foreach (SlotDeclaration declaration in declarations.All)
-        {
-            NodeSpace accepted = NodeSpaces.Of(declaration.Accepts);
-            if (accepted != NodeSpace.None && accepted != Space)
-            {
-                throw new InvalidOperationException($"slot '{declaration.Slot}' accepts {declaration.Accepts.Name}, which is placed in {accepted} space, but its node is in {Space}: a child lives in its parent's space");
-            }
-        }
-        return declarations.All;
-    }
-
-    /// <summary>A snapshot of the children in <paramref name="slot"/>, in order: destroying or adding children while walking it is safe.</summary>
-    public IReadOnlyList<Node> Children(Slot slot)
-    {
-        Declared(Slots(), slot.Name);
-        SlotChildren? stored = Stored(slot.Name);
-        return stored == null ? Array.Empty<Node>() : stored.Nodes!.ToArray();
-    }
-
-    /// <summary>The child in the one-child slot <paramref name="slot"/>, or null when it's empty.</summary>
-    public Node? Child(Slot slot)
-    {
-        if (Declared(Slots(), slot.Name).Slot.IsMany)
-        {
-            throw new InvalidOperationException($"slot '{slot}' of {Describe()} holds many children; read it with Children");
-        }
-        SlotChildren? stored = Stored(slot.Name);
-        return stored == null || stored.Nodes!.Count == 0 ? null : stored.Nodes[0];
-    }
 
     /// <summary>Adds a node that has never been attached, with its subtree, to <paramref name="slot"/>. In a tree, the subtree gets its ids and its hooks run; outside one (a kind building its required children) it's only linked.</summary>
     public void Add(Slot slot, Node child)
@@ -235,27 +183,19 @@ public abstract class Node : Dec.IRecordable
         RefuseExiting("add to");
         if (child.destroyed)
         {
-            throw new InvalidOperationException($"{child.Describe()} is destroyed and can't be added");
+            throw new InvalidOperationException($"{child} is destroyed and can't be added");
         }
-        if (child.parent != null || child.id.IsValid || child.tree != null)
+        if (child.Parent != null || child.id.IsValid || child.tree != null)
         {
-            throw new InvalidOperationException($"{child.Describe()} is already attached; Move reparents a node within its tree");
+            throw new InvalidOperationException($"{child} is already attached; Move reparents a node within its tree");
         }
-        for (Node? ancestor = this; ancestor != null; ancestor = ancestor.parent)
-        {
-            if (ancestor == child)
-            {
-                throw new InvalidOperationException($"{child.Describe()} can't be added under itself");
-            }
-        }
-        IReadOnlyList<SlotDeclaration> declared = Slots();
-        Accept(declared, slot, child);
+        CheckChild(slot, child);
         if (tree != null)
         {
             // Before linking, so a refusal leaves the child as it was.
             CheckDrafts(child, tree);
         }
-        Link(declared, slot, child);
+        links.Link(slot, Children(slot).Count, child);
         tree?.Attach(child);
     }
 
@@ -267,27 +207,19 @@ public abstract class Node : Dec.IRecordable
         newParent.RefuseExiting("move a node into");
         if (tree == null)
         {
-            throw new InvalidOperationException($"{Describe()} isn't in a tree; Add attaches a new node");
+            throw new InvalidOperationException($"{this} isn't in a tree; Add attaches a new node");
         }
         if (newParent.tree != tree)
         {
-            throw new InvalidOperationException($"{Describe()} can't move to {newParent.Describe()}, which isn't in its tree");
+            throw new InvalidOperationException($"{this} can't move to {newParent}, which isn't in its tree");
         }
-        if (parent == null)
+        if (Parent == null)
         {
-            throw new InvalidOperationException($"{Describe()} is its tree's root and can't move");
+            throw new InvalidOperationException($"{this} is its tree's root and can't move");
         }
-        for (Node? ancestor = newParent; ancestor != null; ancestor = ancestor.parent)
-        {
-            if (ancestor == this)
-            {
-                throw new InvalidOperationException($"{Describe()} can't move into its own subtree");
-            }
-        }
-        IReadOnlyList<SlotDeclaration> declared = newParent.Slots();
-        newParent.Accept(declared, slot, this);
-        parent.Unlink(this);
-        newParent.Link(declared, slot, this);
+        newParent.CheckChild(slot, this);
+        Parent.links.Unlink(this);
+        newParent.links.Link(slot, newParent.Children(slot).Count, this);
     }
 
     /// <summary>Destroys the node and its subtree now: <see cref="ExitingTree"/> runs bottom-up, then the subtree leaves its parent and its ids die, so handles, connections and queued signals naming it resolve to nothing. Destroying a destroyed node does nothing.</summary>
@@ -304,7 +236,7 @@ public abstract class Node : Dec.IRecordable
             {
                 node.destroyed = true;
             }
-            parent?.Unlink(this);
+            Parent?.links.Unlink(this);
             return;
         }
         tree.Detach(this);
@@ -337,7 +269,7 @@ public abstract class Node : Dec.IRecordable
     /// <summary>The node's attachment of type <typeparamref name="T"/>; throws when it has none.</summary>
     public T GetAttachment<T>() where T : class, IAttachment
     {
-        return TryGetAttachment<T>() ?? throw new InvalidOperationException($"{Describe()} has no {typeof(T).Name} attachment");
+        return TryGetAttachment<T>() ?? throw new InvalidOperationException($"{this} has no {typeof(T).Name} attachment");
     }
 
     /// <summary>The node's attachment of type <typeparamref name="T"/>, or null.</summary>
@@ -473,30 +405,10 @@ public abstract class Node : Dec.IRecordable
         id = default;
     }
 
-    internal void Unlink(Node child)
+    // Takes a child that's being destroyed out, for the tree.
+    internal void Drop(Node child)
     {
-        foreach (SlotChildren stored in slots)
-        {
-            if (stored.Nodes!.Remove(child))
-            {
-                child.parent = null;
-                child.parentSlot = "";
-                return;
-            }
-        }
-        throw new InvalidOperationException($"{child.Describe()} isn't a child of {Describe()}");
-    }
-
-    // Every child, in slot order then list order.
-    internal IEnumerable<Node> DirectChildren()
-    {
-        foreach (SlotChildren stored in slots)
-        {
-            foreach (Node child in stored.Nodes!)
-            {
-                yield return child;
-            }
-        }
+        links.Unlink(child);
     }
 
     // The node and its subtree, parents first, in slot order then list order.
@@ -507,21 +419,36 @@ public abstract class Node : Dec.IRecordable
         return nodes;
     }
 
-    internal string Describe()
+    public override string ToString()
     {
-        string label = name.Length > 0 ? $" '{name}'" : "";
-        return $"{GetType().Name}{label}{(id.IsValid ? $" ({id})" : "")}";
+        return id.IsValid ? $"{base.ToString()} ({id})" : base.ToString();
+    }
+
+    protected override void CheckSlot(SlotDeclaration declaration)
+    {
+        base.CheckSlot(declaration);
+        NodeSpace accepted = NodeSpaces.Of(declaration.Accepts);
+        if (accepted != NodeSpace.None && accepted != Space)
+        {
+            throw new InvalidOperationException($"slot '{declaration.Slot}' accepts {declaration.Accepts.Name}, which is placed in {accepted} space, but its node is in {Space}: a child lives in its parent's space");
+        }
+    }
+
+    protected override void CheckChild(Slot slot, Node child)
+    {
+        base.CheckChild(slot, child);
+        if (child.Space != NodeSpace.None && child.Space != Space)
+        {
+            throw new InvalidOperationException($"{child} is placed in {child.Space} space and {this} is in {Space}: a child lives in its parent's space");
+        }
     }
 
     private void AppendPreOrder(List<Node> nodes)
     {
         nodes.Add(this);
-        foreach (SlotChildren stored in slots)
+        foreach (Node child in AllChildren)
         {
-            foreach (Node child in stored.Nodes!)
-            {
-                child.AppendPreOrder(nodes);
-            }
+            child.AppendPreOrder(nodes);
         }
     }
 
@@ -529,7 +456,7 @@ public abstract class Node : Dec.IRecordable
     {
         if (destroyed)
         {
-            throw new InvalidOperationException($"can't {verb} {Describe()}: it's destroyed");
+            throw new InvalidOperationException($"can't {verb} {this}: it's destroyed");
         }
     }
 
@@ -537,80 +464,8 @@ public abstract class Node : Dec.IRecordable
     {
         if (exiting)
         {
-            throw new InvalidOperationException($"can't {verb} {Describe()}: it's being destroyed");
+            throw new InvalidOperationException($"can't {verb} {this}: it's being destroyed");
         }
-    }
-
-    private SlotDeclaration Declared(IReadOnlyList<SlotDeclaration> declared, string slot)
-    {
-        foreach (SlotDeclaration declaration in declared)
-        {
-            if (declaration.Slot.Name == slot)
-            {
-                return declaration;
-            }
-        }
-        throw new InvalidOperationException($"{Describe()} has no slot '{slot}'");
-    }
-
-    private SlotChildren? Stored(string slot)
-    {
-        foreach (SlotChildren stored in slots)
-        {
-            if (stored.Name == slot)
-            {
-                return stored;
-            }
-        }
-        return null;
-    }
-
-    private void Accept(IReadOnlyList<SlotDeclaration> declared, Slot slot, Node child)
-    {
-        SlotDeclaration declaration = Declared(declared, slot.Name);
-        if (!declaration.Accepts.IsInstanceOfType(child))
-        {
-            throw new InvalidOperationException($"slot '{slot}' of {Describe()} accepts {declaration.Accepts.Name}, and {child.Describe()} isn't one");
-        }
-        if (child.Space != NodeSpace.None && child.Space != Space)
-        {
-            throw new InvalidOperationException($"{child.Describe()} is placed in {child.Space} space and {Describe()} is in {Space}: a child lives in its parent's space");
-        }
-        if (!declaration.Slot.IsMany && Stored(slot.Name)?.Nodes!.Count > 0)
-        {
-            throw new InvalidOperationException($"slot '{slot}' of {Describe()} holds one child and is full");
-        }
-    }
-
-    // Stores the child in its slot, keeping the stored slots in declaration order.
-    private void Link(IReadOnlyList<SlotDeclaration> declared, Slot slot, Node child)
-    {
-        SlotChildren? stored = Stored(slot.Name);
-        if (stored == null)
-        {
-            stored = SlotChildren.Empty(slot.Name);
-            int at = 0;
-            while (at < slots.Count && Rank(declared, slots[at].Name) < Rank(declared, slot.Name))
-            {
-                ++at;
-            }
-            slots.Insert(at, stored);
-        }
-        stored.Nodes!.Add(child);
-        child.parent = this;
-        child.parentSlot = slot.Name;
-    }
-
-    private int Rank(IReadOnlyList<SlotDeclaration> declared, string slot)
-    {
-        for (int index = 0; index < declared.Count; ++index)
-        {
-            if (declared[index].Slot.Name == slot)
-            {
-                return index;
-            }
-        }
-        throw new InvalidOperationException($"{Describe()} holds children in slot '{slot}', which its kind no longer declares");
     }
 
     private void ConnectChecked(string signal, bool carries, Type? argument, Node target, string method)
@@ -625,7 +480,7 @@ public abstract class Node : Dec.IRecordable
         }
         if (target.tree != tree)
         {
-            throw new InvalidOperationException($"{Describe()} can't connect to {target.Describe()}: an emitter in a tree connects only to a node in the same tree, so add the target first");
+            throw new InvalidOperationException($"{this} can't connect to {target}: an emitter in a tree connects only to a node in the same tree, so add the target first");
         }
         Connection.Check(target.GetType(), method, carries, argument);
         connections.Add(new Connection { Signal = signal, Target = target.id, Method = method });
@@ -641,12 +496,12 @@ public abstract class Node : Dec.IRecordable
                 Node target = draft.Target!;
                 if (target.destroyed)
                 {
-                    throw new InvalidOperationException($"{node.Describe()} was connected to {target.Describe()}, which is destroyed; it can't enter a tree with that connection (Disconnect it)");
+                    throw new InvalidOperationException($"{node} was connected to {target}, which is destroyed; it can't enter a tree with that connection (Disconnect it)");
                 }
                 bool inJoining = joining != null && target.tree == joining;
                 if (!inJoining && (target.tree != null || target.Top() != subtree))
                 {
-                    throw new InvalidOperationException($"{node.Describe()} was connected to {target.Describe()}, which {(target.tree != null ? $"is in another tree, {target.tree}" : "isn't entering the tree with it")}: add a connection's target with its emitter or before it");
+                    throw new InvalidOperationException($"{node} was connected to {target}, which {(target.tree != null ? $"is in another tree, {target.tree}" : "isn't entering the tree with it")}: add a connection's target with its emitter or before it");
                 }
             }
         }
@@ -662,7 +517,7 @@ public abstract class Node : Dec.IRecordable
                 Node target = draft.Target!;
                 if (target.destroyed || target.tree != null)
                 {
-                    throw new InvalidOperationException($"{node.Describe()} was connected to {target.Describe()}, which {(target.destroyed ? "is destroyed" : $"is in another tree, {target.tree}")}: its tree can't be built with that connection");
+                    throw new InvalidOperationException($"{node} was connected to {target}, which {(target.destroyed ? "is destroyed" : $"is in another tree, {target.tree}")}: its tree can't be built with that connection");
                 }
             }
         }
@@ -681,9 +536,9 @@ public abstract class Node : Dec.IRecordable
     private Node Top()
     {
         Node top = this;
-        while (top.parent != null)
+        while (top.Parent != null)
         {
-            top = top.parent;
+            top = top.Parent;
         }
         return top;
     }
@@ -712,7 +567,7 @@ public abstract class Node : Dec.IRecordable
     private void EmitNamed(string signal, bool carries, object? argument)
     {
         RefuseDestroyed("emit from");
-        SceneTree home = tree ?? throw new InvalidOperationException($"{Describe()} isn't in a tree, so it has no signal queue to emit into");
+        SceneTree home = tree ?? throw new InvalidOperationException($"{this} isn't in a tree, so it has no signal queue to emit into");
         // A connection whose target died goes now: the id's generation says so, and never names a later node.
         connections.RemoveAll(connection => home.Lookup(connection.Target) == null);
         foreach (Connection connection in connections)

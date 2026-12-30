@@ -35,7 +35,7 @@ public sealed class SceneTrees
     {
         if (root.Tree != null || root.Parent != null || root.IsDestroyed || waiting.Exists(entry => entry.Root == root))
         {
-            throw new ArgumentException($"{root.Describe()} is already attached, destroyed or added; a tree's root is a new node", nameof(root));
+            throw new ArgumentException($"{root} is already attached, destroyed or added; a tree's root is a new node", nameof(root));
         }
         // Refused before the lineage id is taken, so a refusal leaves the ids as they were.
         if (started)

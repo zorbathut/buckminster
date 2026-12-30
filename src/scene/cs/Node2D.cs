@@ -116,20 +116,20 @@ public class Node2D : Node
     protected override void RecordState(Dec.Recorder recorder)
     {
         base.RecordState(recorder);
-        SceneRecording.CheckFinite(recorder, positionX, $"{Describe()}'s position");
-        SceneRecording.CheckFinite(recorder, positionY, $"{Describe()}'s position");
-        SceneRecording.CheckFinite(recorder, rotation, $"{Describe()}'s rotation");
-        SceneRecording.CheckFinite(recorder, scaleX, $"{Describe()}'s scale");
-        SceneRecording.CheckFinite(recorder, scaleY, $"{Describe()}'s scale");
+        SceneRecording.CheckFinite(recorder, positionX, $"{this}'s position");
+        SceneRecording.CheckFinite(recorder, positionY, $"{this}'s position");
+        SceneRecording.CheckFinite(recorder, rotation, $"{this}'s rotation");
+        SceneRecording.CheckFinite(recorder, scaleX, $"{this}'s scale");
+        SceneRecording.CheckFinite(recorder, scaleY, $"{this}'s scale");
         recorder.Record(ref positionX, "positionX");
         recorder.Record(ref positionY, "positionY");
         recorder.Record(ref rotation, "rotation");
         recorder.Record(ref scaleX, "scaleX");
         recorder.Record(ref scaleY, "scaleY");
-        SceneRecording.CheckFinite(recorder, modulateR, $"{Describe()}'s modulate");
-        SceneRecording.CheckFinite(recorder, modulateG, $"{Describe()}'s modulate");
-        SceneRecording.CheckFinite(recorder, modulateB, $"{Describe()}'s modulate");
-        SceneRecording.CheckFinite(recorder, modulateA, $"{Describe()}'s modulate");
+        SceneRecording.CheckFinite(recorder, modulateR, $"{this}'s modulate");
+        SceneRecording.CheckFinite(recorder, modulateG, $"{this}'s modulate");
+        SceneRecording.CheckFinite(recorder, modulateB, $"{this}'s modulate");
+        SceneRecording.CheckFinite(recorder, modulateA, $"{this}'s modulate");
         recorder.Record(ref visible, "visible");
         recorder.Record(ref modulateR, "modulateR");
         recorder.Record(ref modulateG, "modulateG");

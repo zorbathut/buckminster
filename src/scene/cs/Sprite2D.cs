@@ -51,8 +51,8 @@ public class Sprite2D : Node2D
     protected override void RecordState(Dec.Recorder recorder)
     {
         base.RecordState(recorder);
-        SceneRecording.CheckFinite(recorder, offsetX, $"{Describe()}'s offset");
-        SceneRecording.CheckFinite(recorder, offsetY, $"{Describe()}'s offset");
+        SceneRecording.CheckFinite(recorder, offsetX, $"{this}'s offset");
+        SceneRecording.CheckFinite(recorder, offsetY, $"{this}'s offset");
         recorder.Record(ref image, "image");
         recorder.Record(ref centered, "centered");
         recorder.Record(ref offsetX, "offsetX");

@@ -74,7 +74,7 @@ public static class NodeHandles
     {
         if (node.Tree == null)
         {
-            throw new InvalidOperationException($"{node.Describe()} {(node.IsDestroyed ? "is destroyed" : "has never been attached")}, so it has no handle");
+            throw new InvalidOperationException($"{node} {(node.IsDestroyed ? "is destroyed" : "has never been attached")}, so it has no handle");
         }
         return new Handle<T>(node.Tree.Id, node.Id);
     }

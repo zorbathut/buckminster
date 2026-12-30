@@ -422,6 +422,84 @@ public readonly struct Insets : IEquatable<Insets>
     public int Top { get; }
 }
 
+/// What every hierarchical node in the engine shares, whatever kind of tree it's in: a name, a parent, and children in the slots its kind declares (DeclareSlots), each refused where it can't go. TNode is the tree's own node type, which builds adding, moving and removing on the NodeLinks its constructor is given; a game derives from that type's kinds, never from this.
+public abstract class NodeBase<TNode>
+{
+    /// For a tree's node type: a node with no parent and no children, and in links what changes that.
+    protected NodeBase(out NodeLinks<TNode> links);
+
+    /// Every child, each slot's in order, the slots in the order they're declared. A live view (NodeChildren).
+    public NodeChildren<TNode> AllChildren { get; }
+
+    /// The kind's name, as errors give it: a generic kind's without its arguments.
+    protected string KindName { get; }
+
+    /// A free-text label for debugging: not unique, not identity.
+    public string Name { get; set; }
+
+    /// The node it's a child of, or null.
+    public TNode Parent { get; }
+
+    /// The slot of its parent it sits in, or null without a parent.
+    public Slot? ParentSlot { get; }
+
+    /// The node's slots, as its kind declares them (DeclareSlots), worked out the first time they're needed and fixed from then on.
+    public IReadOnlyList<SlotDeclaration> Slots { get; }
+
+    /// For a tree's node type, or a kind with a rule of its own: refuses a child that can't go in slot, changing nothing. It must be asked before linking the child, and before unlinking one that's to be linked elsewhere. An override adds the tree's own rules.
+    protected virtual void CheckChild(Slot slot, TNode child);
+
+    /// For a tree's node type: refuses a declared slot the tree has no use for. Runs once per slot as a node's slots are worked out.
+    protected virtual void CheckSlot(SlotDeclaration declaration);
+
+    /// The child in the one-child slot slot, or null when it's empty.
+    public TNode Child(Slot slot);
+
+    /// The children in slot, in order. A live view (NodeChildren).
+    public NodeChildren<TNode> Children(Slot slot);
+
+    /// Declares the kind's child slots, in the order its children are walked. An override calls the base first, then declares or narrows slots. It runs once per node, the first time its slots are needed, which for a kind adding children in its constructor is before a subclass's own constructor has run: the slots of such a kind can't depend on its fields.
+    protected virtual void DeclareSlots(SlotDeclarations<TNode> slots);
+
+    /// The node's kind and name, as errors give it.
+    public override string ToString();
+}
+
+/// A node's children, all of them or one slot's, in order: a live view, which shows them as they are now. Walking it with foreach allocates nothing, and throws once a child is added, moved, removed or destroyed on the way (by index, one would be skipped or seen twice), so a loop that does that walks a copy (ToArray).
+public readonly struct NodeChildren<TNode> : IEnumerable, IEnumerable<TNode>, IReadOnlyCollection<TNode>, IReadOnlyList<TNode>
+{
+    /// How many there are.
+    public int Count { get; }
+
+    /// The child at index.
+    public TNode this[int index] { get; }
+
+    /// What foreach walks it with.
+    public Enumerator<TNode> GetEnumerator();
+
+    /// A copy, which stays as it is.
+    public TNode[] ToArray();
+
+    /// A copy, as a list.
+    public List<TNode> ToList();
+}
+
+/// What a tree's own node type changes a node's structure through (NodeBase). Only that type's constructor is given it, and keeps it private, so a kind of node can't go round what the tree does as a node comes and goes.
+public readonly struct NodeLinks<TNode>
+{
+    /// Puts child, which has no parent and which CheckChild let through, at index among the children in slot.
+    public void Link(Slot slot, int index, TNode child);
+
+    /// Moves child to index among the children in its slot.
+    public void Reorder(TNode child, int index);
+
+    /// Replaces the node's structure with one written out earlier (Parent, ParentSlot, and a list holding AllChildren in order, which the node keeps). Each node of the tree restores its own; the children may still be waiting for theirs, since nothing is read from them until the node's slots are next needed.
+    public void Restore(TNode parent, Slot? parentSlot, List<TNode>? children);
+
+    /// Takes child out, leaving it with no parent.
+    public void Unlink(TNode child);
+}
+
 /// A rectangle of doubles, half-open: it covers [min, max) on each axis, so adjacent ones share no point and tile exactly.
 public readonly struct Rect2D : IEquatable<Rect2D>
 {
@@ -579,7 +657,7 @@ public sealed class RngStream
     public ulong NextUInt64();
 }
 
-/// A named place for a node's children, holding one child or a list. A kind of node declares the slots it has, and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; Children is the name the engine's kinds use for a plain list.
+/// A named place for a node's children, holding one child or a list. A kind of node declares the slots it has (DeclareSlots), and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; Children is the name the engine's kinds use for a plain list.
 public sealed class Slot : IEquatable<Slot>
 {
     /// The list of children a plain container holds.
@@ -614,7 +692,7 @@ public sealed class SlotDeclaration
     public Slot Slot { get; }
 }
 
-/// The slots a kind declares, in order: the order a node's children are walked in, slot by slot. A subclass adds slots or narrows inherited ones, never widens them.
+/// The slots a kind declares (DeclareSlots), in order: the order a node's children are walked in, slot by slot. A subclass adds slots or narrows inherited ones, never widens them.
 public sealed class SlotDeclarations<TNode>
 {
     public SlotDeclarations();

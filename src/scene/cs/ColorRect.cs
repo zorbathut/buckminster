@@ -24,7 +24,7 @@ public class ColorRect : Node2D
         {
             if (!(value.X >= 0 && value.Y >= 0 && float.IsFinite(value.X) && float.IsFinite(value.Y)))
             {
-                throw new ArgumentOutOfRangeException(nameof(value), value, $"{Describe()}'s size must be finite and not negative");
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"{this}'s size must be finite and not negative");
             }
             sizeX = value.X;
             sizeY = value.Y;
@@ -50,12 +50,12 @@ public class ColorRect : Node2D
     protected override void RecordState(Dec.Recorder recorder)
     {
         base.RecordState(recorder);
-        SceneRecording.CheckFinite(recorder, sizeX, $"{Describe()}'s size");
-        SceneRecording.CheckFinite(recorder, sizeY, $"{Describe()}'s size");
-        SceneRecording.CheckFinite(recorder, colorR, $"{Describe()}'s color");
-        SceneRecording.CheckFinite(recorder, colorG, $"{Describe()}'s color");
-        SceneRecording.CheckFinite(recorder, colorB, $"{Describe()}'s color");
-        SceneRecording.CheckFinite(recorder, colorA, $"{Describe()}'s color");
+        SceneRecording.CheckFinite(recorder, sizeX, $"{this}'s size");
+        SceneRecording.CheckFinite(recorder, sizeY, $"{this}'s size");
+        SceneRecording.CheckFinite(recorder, colorR, $"{this}'s color");
+        SceneRecording.CheckFinite(recorder, colorG, $"{this}'s color");
+        SceneRecording.CheckFinite(recorder, colorB, $"{this}'s color");
+        SceneRecording.CheckFinite(recorder, colorA, $"{this}'s color");
         recorder.Record(ref sizeX, "sizeX");
         recorder.Record(ref sizeY, "sizeY");
         recorder.Record(ref colorR, "colorR");

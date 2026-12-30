@@ -108,15 +108,12 @@ public sealed class Scene2DExtractor
         {
             draws.Add(new Draw2D(null, final * Quad(Vector2F.Zero, rect.Size), Multiply(tint, rect.Color).Premultiply()));
         }
-        foreach (SlotDeclaration slot in node.Slots())
+        foreach (Node child in node.AllChildren)
         {
-            foreach (Node child in node.Children(slot.Slot))
+            // A non-spatial child (a Group) holds only non-spatial nodes, which draw nothing.
+            if (child is Node2D spatial)
             {
-                // A non-spatial child (a Group) holds only non-spatial nodes, which draw nothing.
-                if (child is Node2D spatial)
-                {
-                    Walk(spatial, final, tint, imageSizes, snap, draws);
-                }
+                Walk(spatial, final, tint, imageSizes, snap, draws);
             }
         }
     }
@@ -169,14 +166,11 @@ public sealed class Scene2DExtractor
     private static IEnumerable<Node> PreOrder(Node node)
     {
         yield return node;
-        foreach (SlotDeclaration slot in node.Slots())
+        foreach (Node child in node.AllChildren)
         {
-            foreach (Node child in node.Children(slot.Slot))
+            foreach (Node below in PreOrder(child))
             {
-                foreach (Node below in PreOrder(child))
-                {
-                    yield return below;
-                }
+                yield return below;
             }
         }
     }

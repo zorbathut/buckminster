@@ -28,7 +28,7 @@ public class Area2D : Node2D
         {
             if (!(value.Min.X <= value.Max.X && value.Min.Y <= value.Max.Y))
             {
-                throw new ArgumentException($"{Describe()}'s rect {value.Min}..{value.Max} is inverted: its min must not exceed its max", nameof(value));
+                throw new ArgumentException($"{this}'s rect {value.Min}..{value.Max} is inverted: its min must not exceed its max", nameof(value));
             }
             rectMinX = value.Min.X;
             rectMinY = value.Min.Y;
@@ -40,10 +40,10 @@ public class Area2D : Node2D
     protected override void RecordState(Dec.Recorder recorder)
     {
         base.RecordState(recorder);
-        SceneRecording.CheckFinite(recorder, rectMinX, $"{Describe()}'s rect");
-        SceneRecording.CheckFinite(recorder, rectMinY, $"{Describe()}'s rect");
-        SceneRecording.CheckFinite(recorder, rectMaxX, $"{Describe()}'s rect");
-        SceneRecording.CheckFinite(recorder, rectMaxY, $"{Describe()}'s rect");
+        SceneRecording.CheckFinite(recorder, rectMinX, $"{this}'s rect");
+        SceneRecording.CheckFinite(recorder, rectMinY, $"{this}'s rect");
+        SceneRecording.CheckFinite(recorder, rectMaxX, $"{this}'s rect");
+        SceneRecording.CheckFinite(recorder, rectMaxY, $"{this}'s rect");
         recorder.Record(ref rectMinX, "rectMinX");
         recorder.Record(ref rectMinY, "rectMinY");
         recorder.Record(ref rectMaxX, "rectMaxX");
@@ -56,7 +56,7 @@ public class Area2D : Node2D
         Transform2F global = GlobalTransform;
         if (global.X.Y != 0 || global.Y.X != 0)
         {
-            throw new InvalidOperationException($"{Describe()} is rotated or skewed in the tree's space, and an area's rect must stay axis-aligned there: any rotation is refused, a half turn or ancestors' rotations cancelling out included (flip with a negative scale instead)");
+            throw new InvalidOperationException($"{this} is rotated or skewed in the tree's space, and an area's rect must stay axis-aligned there: any rotation is refused, a half turn or ancestors' rotations cancelling out included (flip with a negative scale instead)");
         }
         Vector2F a = global.Apply(Rect.Min);
         Vector2F b = global.Apply(Rect.Max);

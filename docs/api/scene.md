@@ -94,8 +94,9 @@ public interface IAttachment : Dec.IRecordable
 }
 
 /// A node of a scene tree. Abstract: a tree is built from kinds (Group, Node2D, a game's own), each declaring the child slots it holds (DeclareSlots), and a script is a subclass of one. A kind records its own fields in RecordState.
-public abstract class Node : Dec.IRecordable
+public abstract class Node : NodeBase<Node>, Dec.IRecordable
 {
+    /// A node in no tree yet.
     protected Node();
 
     /// The node's attachments, sorted by type name.
@@ -110,15 +111,6 @@ public abstract class Node : Dec.IRecordable
     /// Whether Destroy has run on it or an ancestor.
     public bool IsDestroyed { get; }
 
-    /// A free-text label for debugging: not unique, not identity.
-    public string Name { get; set; }
-
-    /// The node it's a child of, or null for a tree's root and a node never added anywhere.
-    public Node? Parent { get; }
-
-    /// The slot of its parent it sits in, or null without a parent.
-    public Slot? ParentSlot { get; }
-
     /// The tree's random stream: one per tree, seeded when the tree is made (Add), and tree state, so a clone or a read continues the same sequence. Every node of the tree draws from the same stream, so a draw anywhere shifts every later one. Only sim code draws, so the draws come in the same order every run: it throws outside a tick, hook or signal delivery of the node's tree. Draw from it there and don't keep it, since a kept reference escapes that check.
     protected RngStream Random { get; }
 
@@ -130,21 +122,14 @@ public abstract class Node : Dec.IRecordable
 
     /// Adds a node that has never been attached, with its subtree, to slot. In a tree, the subtree gets its ids and its hooks run; outside one (a kind building its required children) it's only linked.
     public void Add(Slot slot, Node child);
-
-    /// The child in the one-child slot slot, or null when it's empty.
-    public Node? Child(Slot slot);
-
-    /// A snapshot of the children in slot, in order: destroying or adding children while walking it is safe.
-    public IReadOnlyList<Node> Children(Slot slot);
+    protected override void CheckChild(Slot slot, Node child);
+    protected override void CheckSlot(SlotDeclaration declaration);
 
     /// Connects signal to target's method method, which takes no parameters. Either both nodes are in the same tree, or the emitter is in none yet (a tree being built): then the connection resolves as the emitter enters a tree, whose add refuses one whose target isn't entering with it or already alive in that tree (a tree added to SceneTrees before its Start is checked there). Connections deliver in the order they were made, and one to a destroyed node goes with it.
     public void Connect(Signal signal, Node target, string method);
 
     /// Connects signal to target's method method, which takes no parameters or one a T can be passed as. Either both nodes are in the same tree, or the emitter is in none yet (a tree being built): then the connection resolves as the emitter enters a tree, whose add refuses one whose target isn't entering with it or already alive in that tree (a tree added to SceneTrees before its Start is checked there). Connections deliver in the order they were made, and one to a destroyed node goes with it.
     public void Connect<T>(Signal<T> signal, Node target, string method);
-
-    /// Declares the kind's child slots, in the order its children tick and traverse. An override calls the base first, then declares or narrows slots.
-    protected virtual void DeclareSlots(SlotDeclarations<Node> slots);
 
     /// Destroys the node and its subtree now: ExitingTree runs bottom-up, then the subtree leaves its parent and its ids die, so handles, connections and queued signals naming it resolve to nothing. Destroying a destroyed node does nothing.
     public void Destroy();
@@ -185,11 +170,9 @@ public abstract class Node : Dec.IRecordable
     /// Sets the node's attachment of type T, replacing any it had.
     public void SetAttachment<T>(T attachment) where T : class, IAttachment;
 
-    /// The kind's slots, as DeclareSlots declares them.
-    public IReadOnlyList<SlotDeclaration> Slots();
-
     /// Runs once per tree tick, from the first tick that starts after the node entered the tree.
     protected virtual void Tick(double dt);
+    public override string ToString();
 
     /// The node's attachment of type T, or null.
     public T TryGetAttachment<T>() where T : class, IAttachment;

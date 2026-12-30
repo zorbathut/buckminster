@@ -54,7 +54,7 @@ public sealed class SceneTree : Dec.IRecordable
         }
         if (root.Tree != null || root.Parent != null || root.IsDestroyed)
         {
-            throw new ArgumentException($"{root.Describe()} is already attached or destroyed; a tree's root is a new node", nameof(root));
+            throw new ArgumentException($"{root} is already attached or destroyed; a tree's root is a new node", nameof(root));
         }
         Node.CheckDrafts(root, null);
         this.id = id;
@@ -312,7 +312,7 @@ public sealed class SceneTree : Dec.IRecordable
                 }
                 else
                 {
-                    subtree.Parent!.Unlink(subtree);
+                    subtree.Parent!.Drop(subtree);
                 }
                 foreach (Node node in order)
                 {
@@ -351,7 +351,7 @@ public sealed class SceneTree : Dec.IRecordable
                 }
                 if (++delivered > DrainCap)
                 {
-                    throw new InvalidOperationException($"{this} delivered {DrainCap} signals in one drain; a handler is re-emitting in a loop (next: {target.Describe()}.{pending.Method})");
+                    throw new InvalidOperationException($"{this} delivered {DrainCap} signals in one drain; a handler is re-emitting in a loop (next: {target}.{pending.Method})");
                 }
                 MethodInfo handler = Connection.Handler(target.GetType(), pending.Method);
                 object?[] arguments = handler.GetParameters().Length == 0 ? Array.Empty<object?>() : new[] { pending.Argument };
@@ -459,7 +459,7 @@ public sealed class SceneTree : Dec.IRecordable
 
     private static void AppendPostOrder(Node node, List<Node> nodes)
     {
-        foreach (Node child in node.DirectChildren())
+        foreach (Node child in node.AllChildren)
         {
             AppendPostOrder(child, nodes);
         }

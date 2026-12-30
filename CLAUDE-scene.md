@@ -6,8 +6,9 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 
 - `SceneTree.cs` — the tree: the environment unit. Node table, signal queue, random stream, the tick and its phases (the Areas phase included), clone/checksum/save, and the thread's active-tree stack that handles resolve against.
 - `SceneTrees.cs` — a run's trees as their owner (the stage, src/stage) holds them: lineage ids, when trees are built, the tree-major tick.
-- `Node.cs` — the abstract node: slots and children, lifecycle hooks, attachments, signal connections, and recording (`RecordState`).
-- `Slots.cs` — a kind's space, and the stored per-slot children. `Slot` and the slot declarations are General's (src/general/cs/Slot.cs), shared with the UI.
+- `Node.cs` — the abstract node: adding, moving and destroying, lifecycle hooks, attachments, signal connections, and recording (`RecordState`).
+- `NodeSpaces.cs` — a kind's space.
+- The structure under `Node` (name, parent, slots, children, and what may go where) is General's `NodeBase<TNode>` and `Slot` (src/general/cs), which the UI is to share.
 - `Signals.cs` — `Signal` and `Signal<T>`, the keys kinds declare signals with.
 - `Ids.cs` — `TreeId`, `NodeId`, `Handle<T>`.
 - `Group.cs`, `Node2D.cs`, `Area2D.cs` — the plain holder, the positioned holder (with its visibility and tint), and the overlap-reporting rect.
@@ -16,7 +17,9 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 
 ## Rules
 
-- **Every field of a kind is state or marked `[SceneTransient]`.** A kind records its fields in `RecordState`, base first, each under its own field name; `Node` records its own structure before it. A field left out silently drops out of clones, saves and checksums. `SceneRecordCoverageTests` enforces this for every type the scene records; a game's kinds aren't checked. A transient field is only ever set within one call.
+- **Every field of a kind is state or marked `[SceneTransient]`.** A kind records its fields in `RecordState`, base first, each under its own field name; `Node` records its own structure before it. A field left out silently drops out of clones, saves and checksums. `SceneRecordCoverageTests` enforces this for every type the scene records; a game's kinds aren't checked. A transient field is only ever set within one call. The one exception is what `NodeBase` works out from the children it holds (the declared slots, each slot's children, the views): kept between calls, never recorded, and dropped when a read or clone restores the structure. The base can't see `SceneTransient`, so the meta-test names those fields itself (with the base's own guard), and fails on any other the base gains until the scene records it.
+- **Children are live views.** `Children(slot)` and `AllChildren` show the node as it is now, so a loop that destroys or moves children while walking them walks a copy (`ToArray`). A `foreach` over the view throws; a loop by index skips some silently.
+- **A node's slots are fixed the first time they're needed**, which for a kind that adds children in its constructor is before a subclass's constructor has run: such a kind's slots can't depend on its fields.
 - **A tree's state reaches only its own live nodes.** Recording refuses a node from another tree, a node never attached, or a destroyed one; across trees, hold a `Handle<T>`. The engine's own references between nodes that can outlive their target (connections, queued signals) are `NodeId`s, so a destroy never strands one. A container that is shared outside the tree but isn't a node (a `List` two trees both hold) is a hole the check can't see.
 - **A tree is recorded and ticked only between calls.** `Clone`, `Checksum`, `Write` and `Tick` refuse to run from inside the tree's own tick, hooks or drain, where its state is partway through a change.
 - **Saves are same-build snapshots.** `Write` is Dec XML of private field names and type names: a renamed field, handler or type breaks it. A durable save format comes with scene files, with its own decision.

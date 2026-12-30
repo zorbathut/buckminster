@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Buckminster;
 
-/// <summary>A named place for a node's children, holding one child or a list. A kind of node declares the slots it has, and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; <see cref="Children"/> is the name the engine's kinds use for a plain list.</summary>
+/// <summary>A named place for a node's children, holding one child or a list. A kind of node declares the slots it has (<see cref="NodeBase{TNode}.DeclareSlots"/>), and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; <see cref="Children"/> is the name the engine's kinds use for a plain list.</summary>
 public sealed class Slot : IEquatable<Slot>
 {
     private Slot(string name, bool many)
@@ -81,7 +81,7 @@ public sealed class SlotDeclaration
     public Type Accepts { get; internal set; }
 }
 
-/// <summary>The slots a kind declares, in order: the order a node's children are walked in, slot by slot. A subclass adds slots or narrows inherited ones, never widens them.</summary>
+/// <summary>The slots a kind declares (<see cref="NodeBase{TNode}.DeclareSlots"/>), in order: the order a node's children are walked in, slot by slot. A subclass adds slots or narrows inherited ones, never widens them.</summary>
 public sealed class SlotDeclarations<TNode> where TNode : class
 {
     private readonly List<SlotDeclaration> slots = new List<SlotDeclaration>();
