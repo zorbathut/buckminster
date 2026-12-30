@@ -154,7 +154,7 @@ public class UiCheckBoxTests : UiInputFixture
         using FontLibrary fonts = new FontLibrary();
         (UiInputRig rig, UiNode node, LayoutCheck check) = CheckBox();
         rig.Root.Fonts = fonts;
-        node.Add(Widgets.Label("Sound"));
+        node.Add(new UiLabel("Sound"));
         check.Checked.Value = true;
         rig.Layout();
         SemanticNode found = rig.Input.SemanticsOf(rig.Surface).Get(SemanticRole.CheckBox, "Sound");

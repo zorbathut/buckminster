@@ -27,8 +27,7 @@ public class UiSemanticsTests : UiInputFixture
 
     private static UiNode Text(UiInputRig rig, UiNode parent, FontLibrary fonts, string text, float x, float y)
     {
-        UiNode node = rig.Box(parent, x, y, 40, 20);
-        node.Layout = new LayoutText(text) { Families = [fonts.Default] };
+        UiLabel node = rig.Box(parent, new UiLabel(text) { Families = [fonts.Default] }, x, y, 40, 20);
         return node;
     }
 
@@ -135,7 +134,7 @@ public class UiSemanticsTests : UiInputFixture
     public void Layouts_DescribeThemselves_UnderTheNodesOwnSemantics()
     {
         using UiFieldRig field = new UiFieldRig();
-        field.Node.Semantics = new Semantics { Label = "Name" };
+        field.Field.Semantics = new Semantics { Label = "Name" };
         field.Rig.Box(field.Rig.Page, new UiScroll(), 0, 50, 100, 100);
         SemanticTree tree = Tree(field.Rig);
         SemanticNode input = tree.Get(SemanticRole.TextInput, "Name");
@@ -231,11 +230,11 @@ public class UiSemanticsTests : UiInputFixture
     {
         using UiFieldRig field = new UiFieldRig();
         List<FocusCause> causes = new List<FocusCause>();
-        field.Node.Behaviors.Add(new InputSlots { FocusChanging = change => causes.Add(change.Cause) });
+        field.Field.Behaviors.Add(new InputSlots { FocusChanging = change => causes.Add(change.Cause) });
         Tree(field.Rig);
-        field.Input.Perform(field.Node, SemanticAction.Focus);
+        field.Input.Perform(field.Field, SemanticAction.Focus);
         Assert.That(causes, Is.EqualTo(new[] { FocusCause.Assistive }));
-        Assert.That(field.User.Editing, Is.SameAs(field.Node));
+        Assert.That(field.User.Editing, Is.SameAs(field.Field));
     }
 
     [Test]
@@ -245,10 +244,10 @@ public class UiSemanticsTests : UiInputFixture
         field.Field.MaxLength = 5;
         field.Field.Filter = edit => edit.After.Contains('!') ? null : edit.After;
         Tree(field.Rig);
-        field.Input.Perform(field.Node, SemanticAction.SetValue, text: "Ada\nLovelace");
-        Assert.That(field.User.Editing, Is.SameAs(field.Node), "it edits, as focusing the field from assistive tech would");
+        field.Input.Perform(field.Field, SemanticAction.SetValue, text: "Ada\nLovelace");
+        Assert.That(field.User.Editing, Is.SameAs(field.Field), "it edits, as focusing the field from assistive tech would");
         Assert.That(field.Field.Shown, Is.EqualTo("Ada L"), "a single line, cut to the maximum length");
-        field.Input.Perform(field.Node, SemanticAction.SetValue, text: "Hi!");
+        field.Input.Perform(field.Field, SemanticAction.SetValue, text: "Hi!");
         Assert.That(field.Field.Shown, Is.EqualTo("Ada L"), "the filter refused it");
         field.User.EndEditing(commit: true);
         Assert.That(field.Field.Text.Value, Is.EqualTo("Ada L"));

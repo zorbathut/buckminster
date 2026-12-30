@@ -3,15 +3,15 @@ using Buckminster.Rhl;
 
 namespace Buckminster.Ui;
 
-/// <summary>A leaf showing an image as its content. Its natural width is the texture's width in texels, taken as logical units, and it can shrink to nothing; its height follows its width at the texture's aspect ratio. Children are reported as an error and never placed.</summary>
-public sealed class LayoutImage : Layout
+/// <summary>A leaf showing an image as its content. Its natural width is the texture's width in texels, taken as logical units, and it can shrink to nothing; its height follows its width at the texture's aspect ratio. It takes no children.</summary>
+public class UiImage : UiNode
 {
     private Texture texture;
     private Rect2F uv = new Rect2F(Vector2F.Zero, Vector2F.One);
     private Color tint = Color.White;
 
     /// <summary>An image of all of <paramref name="texture"/>, untinted. The texture must hold premultiplied colour (<see cref="TextureContents.ColorPremultiplied"/>).</summary>
-    public LayoutImage(Texture texture)
+    public UiImage(Texture texture)
     {
         this.texture = PaintContext.CheckImageTexture(texture, nameof(texture));
     }
@@ -56,16 +56,7 @@ public sealed class LayoutImage : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
-    {
-        get
-        {
-            return null;
-        }
-    }
-
-    /// <inheritdoc/>
-    public override bool MeasuresWithoutChildren
+    protected override bool MeasuresWithoutChildren
     {
         get
         {
@@ -74,26 +65,26 @@ public sealed class LayoutImage : Layout
     }
 
     /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         return new Extent(0, texture.Width);
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         float height = width * texture.Height / texture.Width;
         return new ExtentHeight(height, height, null);
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         // It has no slots, so no children to place.
     }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2F size)
+    protected override void Paint(PaintContext context, Vector2F size)
     {
         context.Image(new Rect2F(Vector2F.Zero, size), texture, uv, tint);
     }

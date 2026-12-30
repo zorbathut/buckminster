@@ -118,7 +118,7 @@ public sealed partial class UiInput
         UiNode box;
         if (tooltip.Text != null)
         {
-            box = new UiNode { Layout = new LayoutText(tooltip.Text) { WrapWidth = look.WrapWidth } };
+            box = new UiLabel(tooltip.Text) { WrapWidth = look.WrapWidth };
         }
         else
         {

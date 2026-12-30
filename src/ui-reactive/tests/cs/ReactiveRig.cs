@@ -221,10 +221,10 @@ internal static class RxWidgets
     public static UiLeaf RxTab(this UiBuilder ui, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         RxTabsState tabs = ui.Enclosing<RxTabsState>();
-        UiWidget<LayoutText> tab = ui.Widget(static (UiWidgetContext context) =>
+        UiWidget<UiLabel> tab = ui.Widget(static (UiWidgetContext context) =>
         {
-            UiNode node = Widgets.Label("");
-            return (node, (LayoutText)node.Layout!);
+            UiLabel node = new UiLabel("");
+            return (node, (UiLabel)node);
         }, file, line);
         tab.State.Text = tabs.Name;
         return tab.Leaf();
@@ -300,14 +300,14 @@ internal static class RxWidgets
 
 internal sealed class RxFrameParts
 {
-    private RxFrameParts(LayoutText title, UiNode body, UiNode aside)
+    private RxFrameParts(UiLabel title, UiNode body, UiNode aside)
     {
         Title = title;
         Body = body;
         Aside = aside;
     }
 
-    public LayoutText Title { get; }
+    public UiLabel Title { get; }
 
     public UiNode Body { get; }
 
@@ -316,13 +316,13 @@ internal sealed class RxFrameParts
     public static (UiNode Node, RxFrameParts State) Make()
     {
         UiStack frame = new UiStack(Axis.Vertical) { StyleSlot = StyleSlot.Panel };
-        UiNode title = Widgets.Label("");
+        UiLabel title = new UiLabel("");
         frame.Add(title);
         UiStack body = new UiStack(Axis.Vertical);
         frame.Add(body);
         UiStack aside = new UiStack(Axis.Vertical);
         frame.Add(aside);
-        return (frame, new RxFrameParts((LayoutText)title.Layout!, body, aside));
+        return (frame, new RxFrameParts((UiLabel)title, body, aside));
     }
 }
 

@@ -5,8 +5,8 @@ using Buckminster.Text;
 
 namespace Buckminster.Ui;
 
-/// <summary>A leaf showing a paragraph of text: shaped, broken into lines at the width it is given, and aligned. Its minimum width is its widest word, and its natural width the unwrapped text, capped at <see cref="WrapWidth"/> ems so a long paragraph asks for a readable measure rather than one line. Its height follows from the width, and its baseline is its first line's. Characters are set in the first of <see cref="Families"/> that covers them, then the library's default font. Children are reported as an error and never placed.</summary>
-public sealed class LayoutText : Layout
+/// <summary>A leaf showing a paragraph of text: shaped, broken into lines at the width it is given, and aligned. Its minimum width is its widest word, and its natural width the unwrapped text, capped at <see cref="WrapWidth"/> ems so a long paragraph asks for a readable measure rather than one line. Its height follows from the width, and its baseline is its first line's. Characters are set in the first of <see cref="Families"/> that covers them, then the library's default font. It takes no children.</summary>
+public class UiLabel : UiNode
 {
     private string text;
     private StyleText? style;
@@ -18,8 +18,8 @@ public sealed class LayoutText : Layout
     private Color? color;
     private readonly TextGlyphCache glyphs = new TextGlyphCache();
 
-    /// <summary>A paragraph of <paramref name="text"/>, in the text style its node inherits unless it sets its own.</summary>
-    public LayoutText(string text)
+    /// <summary>A paragraph of <paramref name="text"/>, in the text style it inherits unless it sets its own.</summary>
+    public UiLabel(string text)
     {
         this.text = text;
     }
@@ -41,7 +41,7 @@ public sealed class LayoutText : Layout
     }
 
     /// <summary>The text's own style, or null (the default) for the one its node inherits (<see cref="UiNode.InheritedTextStyle"/>). The properties below override single fields of whichever applies.</summary>
-    public StyleText? Style
+    public StyleText? LabelStyle
     {
         get
         {
@@ -53,8 +53,8 @@ public sealed class LayoutText : Layout
             {
                 return;
             }
-            value?.Validate("a text's Style", Owner?.Root);
-            if (Set(ref style, value, Invalidation.Measure, nameof(Style)))
+            value?.Validate("a label's LabelStyle", Root);
+            if (Set(ref style, value, Invalidation.Measure, nameof(LabelStyle)))
             {
                 glyphs.Clear();
             }
@@ -83,7 +83,7 @@ public sealed class LayoutText : Layout
     }
 
     /// <summary>The text's size in logical units (an em), over its style's; null (the default) for the style's.</summary>
-    public float? Size
+    public float? FontSize
     {
         get
         {
@@ -93,9 +93,9 @@ public sealed class LayoutText : Layout
         {
             if (value is float given && (!float.IsFinite(given) || given <= 0))
             {
-                throw new ArgumentOutOfRangeException(nameof(Size), value, "A text size must be finite and positive.");
+                throw new ArgumentOutOfRangeException(nameof(FontSize), value, "A text size must be finite and positive.");
             }
-            if (Set(ref size, value, Invalidation.Measure, nameof(Size)))
+            if (Set(ref size, value, Invalidation.Measure, nameof(FontSize)))
             {
                 glyphs.Clear();
             }
@@ -155,7 +155,7 @@ public sealed class LayoutText : Layout
         }
     }
 
-    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="Style"/>'s colour, else the ink its node inherits (<see cref="UiNode.InheritedInk"/>, such as its button's in the button's state), else its inherited style's colour.</summary>
+    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="LabelStyle"/>'s colour, else the ink its node inherits (<see cref="UiNode.InheritedInk"/>, such as its button's in the button's state), else its inherited style's colour.</summary>
     public Color? Color
     {
         get
@@ -169,16 +169,14 @@ public sealed class LayoutText : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
+    protected override void ValidateRoot(UiRoot root)
     {
-        get
-        {
-            return null;
-        }
+        base.ValidateRoot(root);
+        style?.Validate("a label's LabelStyle", root);
     }
 
     /// <inheritdoc/>
-    public override bool MeasuresWithoutChildren
+    protected override bool MeasuresWithoutChildren
     {
         get
         {
@@ -187,7 +185,7 @@ public sealed class LayoutText : Layout
     }
 
     /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         TextSetting setting = Setting;
         (float min, float max) = setting.Library.Measure(text, setting.Families, setting.Style);
@@ -197,7 +195,7 @@ public sealed class LayoutText : Layout
 
     // Lines break at the width plus the fit slack, so a width that came back from measuring a hair short (padding added and taken off, or space shared out) doesn't wrap the last word.
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         TextSetting setting = Setting;
         TextMetrics metrics = setting.Library.Break(text, setting.Families, setting.Style, width + Lengths.FitSlack);
@@ -205,22 +203,22 @@ public sealed class LayoutText : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         // It has no slots, so no children to place.
     }
 
     /// <inheritdoc/>
-    public override Semantics? Describe()
+    protected internal override Semantics? Describe()
     {
         return new Semantics { Role = SemanticRole.Label, Value = text };
     }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2F size)
+    protected override void Paint(PaintContext context, Vector2F size)
     {
         TextSetting setting = Setting;
-        glyphs.Paint(context, Vector2F.Zero, text, setting, size.X, align, setting.Ink(color, context.Node));
+        glyphs.Paint(context, Vector2F.Zero, text, setting, size.X, align, setting.Ink(color, this));
     }
 
     // The text's setting, from its overrides over its style, its node's inherited one, or the theme's.
@@ -228,8 +226,7 @@ public sealed class LayoutText : Layout
     {
         get
         {
-            UiNode node = Owner ?? throw new InvalidOperationException("UI text: measured or painted with no node.");
-            return TextSetting.Resolve(node, style, families, size, weight);
+            return TextSetting.Resolve(this, style, families, size, weight);
         }
     }
 }

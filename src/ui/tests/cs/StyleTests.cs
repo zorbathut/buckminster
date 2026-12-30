@@ -217,8 +217,7 @@ public class UiStyleTests : UiInputFixture
         rig.Root.Fonts = fonts;
         UiNode button = rig.Box(rig.Page, 0, 0, 100, 40);
         button.Style = look;
-        UiNode label = rig.Box(button, 0, 0, 100, 40, HitMode.Children);
-        label.Layout = new LayoutText("Go");
+        UiLabel label = rig.Box(button, new UiLabel("Go"), 0, 0, 100, 40, HitMode.Children);
         rig.Layout();
         return (rig, button, label);
     }
@@ -259,20 +258,20 @@ public class UiStyleTests : UiInputFixture
         using FontLibrary fonts = new FontLibrary();
         StyleBox look = new StyleBox { Text = new StyleText { Size = 30, Color = HoveredFill } };
         (UiInputRig rig, UiNode button, UiNode label) = LabelledButton(fonts, look);
-        LayoutText text = (LayoutText)label.Layout!;
+        UiLabel text = (UiLabel)label;
         Assert.That((Run(label).Size, InkOf(label)), Is.EqualTo((30f, HoveredFill)), "the button's look's text, with no ink, gives its own colour");
         button.TextStyle = new StyleText { Size = 25, Color = PressedFill };
         rig.Layout();
         Assert.That((Run(label).Size, InkOf(label)), Is.EqualTo((25f, PressedFill)), "a node's own text style beats its look's");
-        text.Style = new StyleText { Size = 22, Color = DisabledFill };
+        text.LabelStyle = new StyleText { Size = 22, Color = DisabledFill };
         rig.Layout();
         Assert.That((Run(label).Size, InkOf(label)), Is.EqualTo((22f, DisabledFill)), "the text's own style beats what it inherits");
-        text.Size = 18;
+        text.FontSize = 18;
         text.Color = Ring;
         rig.Layout();
         Assert.That((Run(label).Size, InkOf(label)), Is.EqualTo((18f, Ring)), "the text's own fields beat its style");
-        text.Style = null;
-        text.Size = null;
+        text.LabelStyle = null;
+        text.FontSize = null;
         text.Color = null;
         button.TextStyle = null;
         button.Style = null;
@@ -285,8 +284,7 @@ public class UiStyleTests : UiInputFixture
     {
         using FontLibrary fonts = new FontLibrary();
         (UiInputRig rig, UiNode button, UiNode label) = LabelledButton(fonts, Stately() with { Text = new StyleText { Size = 30 } });
-        UiNode content = new UiNode();
-        content.Layout = new LayoutText("menu");
+        UiLabel content = new UiLabel("menu");
         rig.Layer.Open(content, button, new Placement(button, PlacementSide.Bottom, Align.Start, default, false, false));
         rig.Layout();
         rig.Move(10, 10);
@@ -301,7 +299,7 @@ public class UiStyleTests : UiInputFixture
         using FontLibrary fonts = new FontLibrary();
         (UiInputRig _, UiNode _, UiNode label) = LabelledButton(fonts, Stately());
         Assert.That(InkOf(label), Is.EqualTo(NormalInk));
-        ((LayoutText)label.Layout!).Style = new StyleText { Color = Ring };
+        ((UiLabel)label).LabelStyle = new StyleText { Color = Ring };
         Assert.That(InkOf(label), Is.EqualTo(Ring));
     }
 

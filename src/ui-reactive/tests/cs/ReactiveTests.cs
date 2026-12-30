@@ -41,12 +41,12 @@ public class UiReactiveTests
 
     private static string TextOf(UiNode node)
     {
-        return ((LayoutText)node.Layout!).Text;
+        return ((UiLabel)node).Text;
     }
 
     private static List<string> Labels(UiNode parent)
     {
-        return parent.Children.Where(child => child.Layout is LayoutText).Select(TextOf).ToList();
+        return parent.Children.Where(child => child is UiLabel).Select(TextOf).ToList();
     }
 
     // ---------- Re-running
@@ -177,7 +177,7 @@ public class UiReactiveTests
         });
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("Nowhere Sans"));
         rig.Frame();
-        string[] texts = rig.Main.Root.Children.Where(node => node.Layout is LayoutText).Select(TextOf).ToArray();
+        string[] texts = rig.Main.Root.Children.Where(node => node is UiLabel).Select(TextOf).ToArray();
         Assert.That((texts[0], texts[^1]), Is.EqualTo(("before", "after")));
     }
 
@@ -496,7 +496,7 @@ public class UiReactiveTests
         model.Throw = false;
         rig.Rerun();
         Assert.That(Subtree(rig.Main.Root), Is.EqualTo(before));
-        Assert.That(TextOf(before.Single(node => node.Layout is LayoutText text && text.Text.StartsWith("last", StringComparison.Ordinal))), Is.EqualTo("last 1"));
+        Assert.That(TextOf(before.Single(node => node is UiLabel text && text.Text.StartsWith("last", StringComparison.Ordinal))), Is.EqualTo("last 1"));
     }
 
     [TestCase("key")]
@@ -891,7 +891,7 @@ public class UiReactiveTests
         rig.Frame();
         UiNode fresh = new UiNode();
         List<UiNode> built = Subtree(rig.Main.Root).Skip(1).Concat(rig.Popups.Popups.SelectMany(popup => Subtree(popup.Content))).ToList();
-        Assert.That(built.Any(node => node.Layout is LayoutText text && text.Text == "in a popup"), Is.True, "popup content is checked too");
+        Assert.That(built.Any(node => node is UiLabel text && text.Text == "in a popup"), Is.True, "popup content is checked too");
         Assert.That(built, Has.Count.GreaterThan(20));
         foreach (UiNode node in built)
         {
@@ -1585,7 +1585,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UiNode foreign = Widgets.Label("foreign");
+        UiLabel foreign = new UiLabel("foreign");
         box!.Add(foreign);
         model.Flag = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {foreign.Id}") && record.Message.Contains("didn't make it"));

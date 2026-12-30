@@ -21,10 +21,10 @@ public sealed partial class UiBuilder
     /// <summary>A label showing <paramref name="text"/> in the text style it inherits.</summary>
     public UiLeaf Label(string text, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<LayoutText> label = Widget(text, static (UiWidgetContext context, in string text) =>
+        UiWidget<UiLabel> label = Widget(text, static (UiWidgetContext context, in string text) =>
         {
-            UiNode node = Widgets.Label(text);
-            return (node, (LayoutText)node.Layout!);
+            UiLabel node = new UiLabel(text);
+            return (node, node);
         }, file, line);
         label.State.Text = text;
         return label.Leaf();
@@ -171,12 +171,8 @@ public sealed partial class UiBuilder
     {
         UiWidget<UiValue<string>> field = Widget(text, static (UiWidgetContext context, in string text) =>
         {
-            LayoutTextField layout = new LayoutTextField(text);
-            UiNode node = new UiNode();
-            node.Layout = layout;
-            node.Hit = HitMode.Self;
-            node.Focusable = Focusable.NavigationAndPress;
-            return (node, context.Value(layout.Text));
+            UiTextField node = new UiTextField(text);
+            return (node, context.Value(node.Text));
         }, file, line);
         field.State.Set(text, changed);
         return field.Leaf();

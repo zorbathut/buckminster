@@ -580,28 +580,6 @@ public sealed class LayoutDropdown<T> : Layout
     public override void Paint(PaintContext context, Vector2F size);
 }
 
-/// A leaf showing an image as its content. Its natural width is the texture's width in texels, taken as logical units, and it can shrink to nothing; its height follows its width at the texture's aspect ratio. Children are reported as an error and never placed.
-public sealed class LayoutImage : Layout
-{
-    /// An image of all of texture, untinted. The texture must hold premultiplied colour (ColorPremultiplied).
-    public LayoutImage(Texture texture);
-    public bool MeasuresWithoutChildren { get; }
-    public Type? ParamsType { get; }
-
-    /// The texture shown, which must hold premultiplied colour.
-    public Texture Texture { get; set; }
-
-    /// Multiplies the texels. Default white.
-    public Color Tint { get; set; }
-
-    /// The region of the texture shown, 0 to 1 across it; inverted on an axis (Max below Min), it mirrors the image along that axis. Default all of it.
-    public Rect2F Uv { get; set; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2F size);
-}
-
 /// A progress bar: a track filled from the inline start as far as Value goes from Min to Max. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from Style in its node's interaction state. Set a node up as one with Progress.
 public sealed class LayoutProgress : Layout
 {
@@ -685,111 +663,6 @@ public sealed class LayoutSlider : Layout
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
     public override void Paint(PaintContext context, Vector2F size);
-}
-
-/// A leaf showing a paragraph of text: shaped, broken into lines at the width it is given, and aligned. Its minimum width is its widest word, and its natural width the unwrapped text, capped at WrapWidth ems so a long paragraph asks for a readable measure rather than one line. Its height follows from the width, and its baseline is its first line's. Characters are set in the first of Families that covers them, then the library's default font. Children are reported as an error and never placed.
-public sealed class LayoutText : Layout
-{
-    /// A paragraph of text, in the text style its node inherits unless it sets its own.
-    public LayoutText(string text);
-
-    /// Where lines sit across the text's width. Start and End follow the node's direction. Default Start.
-    public TextAlign Align { get; set; }
-
-    /// The text's colour (straight alpha), over everything else; null (the default) for its own Style's colour, else the ink its node inherits (InheritedInk, such as its button's in the button's state), else its inherited style's colour.
-    public Color? Color { get; set; }
-
-    /// The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.
-    public IReadOnlyList<FontFamily>? Families { get; set; }
-    public bool MeasuresWithoutChildren { get; }
-    public Type? ParamsType { get; }
-
-    /// The text's size in logical units (an em), over its style's; null (the default) for the style's.
-    public float? Size { get; set; }
-
-    /// The text's own style, or null (the default) for the one its node inherits (InheritedTextStyle). The properties below override single fields of whichever applies.
-    public StyleText? Style { get; set; }
-
-    /// The text shown.
-    public string Text { get; set; }
-
-    /// The font weight, 1 to 1000 (400 regular, 700 bold), over its style's; null (the default) for the style's. Taken from a variable font's axis or the registered face nearest it.
-    public float? Weight { get; set; }
-
-    /// The widest the text asks to be, in ems of its size: its natural width is its unwrapped width capped here (but never below its widest word). Null asks for the whole text on one line. Default 35.
-    public float? WrapWidth { get; set; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override Semantics? Describe();
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2F size);
-}
-
-/// An editable text field: a line, or with Multiline a paragraph, that a user types into, with a caret, selection, clipboard, undo, IME composition and a filter.
-public sealed class LayoutTextField : Layout
-{
-    /// A field holding text, in the text style its node inherits unless it sets its own.
-    public LayoutTextField(string text);
-    public InputBehavior? Behavior { get; }
-
-    /// The caret's colour; null (the default) for the text's.
-    public Color? CaretColor { get; set; }
-    public bool ClipsContent { get; }
-
-    /// The text's colour (straight alpha), over everything else; null (the default) for its own Style's colour, else the ink its node inherits (InheritedInk), else its inherited style's colour.
-    public Color? Color { get; set; }
-
-    /// Each user edit while a session is under way, once the filter has accepted it: for search-as-you-type, or showing that someone is typing. Read-only; to change the text mid-session, use SetText.
-    public Action<TextEdit>? Edited { get; set; }
-
-    /// The user editing the field, or null.
-    public UiUser? Editor { get; }
-
-    /// The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.
-    public IReadOnlyList<FontFamily>? Families { get; set; }
-
-    /// Checks each user edit before it applies: given the edit, returns the text to accept (the proposed text, or a corrected one) or null to refuse it. Runs on typing, deleting, cutting, pasting and the IME's commit, never on composition in progress, and never on SetText.
-    public Func<TextEdit, string?>? Filter { get; set; }
-
-    /// The most text a user can enter, in user-perceived characters (grapheme clusters, so an emoji counts one); null for no limit, the default. An insert past it is cut short at a character boundary; text the app sets is never cut.
-    public int? MaxLength { get; set; }
-    public bool MeasuresWithoutChildren { get; }
-
-    /// Whether the field holds a paragraph: Enter inserts a line break, and lines wrap at the field's width. A multi-line field reveals its caret through an enclosing UiScroll; a single line scrolls itself.
-    public bool Multiline { get; set; }
-    public Type? ParamsType { get; }
-
-    /// The composition in progress while a user edits the field: what the IME shows at the caret, not yet part of the text.
-    public string Preedit { get; }
-
-    /// The selection while a user edits the field (start and end as UTF-16 indices, equal for a caret), or null.
-    public (int, int)? Selection { get; }
-
-    /// The colour drawn behind selected text.
-    public Color SelectionColor { get; set; }
-
-    /// What the field shows as its text: the session's text while a user edits it, otherwise Text. Composition in progress isn't part of it.
-    public string Shown { get; }
-
-    /// The text's size in logical units, over its style's; null (the default) for the style's.
-    public float? Size { get; set; }
-
-    /// The field's own text style, or null (the default) for the one its node inherits (InheritedTextStyle). The properties below override single fields of whichever applies.
-    public StyleText? Style { get; set; }
-
-    /// The field's committed text: what the app reads and writes. The user changes it when an editing session commits.
-    public UserValue<string> Text { get; }
-
-    /// The text's weight, 1 to 1000, over its style's; null (the default) for the style's.
-    public float? Weight { get; set; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override Semantics? Describe();
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2F size);
-
-    /// Replaces the text from code. Unedited, it is the same as writing Text. While a user edits the field it applies at once to what they see, drops any composition (resetting the IME, so it never lands in the new text) and puts the caret where caret says; it is an undo step of its own, skips the filter, and is never cut to MaxLength.
-    public void SetText(string text, TextCaretPolicy caret);
 }
 
 /// What a layout sees while measuring: its node's children, as measure-only proxies, and the node's inherited values.
@@ -1802,6 +1675,27 @@ public class UiGrid : UiNode
     protected override Extent MeasureWidth(MeasureContext context);
 }
 
+/// A leaf showing an image as its content. Its natural width is the texture's width in texels, taken as logical units, and it can shrink to nothing; its height follows its width at the texture's aspect ratio. It takes no children.
+public class UiImage : UiNode
+{
+    /// An image of all of texture, untinted. The texture must hold premultiplied colour (ColorPremultiplied).
+    public UiImage(Texture texture);
+    protected bool MeasuresWithoutChildren { get; }
+
+    /// The texture shown, which must hold premultiplied colour.
+    public Texture Texture { get; set; }
+
+    /// Multiplies the texels. Default white.
+    public Color Tint { get; set; }
+
+    /// The region of the texture shown, 0 to 1 across it; inverted on an axis (Max below Min), it mirrors the image along that axis. Default all of it.
+    public Rect2F Uv { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void Paint(PaintContext context, Vector2F size);
+}
+
 /// The input context for a set of UI roots: its users and their pointers, the interactions under way, and hover. Input arrives through its calls, synchronously, against the roots' current arranged geometry, and each says whether the UI used the event; whatever it didn't use belongs to the game. Ownership is per press: a press the UI didn't take is the game's until its last button comes up, whatever it passes over. The wheel isn't a press: it goes by where it is, whatever press is under way. App code (behaviours) runs only inside these calls, never during layout, paint or drawing. Nothing is static, so contexts never interfere; a root is in one context at a time.
 public sealed class UiInput
 {
@@ -1892,6 +1786,44 @@ public sealed class UiInput
 
     /// The wheel turned delta notches over position: it bubbles up the hit path until a behaviour uses it (a scroll view that can still scroll that way). Over the UI it is the UI's whether or not anything used it, so a list's end never scrolls the world behind it.
     public InputResult Wheel(UiSurface surface, Pointer pointer, Vector2F delta, Vector2F position, KeyModifiers modifiers);
+}
+
+/// A leaf showing a paragraph of text: shaped, broken into lines at the width it is given, and aligned. Its minimum width is its widest word, and its natural width the unwrapped text, capped at WrapWidth ems so a long paragraph asks for a readable measure rather than one line. Its height follows from the width, and its baseline is its first line's. Characters are set in the first of Families that covers them, then the library's default font. It takes no children.
+public class UiLabel : UiNode
+{
+    /// A paragraph of text, in the text style it inherits unless it sets its own.
+    public UiLabel(string text);
+
+    /// Where lines sit across the text's width. Start and End follow the node's direction. Default Start.
+    public TextAlign Align { get; set; }
+
+    /// The text's colour (straight alpha), over everything else; null (the default) for its own LabelStyle's colour, else the ink its node inherits (InheritedInk, such as its button's in the button's state), else its inherited style's colour.
+    public Color? Color { get; set; }
+
+    /// The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.
+    public IReadOnlyList<FontFamily>? Families { get; set; }
+
+    /// The text's size in logical units (an em), over its style's; null (the default) for the style's.
+    public float? FontSize { get; set; }
+
+    /// The text's own style, or null (the default) for the one its node inherits (InheritedTextStyle). The properties below override single fields of whichever applies.
+    public StyleText? LabelStyle { get; set; }
+    protected bool MeasuresWithoutChildren { get; }
+
+    /// The text shown.
+    public string Text { get; set; }
+
+    /// The font weight, 1 to 1000 (400 regular, 700 bold), over its style's; null (the default) for the style's. Taken from a variable font's axis or the registered face nearest it.
+    public float? Weight { get; set; }
+
+    /// The widest the text asks to be, in ems of its size: its natural width is its unwrapped width capped here (but never below its widest word). Null asks for the whole text on one line. Default 35.
+    public float? WrapWidth { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected internal override Semantics? Describe();
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void Paint(PaintContext context, Vector2F size);
+    protected override void ValidateRoot(UiRoot root);
 }
 
 /// An element of the retained UI tree. A kind of node subclasses this: it declares the slots it holds children in (DeclareSlots), and measures, places and paints them and itself. A new node is in no tree: it joins a UiRoot (Root) as it first goes into one, and belongs to it for life.
@@ -2281,6 +2213,73 @@ public sealed class UiSurface
     public IReadOnlyList<UiRoot> Roots { get; }
 }
 
+/// An editable text field, which a press or navigation focuses: a line, or with Multiline a paragraph, that a user types into, with a caret, selection, clipboard, undo, IME composition and a filter.
+public class UiTextField : UiNode
+{
+    /// A field holding text, in the text style it inherits unless it sets its own.
+    public UiTextField(string text);
+
+    /// The caret's colour; null (the default) for the text's.
+    public Color? CaretColor { get; set; }
+    protected internal bool ClipsContent { get; }
+
+    /// The text's colour (straight alpha), over everything else; null (the default) for its own FieldStyle's colour, else the ink its node inherits (InheritedInk), else its inherited style's colour.
+    public Color? Color { get; set; }
+
+    /// Each user edit while a session is under way, once the filter has accepted it: for search-as-you-type, or showing that someone is typing. Read-only; to change the text mid-session, use SetText.
+    public Action<TextEdit>? Edited { get; set; }
+
+    /// The user editing the field, or null.
+    public UiUser? Editor { get; }
+
+    /// The families the text is set in, in fallback order and all from one library, over its style's family; null (the default) for the style's. At least one.
+    public IReadOnlyList<FontFamily>? Families { get; set; }
+
+    /// The field's own text style, or null (the default) for the one its node inherits (InheritedTextStyle). The properties below override single fields of whichever applies.
+    public StyleText? FieldStyle { get; set; }
+
+    /// Checks each user edit before it applies: given the edit, returns the text to accept (the proposed text, or a corrected one) or null to refuse it. Runs on typing, deleting, cutting, pasting and the IME's commit, never on composition in progress, and never on SetText.
+    public Func<TextEdit, string?>? Filter { get; set; }
+
+    /// The text's size in logical units, over its style's; null (the default) for the style's.
+    public float? FontSize { get; set; }
+
+    /// The most text a user can enter, in user-perceived characters (grapheme clusters, so an emoji counts one); null for no limit, the default. An insert past it is cut short at a character boundary; text the app sets is never cut.
+    public int? MaxLength { get; set; }
+    protected bool MeasuresWithoutChildren { get; }
+
+    /// Whether the field holds a paragraph: Enter inserts a line break, and lines wrap at the field's width. A multi-line field reveals its caret through an enclosing UiScroll; a single line scrolls itself.
+    public bool Multiline { get; set; }
+    protected internal InputBehavior? OwnBehavior { get; }
+
+    /// The composition in progress while a user edits the field: what the IME shows at the caret, not yet part of the text.
+    public string Preedit { get; }
+
+    /// The selection while a user edits the field (start and end as UTF-16 indices, equal for a caret), or null.
+    public (int, int)? Selection { get; }
+
+    /// The colour drawn behind selected text.
+    public Color SelectionColor { get; set; }
+
+    /// What the field shows as its text: the session's text while a user edits it, otherwise Text. Composition in progress isn't part of it.
+    public string Shown { get; }
+
+    /// The field's committed text: what the app reads and writes. The user changes it when an editing session commits.
+    public UserValue<string> Text { get; }
+
+    /// The text's weight, 1 to 1000, over its style's; null (the default) for the style's.
+    public float? Weight { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected internal override Semantics? Describe();
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void Paint(PaintContext context, Vector2F size);
+
+    /// Replaces the text from code. Unedited, it is the same as writing Text. While a user edits the field it applies at once to what they see, drops any composition (resetting the IME, so it never lands in the new text) and puts the caret where caret says; it is an undo step of its own, skips the filter, and is never cut to MaxLength.
+    public void SetText(string text, TextCaretPolicy caret);
+    protected override void ValidateRoot(UiRoot root);
+}
+
 /// One person using the UI: a local player. The context makes the first (PrimaryUser), which owns the mouse.
 public sealed class UiUser
 {
@@ -2407,9 +2406,6 @@ public static class Widgets
 
     /// A dropdown: a node laid out by dropdown in the theme's dropdown look, that a pointer hits and navigation can focus.
     public static UiNode Dropdown<T>(LayoutDropdown<T> dropdown);
-
-    /// A label: text in the text style it inherits (its parent's, such as its button's, else the theme's).
-    public static UiNode Label(string text);
 
     /// A progress bar: a node laid out by progress, which a pointer passes through.
     public static UiNode Progress(LayoutProgress progress);

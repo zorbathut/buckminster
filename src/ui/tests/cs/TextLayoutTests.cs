@@ -7,16 +7,16 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// LayoutText headless: how text measures, wraps, invalidates and paints, and how its glyphs reach the vertices. Device-free, so it runs on every host.
+// UiLabel headless: how text measures, wraps, invalidates and paints, and how its glyphs reach the vertices. Device-free, so it runs on every host.
 [TestFixture]
 public class TextLayoutTests
 {
     private const string Paragraph = "The quick brown fox jumps over the lazy dog, and then it naps in the warm afternoon sun while the dog watches.";
 
-    private static (UiNode Node, LayoutText Text) Text(UiRoot root, FontLibrary fonts, string text)
+    private static (UiNode Node, UiLabel Text) Text(UiRoot root, FontLibrary fonts, string text)
     {
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        LayoutText layout = new LayoutText(text) { Families = [fonts.Default] };
+        UiLabel layout = new UiLabel(text) { Families = [fonts.Default] };
         UiNode node = UiTest.Add(column, layout);
         return (node, layout);
     }
@@ -27,7 +27,7 @@ public class TextLayoutTests
         using EngineScope scope = new EngineScope();
         using FontLibrary fonts = new FontLibrary();
         UiRoot root = UiTest.Root(2000, 400);
-        (UiNode node, LayoutText text) = Text(root, fonts, Paragraph);
+        (UiNode node, UiLabel text) = Text(root, fonts, Paragraph);
         (float min, float max) = fonts.Measure(Paragraph, [fonts.Default], new TextStyle(16, 400));
         root.UpdateLayout();
         Assert.That(node.MeasureWidthOuter(), Is.EqualTo(new Extent(min, 35 * 16)), "a paragraph longer than 35 ems asks for 35");
@@ -76,12 +76,12 @@ public class TextLayoutTests
         using FontLibrary fonts = new FontLibrary();
         FontFamily hebrew = fonts.Register(TestFonts.Hebrew);
         UiRoot root = UiTest.Root(300, 400);
-        (UiNode node, LayoutText text) = Text(root, fonts, Paragraph);
+        (UiNode node, UiLabel text) = Text(root, fonts, Paragraph);
         root.Paint();
         text.Color = Color.White;
         text.Align = TextAlign.Center;
         Assert.That(node.IsWidthMeasured, "colour and alignment only repaint");
-        Action[] measureChanges = [() => text.Text = "short", () => text.Size = 24, () => text.Weight = 700, () => text.WrapWidth = 10, () => text.Families = [hebrew]];
+        Action[] measureChanges = [() => text.Text = "short", () => text.FontSize = 24, () => text.Weight = 700, () => text.WrapWidth = 10, () => text.Families = [hebrew]];
         foreach (Action change in measureChanges)
         {
             root.Paint();
@@ -104,7 +104,7 @@ public class TextLayoutTests
             {
                 float padding = step * 0.37f;
                 UiRoot root = UiTest.Root(2000, 400);
-                (UiNode node, LayoutText text) = Text(root, fonts, words);
+                (UiNode node, UiLabel text) = Text(root, fonts, words);
                 text.WrapWidth = null;
                 node.Padding = new Thickness(padding, 0, padding, 0);
                 root.UpdateLayout();
@@ -125,7 +125,7 @@ public class TextLayoutTests
         using FontLibrary fonts = new FontLibrary();
         FontFamily hebrew = fonts.Register(TestFonts.Hebrew);
         UiRoot root = UiTest.Root(300, 100);
-        (UiNode node, LayoutText text) = Text(root, fonts, "שלום");
+        (UiNode node, UiLabel text) = Text(root, fonts, "שלום");
         text.Families = [hebrew];
         node.Width = SizeSpec.Fixed(200);
         node.Padding = new Thickness(10, 5, 10, 5);

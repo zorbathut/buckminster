@@ -6,7 +6,7 @@ using Buckminster.Text;
 
 namespace Buckminster.Ui;
 
-/// <summary>Where the caret goes when the app replaces a field's text while it is being edited (<see cref="LayoutTextField.SetText"/>).</summary>
+/// <summary>Where the caret goes when the app replaces a field's text while it is being edited (<see cref="UiTextField.SetText"/>).</summary>
 public enum TextCaretPolicy
 {
     /// <summary>To the end of the new text: chat cleared after sending, a recalled history line.</summary>
@@ -20,11 +20,11 @@ public enum TextCaretPolicy
 /// <summary>A change to a field's text: <see cref="Before"/> became <see cref="After"/> by replacing <see cref="RemovedLength"/> characters at <see cref="Start"/> with <see cref="InsertedLength"/> new ones. Indices count UTF-16 code units, as strings do.</summary>
 public sealed record class TextEdit(string Before, string After, int Start, int RemovedLength, int InsertedLength);
 
-/// <summary>An editable text field: a line, or with <see cref="Multiline"/> a paragraph, that a user types into, with a caret, selection, clipboard, undo, IME composition and a filter.</summary>
+/// <summary>An editable text field, which a press or navigation focuses: a line, or with <see cref="Multiline"/> a paragraph, that a user types into, with a caret, selection, clipboard, undo, IME composition and a filter.</summary>
 /// <remarks><para>Focusing it doesn't start editing: a press, Accept, Tab or assistive tech (focus arriving by <see cref="FocusCause.Sequential"/> or <see cref="FocusCause.Assistive"/>) or typing a character into it while it is focused does, and Enter (on a single line), Escape or focus leaving ends it. While a user edits it the field owns what it shows, so an app writing <see cref="Text"/> meanwhile (a sim echoing a tick late) never moves the caret or loses a keystroke; the value takes the user's text when the session commits, as a user change (<see cref="UserValue{T}.UserChanged"/>), and only if the user changed it. <see cref="SetText"/> is the app's way to change the text mid-session.</para>
 /// <para>Composition (the IME's preedit) shows at the caret but is never part of the text: the filter, <see cref="MaxLength"/> and undo see it only once committed, and focus leaving commits it.</para>
 /// <para>An editing field takes every key but Tab, so a game binding never fires while the user types; its key bindings (arrows, Home, End, Backspace, Delete, and with Control or Command: A, C, X, V, Z, Y) match by <see cref="KeyEventData.ShortcutCode"/>.</para></remarks>
-public sealed class LayoutTextField : Layout
+public class UiTextField : UiNode
 {
     private StyleText? style;
     private FontFamily[]? families;
@@ -66,11 +66,13 @@ public sealed class LayoutTextField : Layout
         DeletingForward,
     }
 
-    /// <summary>A field holding <paramref name="text"/>, in the text style its node inherits unless it sets its own.</summary>
-    public LayoutTextField(string text)
+    /// <summary>A field holding <paramref name="text"/>, in the text style it inherits unless it sets its own.</summary>
+    public UiTextField(string text)
     {
         behavior = new FieldBehavior(this);
-        Text = new UserValue<string>(text, () => Owner?.Root?.Input?.Time, value =>
+        Hit = HitMode.Self;
+        Focusable = Focusable.NavigationAndPress;
+        Text = new UserValue<string>(text, () => Root?.Input?.Time, value =>
         {
             ArgumentNullException.ThrowIfNull(value);
             return value;
@@ -121,7 +123,7 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <summary>The field's own text style, or null (the default) for the one its node inherits (<see cref="UiNode.InheritedTextStyle"/>). The properties below override single fields of whichever applies.</summary>
-    public StyleText? Style
+    public StyleText? FieldStyle
     {
         get
         {
@@ -133,8 +135,8 @@ public sealed class LayoutTextField : Layout
             {
                 return;
             }
-            value?.Validate("a text field's Style", Owner?.Root);
-            if (Set(ref style, value, Invalidation.Measure, nameof(Style)))
+            value?.Validate("a text field's FieldStyle", Root);
+            if (Set(ref style, value, Invalidation.Measure, nameof(FieldStyle)))
             {
                 glyphs = null;
             }
@@ -163,7 +165,7 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <summary>The text's size in logical units, over its style's; null (the default) for the style's.</summary>
-    public float? Size
+    public float? FontSize
     {
         get
         {
@@ -173,9 +175,9 @@ public sealed class LayoutTextField : Layout
         {
             if (value is float given && (!float.IsFinite(given) || given <= 0))
             {
-                throw new ArgumentOutOfRangeException(nameof(Size), value, "A text size must be finite and positive.");
+                throw new ArgumentOutOfRangeException(nameof(FontSize), value, "A text size must be finite and positive.");
             }
-            if (Set(ref size, value, Invalidation.Measure, nameof(Size)))
+            if (Set(ref size, value, Invalidation.Measure, nameof(FontSize)))
             {
                 glyphs = null;
             }
@@ -202,7 +204,7 @@ public sealed class LayoutTextField : Layout
         }
     }
 
-    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="Style"/>'s colour, else the ink its node inherits (<see cref="UiNode.InheritedInk"/>), else its inherited style's colour.</summary>
+    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="FieldStyle"/>'s colour, else the ink its node inherits (<see cref="UiNode.InheritedInk"/>), else its inherited style's colour.</summary>
     public Color? Color
     {
         get
@@ -304,16 +306,14 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
+    protected override void ValidateRoot(UiRoot root)
     {
-        get
-        {
-            return null;
-        }
+        base.ValidateRoot(root);
+        style?.Validate("a text field's FieldStyle", root);
     }
 
     /// <inheritdoc/>
-    public override bool MeasuresWithoutChildren
+    protected override bool MeasuresWithoutChildren
     {
         get
         {
@@ -322,7 +322,7 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <inheritdoc/>
-    public override bool ClipsContent
+    protected internal override bool ClipsContent
     {
         get
         {
@@ -331,7 +331,7 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <inheritdoc/>
-    public override InputBehavior? Behavior
+    protected internal override InputBehavior? OwnBehavior
     {
         get
         {
@@ -340,7 +340,7 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         (float min, float max) = Library.Measure(Display, SetFamilies, Shaping);
         // A line can shrink to an em and scroll; a paragraph wraps down to its widest word.
@@ -349,7 +349,7 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         TextMetrics line = Library.Break(" ", SetFamilies, Shaping, 1000);
         if (!multiline || Display.Length == 0)
@@ -362,13 +362,13 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         viewWidth = size.X;
     }
 
     /// <inheritdoc/>
-    public override Semantics? Describe()
+    protected internal override Semantics? Describe()
     {
         return new Semantics
         {
@@ -379,7 +379,7 @@ public sealed class LayoutTextField : Layout
     }
 
     /// <inheritdoc/>
-    public override void Paint(PaintContext context, Vector2F size)
+    protected override void Paint(PaintContext context, Vector2F size)
     {
         string display = Display;
         bool rtl = Rtl;
@@ -431,8 +431,7 @@ public sealed class LayoutTextField : Layout
     {
         get
         {
-            UiNode node = Owner ?? throw new InvalidOperationException("UI text field: laid out with no node.");
-            return TextSetting.Resolve(node, style, families, size, weight);
+            return TextSetting.Resolve(this, style, families, size, weight);
         }
     }
 
@@ -480,7 +479,7 @@ public sealed class LayoutTextField : Layout
     {
         get
         {
-            return Owner != null && Owner.EffectiveDirection == Direction.Rtl;
+            return EffectiveDirection == Direction.Rtl;
         }
     }
 
@@ -564,19 +563,9 @@ public sealed class LayoutTextField : Layout
     // From a point in the node (logical, from its top-left) to the laid-out text's coordinates.
     private Vector2F ToText(Vector2F local)
     {
-        UiNode node = Owner!;
-        float left = Rtl ? node.EffectivePadding.End : node.EffectivePadding.Start;
+        float left = Rtl ? EffectivePadding.End : EffectivePadding.Start;
         string display = Display;
-        return new Vector2F(local.X - left + ShownScroll(display, viewWidth) + Slack(Rtl), local.Y - node.EffectivePadding.Top);
-    }
-
-    private Vector2F ContentOrigin
-    {
-        get
-        {
-            UiNode node = Owner!;
-            return new Vector2F(Rtl ? node.EffectivePadding.End : node.EffectivePadding.Start, node.EffectivePadding.Top);
-        }
+        return new Vector2F(local.X - left + ShownScroll(display, viewWidth) + Slack(Rtl), local.Y - EffectivePadding.Top);
     }
 
     // ---------- The session
@@ -588,8 +577,7 @@ public sealed class LayoutTextField : Layout
         {
             return true;
         }
-        UiNode node = Owner!;
-        if (node.Root?.Input is not UiInput input || !input.TryBeginEditing(user, node, out _))
+        if (Root?.Input is not UiInput input || !input.TryBeginEditing(user, this, out _))
         {
             return false;
         }
@@ -800,8 +788,7 @@ public sealed class LayoutTextField : Layout
     // After the caret or text changed: a line scrolls to keep the caret in view, a paragraph asks the layouts around it to.
     private void CaretMoved(Invalidation invalidation)
     {
-        UiNode? node = Owner;
-        if (node == null || !node.IsPlaced)
+        if (!IsPlaced)
         {
             Repaint(invalidation);
             return;
@@ -826,7 +813,7 @@ public sealed class LayoutTextField : Layout
         else
         {
             Vector2F at = ContentOrigin + new Vector2F(x, caret.Y);
-            UiInput.Reveal(node, new Rect2F(at, at + new Vector2F(CaretWidth, caret.Height)));
+            UiInput.Reveal(this, new Rect2F(at, at + new Vector2F(CaretWidth, caret.Height)));
         }
         Repaint(invalidation);
     }
@@ -1000,7 +987,7 @@ public sealed class LayoutTextField : Layout
     // The context's clipboard; none (no bridge gave one) is reported once, since copy and paste then do nothing.
     private IUiClipboard? Clipboard()
     {
-        IUiClipboard? clipboard = Owner?.Root?.Input?.Clipboard;
+        IUiClipboard? clipboard = Root?.Input?.Clipboard;
         if (clipboard == null)
         {
             Log.WarnOnce("UI: a text field's copy, cut or paste found no clipboard (UiInput.Clipboard, which a UiWindowInput bridge supplies), so it did nothing.", "ui", this);
@@ -1082,13 +1069,13 @@ public sealed class LayoutTextField : Layout
 
     private sealed class FieldBehavior : InputBehavior
     {
-        private readonly LayoutTextField field;
+        private readonly UiTextField field;
         // A drag selecting text: the pointer, and the span the press selected (a word or a line after a double or triple click, which the drag extends by).
         private Pointer? dragging;
         private (int Start, int End) pressSpan;
         private int clicks;
 
-        public FieldBehavior(LayoutTextField field)
+        public FieldBehavior(UiTextField field)
         {
             this.field = field;
         }

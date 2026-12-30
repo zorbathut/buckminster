@@ -88,7 +88,7 @@ public class UiZoomTests : UiInputFixture
             UiRoot root = new UiRoot(new Vector2F(4000, 400), 1, fonts, new Theme());
             UiNode column = UiTest.Layer(root, Axis.Vertical);
             UiStack row = UiTest.Add(column, new UiStack(Axis.Horizontal));
-            UiNode text = UiTest.Add(row, new LayoutText("Several words of text") { Families = [fonts.Default] });
+            UiLabel text = UiTest.Add(row, new UiLabel("Several words of text") { Families = [fonts.Default] });
             root.UpdateLayout();
             float oneLine = text.Bounds.Size.Y;
             text.Zoom = zoom;

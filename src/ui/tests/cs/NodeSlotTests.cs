@@ -31,7 +31,7 @@ public class UiNodeSlotTests
     public void SlotlessLayout_RefusesChildren()
     {
         UiRoot root = UiTest.Root(200, 100);
-        UiNode label = UiTest.Leaf(root, new LayoutText("text"));
+        UiLabel label = UiTest.Leaf(root, new UiLabel("text"));
         UiNode child = Box(root, 10);
         Assert.Throws<InvalidOperationException>(() => label.Add(child));
         Assert.Throws<InvalidOperationException>(() => label.Add(Slot.Children, child));

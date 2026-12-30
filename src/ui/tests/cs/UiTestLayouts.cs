@@ -99,7 +99,7 @@ internal sealed class UiBox : Layout
 
     public int ArrangeCalls { get; private set; }
 
-    // Declares it measures without children, as leaves like LayoutImage do.
+    // Declares it measures without children, as leaves like UiImage do.
     public bool Leaf { get; init; }
 
     public override bool MeasuresWithoutChildren

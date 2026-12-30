@@ -359,7 +359,7 @@ public sealed class LayoutDropdown<T> : Layout
             Widgets.Button(item, new InputButton { Activated = user => Choose(value) });
             item.StyleSlot = StyleSlot.DropdownItem;
             item.Width = SizeSpec.Grow(1);
-            item.Add(Widgets.Label(option.Label));
+            item.Add(new UiLabel(option.Label));
             list.Add(item);
             items.Add((item, value));
             if (chosen == null && EqualityComparer<T>.Default.Equals(value, Value.Value))

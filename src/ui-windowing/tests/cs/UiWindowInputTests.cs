@@ -438,13 +438,8 @@ public class UiWindowInputTests
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         UiNode page = root.AddLayer("main", new UiStack(Axis.Vertical)).Root;
-        UiNode node = new UiNode();
-        node.Width = SizeSpec.Grow(1);
-        node.Hit = HitMode.Self;
-        node.Focusable = Focusable.NavigationAndPress;
-        LayoutTextField field = new LayoutTextField("") { Families = [fonts.Default] };
-        node.Layout = field;
-        page.Add(node);
+        UiTextField field = new UiTextField("") { Families = [fonts.Default], Width = SizeSpec.Grow(1) };
+        page.Add(field);
         root.UpdateLayout();
         UiInput input = new UiInput();
         UiSurface surface = input.AddSurface();

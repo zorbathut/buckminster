@@ -16,10 +16,7 @@ internal sealed class UiFieldRig : IDisposable
         Fonts = new FontLibrary();
         Rig = new UiInputRig();
         Rig.Layer.Navigation = navigation;
-        Node = Rig.Box(Rig.Page, 0, 0, 150, 30);
-        Node.Focusable = Focusable.NavigationAndPress;
-        Field = new LayoutTextField("") { Families = [Fonts.Default] };
-        Node.Layout = Field;
+        Field = Rig.Box(Rig.Page, new UiTextField("") { Families = [Fonts.Default] }, 0, 0, 150, 30);
         Rig.Layout();
     }
 
@@ -27,9 +24,7 @@ internal sealed class UiFieldRig : IDisposable
 
     public UiInputRig Rig { get; }
 
-    public UiNode Node { get; }
-
-    public LayoutTextField Field { get; }
+    public UiTextField Field { get; }
 
     public UiInput Input
     {
@@ -132,18 +127,18 @@ public class UiTextFieldTests : UiInputFixture
     {
         using UiFieldRig rig = new UiFieldRig(navigation: true);
         rig.Input.Update(0);
-        Assert.That(rig.User.Focused, Is.SameAs(rig.Node), "the menu's invariant focused it");
+        Assert.That(rig.User.Focused, Is.SameAs(rig.Field), "the menu's invariant focused it");
         Assert.That(rig.User.Editing, Is.Null, "focus alone doesn't edit, so a menu opening onto a field doesn't turn on the IME");
         rig.Tap(KeyCode.Enter);
-        Assert.That(rig.User.Editing, Is.SameAs(rig.Node), "Accept edits");
+        Assert.That(rig.User.Editing, Is.SameAs(rig.Field), "Accept edits");
         rig.Tap(KeyCode.Enter);
         Assert.That(rig.User.Editing, Is.Null, "Enter on a line commits");
         rig.Type("h");
-        Assert.That(rig.User.Editing, Is.SameAs(rig.Node), "typing into a focused field edits it");
+        Assert.That(rig.User.Editing, Is.SameAs(rig.Field), "typing into a focused field edits it");
         Assert.That(rig.Field.Shown, Is.EqualTo("h"), "and the first character goes in");
         rig.User.EndEditing(commit: true);
         rig.Click();
-        Assert.That(rig.User.Editing, Is.SameAs(rig.Node), "a press edits");
+        Assert.That(rig.User.Editing, Is.SameAs(rig.Field), "a press edits");
     }
 
     [Test]
@@ -157,13 +152,13 @@ public class UiTextFieldTests : UiInputFixture
         // One pump: Shift+Tab back to the field, then the text the platform stamped with the session before it.
         rig.Tap(KeyCode.Tab, KeyModifiers.Shift);
         rig.Input.TextInsert(rig.User, new TextInsertEventData("a", TextInsertKind.Typed, 0));
-        Assert.That(rig.User.Editing, Is.SameAs(rig.Node));
+        Assert.That(rig.User.Editing, Is.SameAs(rig.Field));
         Assert.That(rig.Field.Shown, Is.EqualTo("a"));
         rig.Tap(KeyCode.Tab);
         Assert.That(rig.User.Editing, Is.Null, "Tab commits and moves on");
         Assert.That(rig.Field.Text.Value, Is.EqualTo("a"));
         rig.Tap(KeyCode.ArrowUp);
-        Assert.That(rig.User.Focused, Is.SameAs(rig.Node));
+        Assert.That(rig.User.Focused, Is.SameAs(rig.Field));
         Assert.That(rig.User.Editing, Is.Null, "arrows reach a field without editing it");
     }
 
@@ -191,7 +186,7 @@ public class UiTextFieldTests : UiInputFixture
         rig.Compose("に");
         Assert.That(rig.KeyDown(KeyCode.Escape), Is.EqualTo(InputResult.Used));
         rig.KeyUp(KeyCode.Escape);
-        Assert.That(rig.User.Editing, Is.SameAs(rig.Node), "the IME's Escape");
+        Assert.That(rig.User.Editing, Is.SameAs(rig.Field), "the IME's Escape");
         rig.Compose("");
         rig.Tap(KeyCode.Escape);
         Assert.That(rig.User.Editing, Is.Null);
@@ -254,7 +249,7 @@ public class UiTextFieldTests : UiInputFixture
         Assert.That(rig.Field.Text.Value, Is.EqualTo("한"), "the last syllable isn't lost");
         rig.Click();
         rig.Type("x");
-        rig.Node.Enabled = false;
+        rig.Field.Enabled = false;
         rig.Input.Update(rig.Input.Time);
         Assert.That(rig.User.Editing, Is.Null);
         Assert.That(rig.Field.Text.Value, Is.EqualTo("한x"), "the user's work is kept whatever took it away");
@@ -360,7 +355,7 @@ public class UiTextFieldTests : UiInputFixture
         Assert.That(second.Editing, Is.Null, "a gamepad user has no text source yet");
         rig.Click();
         second.TypesText = true;
-        Assert.Throws<InvalidOperationException>(() => second.BeginEditing(rig.Node));
+        Assert.Throws<InvalidOperationException>(() => second.BeginEditing(rig.Field));
     }
 
     [Test]
@@ -458,6 +453,6 @@ public class UiTextFieldTests : UiInputFixture
         rig.Click();
         Assert.That(rig.User.Editing, Is.Null);
         Assert.That(rig.User.Focused, Is.SameAs(item));
-        Assert.Throws<InvalidOperationException>(() => rig.User.BeginEditing(rig.Node));
+        Assert.Throws<InvalidOperationException>(() => rig.User.BeginEditing(rig.Field));
     }
 }

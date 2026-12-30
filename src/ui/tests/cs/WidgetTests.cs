@@ -79,7 +79,7 @@ public class UiWidgetTests : UiInputFixture
         (UiInputRig rig, UiNode button, List<UiUser> _) = Button();
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
-        button.Add(Widgets.Label("Start"));
+        button.Add(new UiLabel("Start"));
         rig.Layout();
         SemanticTree tree = rig.Input.SemanticsOf(rig.Surface);
         SemanticNode found = tree.Get(SemanticRole.Button, "Start");

@@ -91,7 +91,7 @@ public class UiRenderTests
             panel.Height = SizeSpec.Fixed(38);
             panel.Padding = new Thickness(4, 4, 4, 4);
             panel.Painter = new PainterBox(Color.FromSrgb(0x30304AE0), 6, 1.5f, Color.FromSrgb(0xD0D0F0FF));
-            Fixed(panel, new LayoutImage(image), 12, 12);
+            Fixed(panel, new UiImage(image), 12, 12);
             UiNode list = Fixed(panel, new UiScroll { Offset = { Value = 5 } }, 40, 14);
             list.Painter = new PainterBox(Color.FromSrgb(0x000000FF), 0, 0, Color.Black);
             UiStack rows = UiTest.Add(list, new UiStack(Axis.Vertical));
@@ -149,10 +149,10 @@ public class UiRenderTests
             UiRoot root = new UiRoot(surface, scale, null, new Theme());
             UiNode column = UiTest.Layer(root, Axis.Vertical);
             column.Padding = new Thickness(4, 4, 4, 4);
-            UiNode panel = UiTest.Add(column, new LayoutText("Text wraps inside its panel and centres each line.") { Families = [fonts.Default], Size = 12, Align = TextAlign.Center, Color = Color.White });
+            UiLabel panel = UiTest.Add(column, new UiLabel("Text wraps inside its panel and centres each line.") { Families = [fonts.Default], FontSize = 12, Align = TextAlign.Center, Color = Color.White });
             panel.Padding = new Thickness(3, 2, 3, 2);
             panel.Painter = new PainterBox(Color.FromSrgb(0x30304AFF), 3, 0, Color.Black);
-            UiNode line = UiTest.Add(column, new LayoutText("שלום עולם") { Families = [hebrew], Size = 14, Weight = 700, Color = Color.FromSrgb(0xFFD040FF) });
+            UiLabel line = UiTest.Add(column, new UiLabel("שלום עולם") { Families = [hebrew], FontSize = 14, Weight = 700, Color = Color.FromSrgb(0xFFD040FF) });
             line.Direction = Direction.Rtl;
             line.Width = SizeSpec.Fixed(152);
 
@@ -194,7 +194,7 @@ public class UiRenderTests
             column.Padding = new Thickness(4, 4, 4, 4);
             UiStack panel = new UiStack(Axis.Vertical) { StyleSlot = StyleSlot.Panel };
             panel.Padding = new Thickness(4, 2, 4, 2);
-            panel.Add(Widgets.Label("Panel"));
+            panel.Add(new UiLabel("Panel"));
             column.Add(panel);
             UiStack row = new UiStack(Axis.Horizontal) { Gap = 4 };
             column.Add(row);
@@ -204,7 +204,7 @@ public class UiRenderTests
             {
                 buttons[index] = new UiStack(Axis.Vertical);
                 Widgets.Button(buttons[index], new InputButton());
-                buttons[index].Add(Widgets.Label(names[index]));
+                buttons[index].Add(new UiLabel(names[index]));
                 row.Add(buttons[index]);
             }
             buttons[1].Tooltip = new Tooltip("A tooltip");
@@ -268,7 +268,7 @@ public class UiRenderTests
                 LayoutCheck check = new LayoutCheck();
                 check.Checked.Value = name != "Off";
                 UiNode box = Widgets.CheckBox(check);
-                box.Add(Widgets.Label(name));
+                box.Add(new UiLabel(name));
                 box.Enabled = name != "Disabled";
                 left.Add(box);
             }
@@ -279,7 +279,7 @@ public class UiRenderTests
             for (int index = 0; index < 2; index++)
             {
                 UiNode radio = Widgets.Radio(new LayoutRadio<int>(group, index));
-                radio.Add(Widgets.Label(index == 0 ? "First" : "Second"));
+                radio.Add(new UiLabel(index == 0 ? "First" : "Second"));
                 radios.Add(radio);
             }
             UiStack right = new UiStack(Axis.Vertical) { Gap = 6 };
@@ -299,7 +299,7 @@ public class UiRenderTests
             UiStack lines = new UiStack(Axis.Vertical);
             for (int index = 0; index < 4; index++)
             {
-                lines.Add(Widgets.Label($"Line {index + 1}"));
+                lines.Add(new UiLabel($"Line {index + 1}"));
             }
             scroll.Add(lines);
             right.Add(scroll);
@@ -432,9 +432,9 @@ public class UiRenderTests
             using Texture second = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(200, 200);
             UiNode column = UiTest.Layer(root, Axis.Vertical);
-            UiNode image = UiTest.Add(column, new LayoutImage(first));
+            UiImage image = UiTest.Add(column, new UiImage(first));
             image.Padding = new Thickness(3, 4, 5, 6);
-            UiTest.Add(column, new LayoutImage(first));
+            UiTest.Add(column, new UiImage(first));
             UiNode box = UiTest.Add(column, null);
             box.Width = SizeSpec.Fixed(10);
             box.Height = SizeSpec.Fixed(10);
@@ -519,10 +519,10 @@ public class UiRenderTests
             Rect2F all = new Rect2F(Vector2F.Zero, Vector2F.One);
             foreach (Texture wrong in new[] { straight, data })
             {
-                ArgumentException refused = Assert.Throws<ArgumentException>(() => new LayoutImage(wrong))!;
+                ArgumentException refused = Assert.Throws<ArgumentException>(() => new UiImage(wrong))!;
                 Assert.That(refused.Message, Does.Contain(nameof(Texels.PremultiplyRgba8Srgb)));
                 Assert.Throws<ArgumentException>(() => new PainterImage(wrong, all, Color.White));
-                Assert.Throws<ArgumentException>(() => new LayoutImage(colour).Texture = wrong);
+                Assert.Throws<ArgumentException>(() => new UiImage(colour).Texture = wrong);
             }
         }
         await RenderTest.Settle(context, demesne);
@@ -550,7 +550,7 @@ public class UiRenderTests
             UiNode column = UiTest.Layer(root, Axis.Vertical);
             foreach (float side in new[] { 8f, 6f, 4f })
             {
-                Fixed(column, new LayoutImage(texture), side, side);
+                Fixed(column, new UiImage(texture), side, side);
             }
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
             using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Black, null, ModeRequest.None))
@@ -583,7 +583,7 @@ public class UiRenderTests
             using Texture wide = renderer.CreateTexture<byte>(4, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[4 * 2 * 4], TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(200, 200);
             UiNode column = UiTest.Layer(root, Axis.Vertical);
-            UiNode image = UiTest.Add(column, new LayoutImage(wide));
+            UiImage image = UiTest.Add(column, new UiImage(wide));
             image.Width = SizeSpec.Fixed(30);
             root.UpdateLayout();
             Assert.That(image.Bounds.Size, Is.EqualTo(new Vector2F(30, 15)));
@@ -646,7 +646,7 @@ public class UiRenderTests
             Texture doomed = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(8, 4);
             UiNode row = UiTest.Layer(root, Axis.Horizontal);
-            UiNode image = UiTest.Add(row, new LayoutImage(doomed));
+            UiImage image = UiTest.Add(row, new UiImage(doomed));
             image.Width = SizeSpec.Fixed(4);
             UiNode box = UiTest.Add(row, null);
             box.Width = SizeSpec.Fixed(4);
@@ -686,8 +686,8 @@ public class UiRenderTests
                 using Texture texture = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { shade, 0, 0, 255 }, TextureContents.ColorPremultiplied);
                 UiRoot root = new UiRoot(new Vector2F(64, 64), 1, fonts, Theme.CreateDefault());
                 UiNode column = UiTest.Layer(root, Axis.Vertical);
-                UiTest.Add(column, new LayoutImage(texture));
-                UiTest.Add(column, new LayoutText("Glyphs") { Size = size, Color = Color.White });
+                UiTest.Add(column, new UiImage(texture));
+                UiTest.Add(column, new UiLabel("Glyphs") { FontSize = size, Color = Color.White });
                 using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
                 ui.Draw(root, encoder, target.View, TargetFormat, 64, 64);
                 context.Device.Queue.Submit([encoder.Finish()]);

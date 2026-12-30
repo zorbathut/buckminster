@@ -46,14 +46,6 @@ public sealed class InputButton : InputBehavior
 /// <summary>The basic widgets. A button and a radio group are a setup for a container of any kind: its look (a <see cref="StyleSlot"/>, so it follows the root's theme unless given a <see cref="UiNode.Style"/>), its hit-testing, focus and semantics, and a behaviour that the caller makes and keeps (such as <see cref="InputButton"/>). The rest are made whole. Sizing, placement and look overrides are the caller's, and nothing here sets them, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.</summary>
 public static class Widgets
 {
-    /// <summary>A label: <paramref name="text"/> in the text style it inherits (its parent's, such as its button's, else the theme's).</summary>
-    public static UiNode Label(string text)
-    {
-        UiNode node = new UiNode();
-        node.Layout = new LayoutText(text);
-        return node;
-    }
-
     /// <summary>Makes <paramref name="container"/>, a node of any kind, a button: in the theme's button look, hit by a pointer, focusable by navigation (a click doesn't take focus from the game), a button named from its content to assistive tech, and activated by <paramref name="input"/>. Its kind arranges its content (a label, an icon, anything), as it would otherwise.</summary>
     public static void Button(UiNode container, InputButton input)
     {
