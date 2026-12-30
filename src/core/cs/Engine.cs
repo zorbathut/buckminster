@@ -31,7 +31,7 @@ public static class Engine
     // Mirrors the native tick counter; a throwing module Tick advances neither.
     public static ulong TickCount { get; private set; }
 
-    /// <summary>Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns. Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.</summary>
+    /// <summary>Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns; on the web it also saves as it goes, since what a closing page writes can be lost (<see cref="Storage.AreKept"/>). Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.</summary>
     public static event Action<LifecycleEvent>? Lifecycle;
 
     /// <summary>Whether the app is suspended: from just before Lifecycle raises Suspended until just before it raises Resumed. MainLoop runs no tick or render meanwhile, and the time away never reaches the sim.</summary>

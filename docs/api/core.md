@@ -831,7 +831,7 @@ pub struct TestPart;
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LifecycleEvent {
-    /// The app is about to stop running, and this is the last the system promises to let it do: it may be ended while suspended with no further word. A game saves here, before its handler returns, and quickly, since the system allows only a few seconds.
+    /// The app is about to stop running, and this is the last the system promises to let it do: it may be ended while suspended with no further word. A game saves here, before its handler returns, and quickly, since the system allows only a few seconds. On the web a save made as the page closes can still be lost, so a game there also saves as it goes (Storage).
     Suspended = 1,
 
     /// The app runs again after a Suspended.
@@ -1196,7 +1196,7 @@ public static class Engine
     public static bool IsSuspended { get; }
     public static ulong TickCount { get; }
 
-    /// Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns. Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.
+    /// Raised when the system suspends the app and when it resumes, during the event pump, after the input and focus changes that came with it (see LifecycleEvent). Suspended is the last call a game is sure to get, so it saves there, before its handler returns; on the web it also saves as it goes, since what a closing page writes can be lost (AreKept). Every subscriber is called, even after one throws. Cleared by the next Initialize, so subscribers never carry over between cycles.
     public static event Action<LifecycleEvent>? Lifecycle;
     public static void Initialize(EngineConfig config, Action<LogRecord> logSink, IReadOnlyList<IModule> bootModules);
 
@@ -1278,7 +1278,7 @@ public interface IUsergame
 /// What the system did to the app as a whole. Suspended is neither visible nor running: a phone's app in the background, a hidden browser tab. An app that is visible but inactive only loses its windows' focus, and a desktop app is never suspended, minimized included.
 public enum LifecycleEvent : uint
 {
-    /// The app is about to stop running, and this is the last the system promises to let it do: it may be ended while suspended with no further word. A game saves here, before its handler returns, and quickly, since the system allows only a few seconds.
+    /// The app is about to stop running, and this is the last the system promises to let it do: it may be ended while suspended with no further word. A game saves here, before its handler returns, and quickly, since the system allows only a few seconds. On the web a save made as the page closes can still be lost, so a game there also saves as it goes (Storage).
     Suspended = 1,
 
     /// The app runs again after a Suspended.

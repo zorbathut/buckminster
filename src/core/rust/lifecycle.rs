@@ -7,7 +7,7 @@ use crate::ffi::{buckminster_enum, buckminster_struct};
 #[repr(u32)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LifecycleEvent {
-    /// The app is about to stop running, and this is the last the system promises to let it do: it may be ended while suspended with no further word. A game saves here, before its handler returns, and quickly, since the system allows only a few seconds.
+    /// The app is about to stop running, and this is the last the system promises to let it do: it may be ended while suspended with no further word. A game saves here, before its handler returns, and quickly, since the system allows only a few seconds. On the web a save made as the page closes can still be lost, so a game there also saves as it goes (Storage).
     Suspended = 1,
     /// The app runs again after a Suspended.
     Resumed = 2,

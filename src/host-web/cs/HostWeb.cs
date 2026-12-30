@@ -14,6 +14,7 @@ public static partial class HostWeb
     public static async Task Start(string projectName, IUsergame? usergame, IReadOnlyList<IModule> packageModules)
     {
         await ImportHostScript();
+        HostStorage.SetKept(Native.WebStorageKept);
         HostBoot.Start(projectName, usergame, packageModules, new HostWebPlatform());
         // Completed from inside a frame, whose caller is the browser: what awaits it runs after the frame, not within it.
         TaskCompletionSource ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

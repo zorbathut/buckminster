@@ -99,6 +99,11 @@ async function start() {
     try {
         const { dotnet } = await import('./_framework/dotnet.js');
         runtime = await dotnet.create();
+        // Before the project, whose code reads its files as plain ones from the start. One without an id has no storage (projectgen.py).
+        const storageId = runtime.getConfig().runtimeConfig?.runtimeOptions?.configProperties?.['Buckminster.StorageId'];
+        if (storageId !== undefined) {
+            await globalThis.buckminsterStorage.open(storageId);
+        }
     } catch (error) {
         runtimeFailed(error);
         return;

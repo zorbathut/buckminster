@@ -75,6 +75,12 @@ fn web_platform_canvas_thread() -> Result<u64, FfiError> {
     Ok(page::canvas_thread())
 }
 
+/// Whether the browser has stored everything the game wrote to its storage, for `Storage.AreKept`. Any thread may ask: the page answers.
+#[buckminster_export(ret_names(kept))]
+fn web_storage_kept() -> Result<bool, FfiError> {
+    Ok(page::storage_kept())
+}
+
 /// Registers the page element `element_id` (a canvas the caller made, handed to this thread if `web_platform_canvas_thread` said so, which may join the page only after this) as a window and returns its handle.
 #[buckminster_export(ret_names(window))]
 fn web_window_create(element_id: &str) -> Result<Rid<Window>, FfiError> {
@@ -313,6 +319,7 @@ fn web_events_poll(queue: Rid<handle::WebEvents>, buf: &mut [u8]) -> Result<(u32
 /// - `pad`, with `-` for the window (a pad addresses none): index, id, mapping (both percent-encoded), buttons and axes (each a comma-separated list of values, empty for none): one pad's snapshot, the page's samples taken on its animation frames while the pads are started
 /// - `padgone`, with `-` for the window: index, where a pad was and isn't
 /// - `lifecycle`, with `-` for the window (it is the app's): suspended, the page having been hidden or shown again
+/// - `problem`, with `-` for the window: message (percent-encoded), logged as an error: something that went wrong in the page outside any call of the engine's
 ///
 /// Booleans are `0` or `1`, numbers are JS's own decimal form, `code`, `key` and text are percent-encoded (`encodeURIComponent`), since a key can be any character, a session is the text-input session the page last heard of when the record was queued, and the modifiers are four booleans: shift, control, alt, meta. Each record is translated as the matching `web_event_*` function below describes. The page wrote every record, so a malformed one is an engine bug and fails the push, queueing nothing after it.
 #[buckminster_export]
@@ -343,6 +350,13 @@ fn push_record(queue: Rid<handle::WebEvents>, record: &str) -> Result<(), FfiErr
         let suspended = fields.bool("suspended")?;
         fields.finish()?;
         return web_event_lifecycle(queue, suspended);
+    }
+    if kind == "problem" {
+        fields.no_window()?;
+        let message = fields.text("message")?;
+        fields.finish()?;
+        log::error!("{message}");
+        return Ok(());
     }
     let window = Rid::<Window>::from_raw(fields.parse::<u64>("window")?);
     match kind {
