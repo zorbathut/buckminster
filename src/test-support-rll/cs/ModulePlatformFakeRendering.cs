@@ -35,14 +35,25 @@ public sealed class ModulePlatformFakeRendering : ModulePlatformFake, IPlatformR
         return surface;
     }
 
-    /// <summary>Whether the window's surface holds a presented frame: one presented since the surface was last configured, with no frame acquired since. False while its native window is gone, and while the game has made no surface for it, as it can't until its render device is ready, so a test can iterate until this holds. Throws once the game has destroyed the surface.</summary>
+    /// <summary>Whether the window's surface holds a presented frame of the game's, not one shown while it loads (<see cref="HasPresentedLoading"/>): one presented since the surface was last configured, with no frame acquired since. False while its native window is gone, and while the game has made no surface for it, as it can't until its render device is ready, so a test can iterate until this holds. Throws once the game has destroyed the surface.</summary>
     public bool HasPresented(Window window)
+    {
+        return HoldsFrame(window, false);
+    }
+
+    /// <summary>As <see cref="HasPresented(Window)"/>, for a frame shown while the game loads (<see cref="Rll.RenderFrame.PresentLoading"/>), such as the stage's loading picture.</summary>
+    public bool HasPresentedLoading(Window window)
+    {
+        return HoldsFrame(window, true);
+    }
+
+    private bool HoldsFrame(Window window, bool loading)
     {
         if (windowless.Contains(window.NativeRid()) || !surfaces.TryGetValue(window.NativeRid(), out (RidDemesne Demesne, RidSurface Surface) found))
         {
             return false;
         }
-        return RllNative.RenderSurfaceHasPresented(found.Demesne, found.Surface);
+        return RllNative.RenderSurfaceHasPresented(found.Demesne, found.Surface, loading);
     }
 
     /// <summary>The last frame presented to the window's surface, as the screen would show it: RGBA8 rows from the top, sRGB-encoded where the surface was configured with an sRGB format. Waits for the GPU by pumping the surface's render device and yielding between turns, never by running the engine, so game time stands still meanwhile. Throws when no surface was made for the window, when the game destroyed it, or when it has no presented frame (see <see cref="HasPresented"/>).</summary>

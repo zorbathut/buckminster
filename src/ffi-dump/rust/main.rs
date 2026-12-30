@@ -322,6 +322,11 @@ mod tests {
                 ),
                 method("configure", "method", "render_surface_configure"),
                 method("present", "method", "render_surface_present"),
+                method(
+                    "present_loading",
+                    "method",
+                    "render_surface_present_loading"
+                ),
                 method("has_presented", "method", "render_surface_has_presented"),
                 method("capture_start", "method", "render_surface_capture_start"),
                 method("capture_status", "method", "render_surface_capture_status"),

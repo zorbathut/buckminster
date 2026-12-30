@@ -254,7 +254,7 @@ fn canvas_surface(instance: wg::WGPUInstance, selector: &std::ffi::CStr) -> wg::
     unsafe { wg::wgpuInstanceCreateSurface(instance, &descriptor) }
 }
 
-// What a surface's first successful present logs after its handle, once per surface: a sentinel tooling matches as the evidence a project drew (tools/lib/websmoke.py FIRST_PRESENT, pinned to this by projectsmoke_test), so changing it means changing that. On web, where Present only ends the frame, it means the first frame was submitted.
+// What a surface's first successful present logs after its handle, once per surface: a sentinel tooling matches as the evidence a project drew (tools/lib/websmoke.py FIRST_PRESENT, pinned to this by projectsmoke_test), so changing it means changing that. A loading frame (`present_loading`) isn't that evidence, and doesn't count. On web, where Present only ends the frame, it means the first frame was submitted.
 const FIRST_PRESENT: &str = "presented its first frame";
 
 // What a surface presents through.
@@ -276,6 +276,8 @@ struct OffscreenImage {
     texture: Option<OffscreenTexture>,
     // Whether the texture holds a presented frame: set by Present, cleared by an acquire (the frame being drawn isn't presented yet) and by Configure (a new image).
     presented: bool,
+    // Whether that frame is a loading one (`present_loading`).
+    presented_loading: bool,
     capture: ReadbackSlot,
 }
 
@@ -295,6 +297,7 @@ impl OffscreenImage {
         OffscreenImage {
             texture: None,
             presented: false,
+            presented_loading: false,
             capture: ReadbackSlot::new(&SURFACE_CAPTURE),
         }
     }
@@ -788,6 +791,62 @@ impl SurfaceEntry {
         }
     }
 
+    // Present and PresentLoading, the export `call`.
+    fn present_frame(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        call: &str,
+        loading: bool,
+    ) -> Result<(), FfiError> {
+        let token = match &self.frame {
+            Frame::Out(token) if token.strong_count() > 0 => token.clone(),
+            Frame::Out(_) => {
+                // This failure is the abandoned frame's report; the next acquire recovers without reporting it again.
+                self.frame = Frame::Abandoned;
+                return Err(FfiError::new(
+                    FfiCode::InvalidArgument,
+                    format!(
+                        "{call}: surface {:#x}'s frame was destroyed before Present; destroy a frame's texture only after presenting it",
+                        surface.raw()
+                    ),
+                ));
+            }
+            _ => {
+                return Err(FfiError::new(
+                    FfiCode::InvalidArgument,
+                    format!(
+                        "{call}: surface {:#x} has no frame out; GetCurrentTexture first",
+                        surface.raw()
+                    ),
+                ));
+            }
+        };
+        self.frame = Frame::Presented(token);
+        if let Backing::Offscreen(image) = &mut self.backing {
+            image.presented = true;
+            image.presented_loading = loading;
+        }
+        // The browser presents a canvas's frame itself when the animation-frame task that rendered it returns; emdawnwebgpu aborts on an explicit present. So on web, Present only ends the frame.
+        #[cfg(not(target_os = "emscripten"))]
+        if let Backing::Surface(raw) = self.backing {
+            let status = unsafe { wg::wgpuSurfacePresent(raw) };
+            if status != wg::WGPUStatus_WGPUStatus_Success {
+                return Err(FfiError::new(
+                    FfiCode::External,
+                    format!(
+                        "{call}: present failed with status {status} on surface {:#x}",
+                        surface.raw()
+                    ),
+                ));
+            }
+        }
+        if !loading && !self.first_present_logged {
+            self.first_present_logged = true;
+            log::info!("{call}: surface {:#x} {FIRST_PRESENT}", surface.raw());
+        }
+        Ok(())
+    }
+
     // An offscreen surface's image; refuses a window's surface, which test support has no business reading.
     fn offscreen(
         &mut self,
@@ -1273,66 +1332,31 @@ impl SurfaceEntry {
     /// Presents the frame GetCurrentTexture handed out, once the work rendering it is submitted. Destroy the frame texture afterwards; it can't be rendered to again, and one left alive is reported at the next acquire. Fails when no frame is out, or when its texture was destroyed first. On web the browser shows the frame when the animation-frame callback that rendered it returns, so render and Present within one frame of the host's loop. A surface's first successful Present logs an Info record saying so.
     #[expect(unused_variables)]
     fn present(&mut self, surface: Rid<handle::Surface>, ctx: DeviceCtx) -> Result<(), FfiError> {
-        const CALL: &str = "render_surface_present";
-        let token = match &self.frame {
-            Frame::Out(token) if token.strong_count() > 0 => token.clone(),
-            Frame::Out(_) => {
-                // This failure is the abandoned frame's report; the next acquire recovers without reporting it again.
-                self.frame = Frame::Abandoned;
-                return Err(FfiError::new(
-                    FfiCode::InvalidArgument,
-                    format!(
-                        "{CALL}: surface {:#x}'s frame was destroyed before Present; destroy a frame's texture only after presenting it",
-                        surface.raw()
-                    ),
-                ));
-            }
-            _ => {
-                return Err(FfiError::new(
-                    FfiCode::InvalidArgument,
-                    format!(
-                        "{CALL}: surface {:#x} has no frame out; GetCurrentTexture first",
-                        surface.raw()
-                    ),
-                ));
-            }
-        };
-        self.frame = Frame::Presented(token);
-        if let Backing::Offscreen(image) = &mut self.backing {
-            image.presented = true;
-        }
-        // The browser presents a canvas's frame itself when the animation-frame task that rendered it returns; emdawnwebgpu aborts on an explicit present. So on web, Present only ends the frame.
-        #[cfg(not(target_os = "emscripten"))]
-        if let Backing::Surface(raw) = self.backing {
-            let status = unsafe { wg::wgpuSurfacePresent(raw) };
-            if status != wg::WGPUStatus_WGPUStatus_Success {
-                return Err(FfiError::new(
-                    FfiCode::External,
-                    format!(
-                        "{CALL}: present failed with status {status} on surface {:#x}",
-                        surface.raw()
-                    ),
-                ));
-            }
-        }
-        if !self.first_present_logged {
-            self.first_present_logged = true;
-            log::info!("{CALL}: surface {:#x} {FIRST_PRESENT}", surface.raw());
-        }
-        Ok(())
+        self.present_frame(surface, "render_surface_present", false)
     }
 
-    /// Whether an offscreen surface holds a presented frame: one presented since its last Configure, with no acquire since. For test support, which waits on it. Fails for a window's surface.
+    /// Presents as Present does a frame shown while the game loads, which counts as no frame of the game's: neither as its first, nor for HasPresented.
+    #[object(internal)]
+    #[expect(unused_variables)]
+    fn present_loading(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<(), FfiError> {
+        self.present_frame(surface, "render_surface_present_loading", true)
+    }
+
+    /// Whether an offscreen surface holds a presented frame, of the game's own or, for `loading`, one shown while it loaded: one presented since its last Configure, with no acquire since. For test support, which waits on it. Fails for a window's surface.
     #[object(internal)]
     #[expect(unused_variables)]
     fn has_presented(
         &mut self,
         surface: Rid<handle::Surface>,
         ctx: DeviceCtx,
+        loading: bool,
     ) -> Result<bool, FfiError> {
-        Ok(self
-            .offscreen(surface, "render_surface_has_presented")?
-            .presented)
+        let image = self.offscreen(surface, "render_surface_has_presented")?;
+        Ok(image.presented && image.presented_loading == loading)
     }
 
     /// Starts reading back an offscreen surface's last presented frame, as RGBA8 in the format it was configured with: copies it into a mappable buffer and requests the map. RenderPump completes it; poll CaptureStatus, then CaptureTake with a buffer of CaptureWidth x CaptureHeight x 4 bytes. A Configure ends a capture in flight. For test support, never sim input. Fails for a window's surface, one with no presented frame, or one with a capture in flight.

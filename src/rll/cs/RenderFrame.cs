@@ -1,4 +1,5 @@
 using System;
+using Buckminster.Rll.Ffi;
 
 namespace Buckminster.Rll;
 
@@ -56,6 +57,17 @@ public sealed class RenderFrame : IDisposable
     /// <summary>Presents the frame, once the work rendering it is submitted, and releases its view and texture.</summary>
     public void Present()
     {
+        PresentAs(false);
+    }
+
+    /// <summary>As <see cref="Present"/>, for a frame shown while the game loads, before its own: a test or a tool that waits for the game's first frame waits past it.</summary>
+    public void PresentLoading()
+    {
+        PresentAs(true);
+    }
+
+    private void PresentAs(bool loading)
+    {
         if (presented)
         {
             throw new InvalidOperationException("the frame was already presented");
@@ -67,7 +79,14 @@ public sealed class RenderFrame : IDisposable
         presented = true;
         try
         {
-            surface.Present();
+            if (loading)
+            {
+                Native.RenderSurfacePresentLoading(surface.Demesne, surface.Handle);
+            }
+            else
+            {
+                surface.Present();
+            }
         }
         finally
         {

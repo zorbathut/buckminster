@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Buckminster;
 using Buckminster.Os;
@@ -58,7 +59,7 @@ public class RenderSurfaceOffscreenTests
         }
     }
 
-    private static void DrawAndPresent(RenderContext context, RenderSurface surface, Color clear)
+    private static void DrawAndPresent(RenderContext context, RenderSurface surface, Color clear, bool loading = false)
     {
         using RenderFrame frame = RenderFrame.Acquire(surface) ?? throw new AssertionException("a configured offscreen surface skipped its frame");
         using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
@@ -70,7 +71,14 @@ public class RenderSurfaceOffscreenTests
             pass.End();
         }
         context.Device.Queue.Submit([encoder.Finish()]);
-        frame.Present();
+        if (loading)
+        {
+            frame.PresentLoading();
+        }
+        else
+        {
+            frame.Present();
+        }
     }
 
     [Test]
@@ -107,6 +115,27 @@ public class RenderSurfaceOffscreenTests
         Image<Rgba8> unorm = await rig.Platform.Capture(rig.Window);
         Assert.That((unorm.Width, unorm.Height), Is.EqualTo((Width + 1, Height)));
         AssertEveryPixel(unorm, pixel => pixel.R == 255 && pixel.G is 127 or 128 && pixel.B == 0 && pixel.A == 255, "unencoded orange");
+        rig.Surface.Destroy();
+        await RenderTest.Settle(rig.Context, demesne);
+    }
+
+    [Test]
+    public async Task ALoadingFrame_IsShown_ButIsntTheGamesFirst()
+    {
+        (WindowingHarness harness, ModulePlatformFakeRendering platform) = Rendering();
+        int firsts = 0;
+        using EngineScope scope = new EngineScope(modules: harness.Modules.ToArray(), observe: record => firsts += record.Message.Contains("presented its first frame", StringComparison.Ordinal) ? 1 : 0);
+        scope.IterateWithElapsed(0);
+        using Demesne demesne = new Demesne();
+        Rig rig = await Ready(harness, platform, demesne);
+        Configure(rig.Surface, Width, Height);
+        DrawAndPresent(rig.Context, rig.Surface, Color.Linear(1f, 0f, 0f, 1f), loading: true);
+        Assert.That((platform.HasPresented(rig.Window), platform.HasPresentedLoading(rig.Window), firsts), Is.EqualTo((false, true, 0)));
+        Image<Rgba8> image = await platform.Capture(rig.Window);
+        AssertEveryPixel(image, pixel => pixel is { R: 255, G: 0, B: 0, A: 255 }, "red");
+
+        DrawAndPresent(rig.Context, rig.Surface, Color.Linear(0f, 1f, 0f, 1f));
+        Assert.That((platform.HasPresented(rig.Window), platform.HasPresentedLoading(rig.Window), firsts), Is.EqualTo((true, false, 1)));
         rig.Surface.Destroy();
         await RenderTest.Settle(rig.Context, demesne);
     }

@@ -17,8 +17,11 @@ public sealed class ModulePlatformFakeRendering : ModulePlatformFake, IPlatformR
     /// The last frame presented to the window's surface, as the screen would show it: RGBA8 rows from the top, sRGB-encoded where the surface was configured with an sRGB format. Waits for the GPU by pumping the surface's render device and yielding between turns, never by running the engine, so game time stands still meanwhile. Throws when no surface was made for the window, when the game destroyed it, or when it has no presented frame (see HasPresented).
     public Task<Image<Rgba8>> Capture(Window window);
 
-    /// Whether the window's surface holds a presented frame: one presented since the surface was last configured, with no frame acquired since. False while its native window is gone, and while the game has made no surface for it, as it can't until its render device is ready, so a test can iterate until this holds. Throws once the game has destroyed the surface.
+    /// Whether the window's surface holds a presented frame of the game's, not one shown while it loads (HasPresentedLoading): one presented since the surface was last configured, with no frame acquired since. False while its native window is gone, and while the game has made no surface for it, as it can't until its render device is ready, so a test can iterate until this holds. Throws once the game has destroyed the surface.
     public bool HasPresented(Window window);
+
+    /// As HasPresented, for a frame shown while the game loads (PresentLoading), such as the stage's loading picture.
+    public bool HasPresentedLoading(Window window);
 
     /// Takes the window's native window away, as a phone's system does when the app goes to the background: the game's Window stays, its surface skips frames until ReturnNativeWindow, and one it makes meanwhile starts out skipping them. It suspends nothing by itself.
     public void ReleaseNativeWindow(Window window);

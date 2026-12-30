@@ -142,12 +142,21 @@ impl SurfaceEntry {
         ctx: DeviceCtx,
     ) -> Result<(), FfiError>;
 
-    /// Whether an offscreen surface holds a presented frame: one presented since its last Configure, with no acquire since. For test support, which waits on it. Fails for a window's surface.
+    /// Presents as Present does a frame shown while the game loads, which counts as no frame of the game's: neither as its first, nor for HasPresented.
+    #[object(internal)]
+    fn present_loading(
+        &mut self,
+        surface: Rid<handle::Surface>,
+        ctx: DeviceCtx,
+    ) -> Result<(), FfiError>;
+
+    /// Whether an offscreen surface holds a presented frame, of the game's own or, for `loading`, one shown while it loaded: one presented since its last Configure, with no acquire since. For test support, which waits on it. Fails for a window's surface.
     #[object(internal)]
     fn has_presented(
         &mut self,
         surface: Rid<handle::Surface>,
         ctx: DeviceCtx,
+        loading: bool,
     ) -> Result<bool, FfiError>;
 
     /// Starts reading back an offscreen surface's last presented frame, as RGBA8 in the format it was configured with: copies it into a mappable buffer and requests the map. RenderPump completes it; poll CaptureStatus, then CaptureTake with a buffer of CaptureWidth x CaptureHeight x 4 bytes. A Configure ends a capture in flight. For test support, never sim input. Fails for a window's surface, one with no presented frame, or one with a capture in flight.
@@ -1276,6 +1285,9 @@ public sealed class RenderFrame : IDisposable
 
     /// Presents the frame, once the work rendering it is submitted, and releases its view and texture.
     public void Present();
+
+    /// As Present, for a frame shown while the game loads, before its own: a test or a tool that waits for the game's first frame waits past it.
+    public void PresentLoading();
 }
 
 /// The element type of an index buffer.
