@@ -17,7 +17,7 @@ _BAR_COLOR = (0x80, 0xB6, 0x95)
 
 
 def _shot(content: int, bar: bool) -> windowsmoke.Image:
-    """The demo on the device's screen, its content one flat gray, `content`, with iOS's bar over it or not."""
+    """The demo on the device's screen, its content one flat gray, `content`, with iOS 27's square in the corner, and iOS's bar over it or not."""
     width, height = simulator.SCREEN
     rgb = bytearray(bytes(windowsmoke.clear_color_srgb()) * (width * height))
 
@@ -32,6 +32,7 @@ def _shot(content: int, bar: bool) -> windowsmoke.Image:
     for y in range(height - origin - size, height - origin):
         for x in range(origin, origin + size):
             fill(x, y, x + 1, y + 1, (255, 255, 255) if (x + y) % 2 == 0 else (0, 0, 0))
+    fill(0, 0, 3, 3, (0, 0, 0))
     if bar:
         fill(*_BAR, _BAR_COLOR)
     return windowsmoke.Image(width, height, bytes(rgb))

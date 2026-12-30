@@ -52,7 +52,7 @@ def drive_headless(app: simulator.RunningApp) -> list[str]:
 
 def _screen_reasons(device: simulator.Simulator, path: str) -> list[str]:
     device.screenshot(path)
-    return windowsmoke.shot_reasons(_shot(path), simulator.SCREEN, [simulator.CUTOUT, simulator.HOME_INDICATOR])
+    return windowsmoke.shot_reasons(_shot(path), simulator.SCREEN, [simulator.CUTOUT, simulator.HOME_INDICATOR, simulator.CORNER_SQUARE])
 
 
 def _settled_reasons(device: simulator.Simulator, path: str) -> list[str]:

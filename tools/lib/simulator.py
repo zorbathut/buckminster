@@ -22,6 +22,8 @@ SCREEN = (1206, 2622)
 CUTOUT = (412, 39, 794, 155)
 # Where iOS draws its home indicator on that, likewise with a pixel or two to spare: a bar it shows over an app that comes to the screen, then fades out where the app asks it to, on its own time.
 HOME_INDICATOR = (385, 2581, 821, 2600)
+# Where iOS 27 draws a black square of about 3 pixels over whatever shows, its own home screen and apps included, likewise with a pixel or two to spare; iOS 26 draws none.
+CORNER_SQUARE = (0, 0, 6, 6)
 _IOS_RUNTIME_PREFIX = "com.apple.CoreSimulator.SimRuntime.iOS-"
 _NAME_PREFIX = "buckminster-"
 # Names the run's device to the processes it starts, test-all's row children among them.
@@ -209,7 +211,7 @@ class Simulator:
         _simctl(["launch", self.udid, bundle_id])
 
     def screenshot(self, path: str) -> None:
-        """Writes what the device's screen shows to `path`, a PNG in the screen's own pixels: its corners square, but its camera cutout black (CUTOUT) and the home indicator over the app while iOS shows it (HOME_INDICATOR)."""
+        """Writes what the device's screen shows to `path`, a PNG in the screen's own pixels: its corners square, but its camera cutout black (CUTOUT), the home indicator over the app while iOS shows it (HOME_INDICATOR), and iOS 27's square in the corner (CORNER_SQUARE)."""
         _simctl(["io", self.udid, "screenshot", "--type=png", "--mask=ignored", os.path.abspath(path)])
 
     def show(self) -> None:
