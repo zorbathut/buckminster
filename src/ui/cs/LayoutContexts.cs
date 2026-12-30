@@ -8,7 +8,7 @@ public interface ILayoutParams
 {
 }
 
-/// <summary>What a layout sees while measuring: its node's children, as measure-only proxies, and the node's inherited values.</summary>
+/// <summary>What a kind of node sees while measuring: its children, as measure-only proxies, and its inherited values.</summary>
 public readonly struct MeasureContext
 {
     private readonly UiNode node;
@@ -18,7 +18,7 @@ public readonly struct MeasureContext
         this.node = node;
     }
 
-    /// <summary>The children in <paramref name="slot"/>, one of the layout's own slots.</summary>
+    /// <summary>The children in <paramref name="slot"/>, one of the node's slots.</summary>
     public LayoutChildren Children(Slot slot)
     {
         return new LayoutChildren(node.Children(slot), null);
@@ -53,7 +53,7 @@ public readonly struct MeasureContext
     }
 }
 
-/// <summary>What a layout works with while arranging: its children, which it must each place or skip exactly once, and the means to realize and release children of its own.</summary>
+/// <summary>What a kind of node works with while arranging: its children, which it must each place or skip exactly once, and the means to realize and release children of its own.</summary>
 public sealed class ArrangeContext
 {
     private readonly UiNode node;
@@ -68,15 +68,6 @@ public sealed class ArrangeContext
         this.node = node;
     }
 
-    /// <summary>The arranging node's id, for diagnostics.</summary>
-    public NodeId NodeId
-    {
-        get
-        {
-            return node.Id;
-        }
-    }
-
     internal UiNode Node
     {
         get
@@ -85,7 +76,7 @@ public sealed class ArrangeContext
         }
     }
 
-    /// <summary>The children in <paramref name="slot"/>, one of the layout's own slots, including any this layout realized there.</summary>
+    /// <summary>The children in <paramref name="slot"/>, one of the node's slots, including any it realized there.</summary>
     public LayoutChildren Children(Slot slot)
     {
         return new LayoutChildren(node.Children(slot), this);
@@ -97,7 +88,7 @@ public sealed class ArrangeContext
         return node.GetInherited(property);
     }
 
-    /// <summary>Adds <paramref name="child"/>, a detached node of the same tree or of none yet, to <paramref name="slot"/>, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.</summary>
+    /// <summary>Adds <paramref name="child"/>, a detached node of the same tree or of none yet, to <paramref name="slot"/>, one of the node's slots that holds a list, as a child the node itself owns, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a node that realizes children must measure independently of them.</summary>
     public LayoutChild Realize(Slot slot, UiNode child)
     {
         CheckOpen();
@@ -106,14 +97,14 @@ public sealed class ArrangeContext
         return new LayoutChild(child, this);
     }
 
-    /// <summary>Repaints the arranging node: for a layout whose own <see cref="UiNode.Paint"/> draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a layout can mark this, as its properties' setters are refused during it.</summary>
+    /// <summary>Repaints the arranging node: for a kind whose <see cref="UiNode.Paint"/> draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a node can mark this, as its properties' setters are refused during it.</summary>
     public void Repaint()
     {
         CheckOpen();
         node.ArrangeRepaints();
     }
 
-    /// <summary>Removes a child this layout realized. Children added through the tree API can't be released.</summary>
+    /// <summary>Removes a child this node realized. Children added through the tree API can't be released.</summary>
     public void Release(UiNode child)
     {
         CheckOpen();
@@ -131,7 +122,7 @@ public sealed class ArrangeContext
     {
         if (closed)
         {
-            throw new InvalidOperationException($"UI layout: node {node.Id}'s arrange context was used after its arrange ended.");
+            throw new InvalidOperationException($"UI layout: {node}'s arrange context was used after its arrange ended.");
         }
     }
 
@@ -140,11 +131,11 @@ public sealed class ArrangeContext
         CheckOpen();
         if (child.Parent != node)
         {
-            throw new InvalidOperationException($"UI layout: node {node.Id} tried to place node {child.Id}, which isn't its child.");
+            throw new InvalidOperationException($"UI layout: {node} tried to place {child}, which isn't its child.");
         }
         if (!decisions.TryAdd(child, placement))
         {
-            throw new InvalidOperationException($"UI layout: node {node.Id} placed or skipped child {child.Id} twice.");
+            throw new InvalidOperationException($"UI layout: {node} placed or skipped {child} twice.");
         }
     }
 
@@ -152,7 +143,7 @@ public sealed class ArrangeContext
     {
         if (!decisions.TryGetValue(child, out ChildRect? placement))
         {
-            throw new InvalidOperationException($"UI layout: node {node.Id}'s layout ({node.LayoutTypeName}) neither placed nor skipped child {child.Id}.");
+            throw new InvalidOperationException($"UI layout: {node} neither placed nor skipped {child}.");
         }
         return placement;
     }
@@ -170,7 +161,7 @@ public sealed class ArrangeContext
     }
 }
 
-/// <summary>The children in one of a layout's slots, in order, as the layout's proxies.</summary>
+/// <summary>The children in one of a node's slots, in order, as the proxies it lays them out through.</summary>
 public readonly struct LayoutChildren
 {
     private readonly NodeChildren<UiNode> nodes;
@@ -201,7 +192,7 @@ public readonly struct LayoutChildren
     }
 }
 
-/// <summary>A layout's handle on one child: its layout parameters, its measurements, and, while arranging, where it goes.</summary>
+/// <summary>A node's handle on one child as it lays it out: its layout parameters, its measurements, and, while arranging, where it goes.</summary>
 public readonly struct LayoutChild
 {
     private readonly UiNode node;
@@ -213,16 +204,13 @@ public readonly struct LayoutChild
         this.arrange = arrange;
     }
 
-    /// <summary>The child's id.</summary>
-    public NodeId Id
+    /// <summary>The child, as errors name it (<see cref="UiNode.ToString"/>).</summary>
+    public override string ToString()
     {
-        get
-        {
-            return node.Id;
-        }
+        return node.ToString();
     }
 
-    /// <summary>Whether this proxy is for <paramref name="other"/>, for layouts whose per-child parameters refer to sibling nodes.</summary>
+    /// <summary>Whether this proxy is for <paramref name="other"/>, for kinds whose per-child parameters refer to sibling nodes.</summary>
     public bool Is(UiNode other)
     {
         return node == other;
@@ -235,7 +223,7 @@ public readonly struct LayoutChild
         {
             return parameters;
         }
-        throw new InvalidOperationException($"UI layout: node {node.Id} carries {(node.LayoutParams == null ? "no parameters" : "a " + node.LayoutParams.GetType().Name)}, but its parent's layout needs a {typeof(T).Name}.");
+        throw new InvalidOperationException($"UI layout: {node} carries {(node.LayoutParams == null ? "no parameters" : "a " + node.LayoutParams.GetType().Name)}, but its parent's layout needs a {typeof(T).Name}.");
     }
 
     /// <summary>The child's parameters if it carries a <typeparamref name="T"/>, or null if it carries none.</summary>
@@ -304,7 +292,7 @@ public readonly struct LayoutChild
         Arranging().Decide(node, new ArrangeContext.ChildRect(inlineStart, blockStart, width, height, false));
     }
 
-    /// <summary>Gives the child exactly this rectangle, ignoring its size rule and alignment. For layouts that compute sizes themselves, such as <see cref="UiPin"/>.</summary>
+    /// <summary>Gives the child exactly this rectangle, ignoring its size rule and alignment. For kinds that compute sizes themselves, such as <see cref="UiPin"/>.</summary>
     public void PlaceExact(float inlineStart, float blockStart, float width, float height)
     {
         Arranging().Decide(node, new ArrangeContext.ChildRect(inlineStart, blockStart, width, height, true));
@@ -320,7 +308,7 @@ public readonly struct LayoutChild
     {
         if (arrange == null)
         {
-            throw new InvalidOperationException($"UI layout: node {node.Id} can only be placed while its parent arranges, not while it measures.");
+            throw new InvalidOperationException($"UI layout: {node} can only be placed while its parent arranges, not while it measures.");
         }
         return arrange;
     }

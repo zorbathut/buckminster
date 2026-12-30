@@ -338,7 +338,7 @@ public readonly ref struct UiWidget<TState> : IUiModifiable where TState : class
         return builder.LeafOf(entry);
     }
 
-    /// <summary>Opens the node's content, what's built inside the scope it returns, in the one slot its layout has, which a container widget returns to the app. Calls inside find <paramref name="enclosing"/> (unless something nearer of its type is) through <see cref="UiBuilder.Enclosing{T}"/>.</summary>
+    /// <summary>Opens the node's content, what's built inside the scope it returns, in the one slot it has, which a container widget returns to the app. Calls inside find <paramref name="enclosing"/> (unless something nearer of its type is) through <see cref="UiBuilder.Enclosing{T}"/>.</summary>
     public UiScope Open(object? enclosing)
     {
         return builder.OpenContent(entry, enclosing);

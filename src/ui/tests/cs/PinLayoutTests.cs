@@ -62,7 +62,7 @@ public class UiPinTests
         UiBox b = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
         a.LayoutParams = Pins(new[] { new Pin(0, b, 1, 0) }, Array.Empty<Pin>());
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => b.LayoutParams = Pins(new[] { new Pin(0, a, 1, 0) }, Array.Empty<Pin>()))!;
-        Assert.That(error.Message, Does.Contain($"{b.Id} -> {a.Id} -> {b.Id}"));
+        Assert.That(error.Message, Does.Contain($"{b} -> {a} -> {b}"));
         Assert.That(b.LayoutParams, Is.Null);
     }
 
@@ -117,7 +117,7 @@ public class UiPinEdgeTests
         UiBox clock = UiTest.Add(pins, new UiBox(0, 20, 0, 10));
         root.UpdateLayout();
         pins.Remove(minimap);
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"child {compass.Id} pins to node {minimap.Id}, which is no longer its sibling"));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{compass} pins to {minimap}, which is no longer its sibling"));
         root.UpdateLayout();
         Assert.That(compass.IsPlaced, Is.False);
         Assert.That(clock.IsPlaced, Is.True);

@@ -70,11 +70,11 @@ public sealed class Layer
         }
         if (content.Parent != null || content.RootInfo != null)
         {
-            throw new InvalidOperationException($"UI: popup content (node {content.Id}) must be detached.");
+            throw new InvalidOperationException($"UI: popup content ({content}) must be detached.");
         }
         if (owner.Top() == content)
         {
-            throw new InvalidOperationException($"UI: a popup's owner (node {owner.Id}) can't be inside its own content.");
+            throw new InvalidOperationException($"UI: a popup's owner ({owner}) can't be inside its own content.");
         }
         return Mount(new Popup(this, content, owner, placement, transient: false));
     }
@@ -104,17 +104,17 @@ public sealed class Layer
         UiNode target = placement.Target;
         if (target.Root != root)
         {
-            throw new InvalidOperationException($"UI: popup target (node {target.Id}) belongs to another UiRoot.");
+            throw new InvalidOperationException($"UI: popup target ({target}) belongs to another UiRoot.");
         }
         RootInfo? targetRoot = target.Top().RootInfo;
         if (targetRoot == null)
         {
-            throw new InvalidOperationException($"UI: popup target (node {target.Id}) isn't in any layer.");
+            throw new InvalidOperationException($"UI: popup target ({target}) isn't in any layer.");
         }
         bool earlier = targetRoot.Layer.Index < Index || (targetRoot.Layer.Index == Index && (targetRoot.Popup == null || (targetRoot.Popup != popup && popups.IndexOf(targetRoot.Popup) < order)));
         if (!earlier)
         {
-            throw new InvalidOperationException($"UI: popup target (node {target.Id}) lays out after the popup (it's in layer '{targetRoot.Layer.Name}'{(targetRoot.Popup == null ? "" : ", in a later popup")}); a popup's target must be in an earlier layer, or in its own layer's root or an earlier popup.");
+            throw new InvalidOperationException($"UI: popup target ({target}) lays out after the popup (it's in layer '{targetRoot.Layer.Name}'{(targetRoot.Popup == null ? "" : ", in a later popup")}); a popup's target must be in an earlier layer, or in its own layer's root or an earlier popup.");
         }
     }
 

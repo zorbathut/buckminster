@@ -1088,7 +1088,7 @@ public class UiTextField : UiNode
             }
             if (press.Node.Focusable != Focusable.NavigationAndPress)
             {
-                Log.ErrorOnce($"UI: text field node {press.Node.Id} isn't focusable by press (Focusable.NavigationAndPress), so it can't be edited; set it on the field's node.", "ui", field);
+                Log.ErrorOnce($"UI: text field {press.Node} isn't focusable by press (Focusable.NavigationAndPress), so it can't be edited; set it on the field's node.", "ui", field);
                 return;
             }
             if (!field.Begin(press.Pointer.User))

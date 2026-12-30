@@ -10,7 +10,7 @@ public sealed class UiRoot
 {
     private readonly List<Layer> layers = new List<Layer>();
     private readonly List<Frame> frames = new List<Frame>();
-    private int nextNodeId = 1;
+    private int nextNodeNumber = 1;
     private bool rebuildRequested;
     private bool updating;
     private bool rebuilding;
@@ -247,9 +247,9 @@ public sealed class UiRoot
         node.Join(this);
     }
 
-    internal NodeId NextNodeId()
+    internal int NextNodeNumber()
     {
-        return new NodeId(nextNodeId++);
+        return nextNodeNumber++;
     }
 
     /// <summary>Adds a layer on top of the existing ones, showing <paramref name="node"/>, a new node of the app's choosing, as its root (<see cref="Layer.Root"/>) for as long as the layer lasts. The root always takes the whole surface, so one that sizes, aligns or zooms itself, or carries layout parameters, is refused, as is one that has a parent or is already a layer's root or a popup's content. Names are for diagnostics and must be unique.</summary>
@@ -344,7 +344,7 @@ public sealed class UiRoot
                 }
                 if (pass == UpdateExtraPasses)
                 {
-                    string observers = called.Count == 0 ? "none" : string.Join(", ", called.ConvertAll(node => node.Id.ToString()));
+                    string observers = called.Count == 0 ? "none" : string.Join(", ", called.ConvertAll(node => node.ToString()));
                     Log.Error($"UI: Update still had work after {UpdateExtraPasses + 1} passes (size observers called in the last: {observers}; rebuild requested: {rebuildRequested}); the rest waits for the next frame. Observers and rebuilds that keep changing what the other reads never settle.", "ui");
                     return;
                 }
@@ -413,7 +413,7 @@ public sealed class UiRoot
         }
         if (!IsEarlier(targetRoot, popup))
         {
-            Log.ErrorOnce($"UI: popup {content.Id} in layer '{popup.Layer.Name}' targets node {target.Id}, which now lays out after it; a popup's target must be in an earlier layer, or earlier in the same layer. It stays hidden.", "ui", popup);
+            Log.ErrorOnce($"UI: popup content {content} in layer '{popup.Layer.Name}' targets {target}, which now lays out after it; a popup's target must be in an earlier layer, or earlier in the same layer. It stays hidden.", "ui", popup);
             content.Unplace();
             return;
         }
@@ -483,11 +483,11 @@ public sealed class UiRoot
         Frame top = frames[^1];
         if (top.Paint)
         {
-            throw new InvalidOperationException($"UI paint: {what} changed on node {target.Id} while node {top.Node.Id} was painting; paint must not change anything.");
+            throw new InvalidOperationException($"UI paint: {what} changed on {target} while {top.Node} was painting; paint must not change anything.");
         }
         if (top.Arrange == null)
         {
-            throw new InvalidOperationException($"UI layout: {what} changed on node {target.Id} while node {top.Node.Id} ({top.Node.LayoutTypeName}) was measuring; measure must not change anything.");
+            throw new InvalidOperationException($"UI layout: {what} changed on {target} while {top.Node} was measuring; measure must not change anything.");
         }
         if (top.Arrange.IsFresh(target))
         {
@@ -497,7 +497,7 @@ public sealed class UiRoot
         {
             return;
         }
-        throw new InvalidOperationException($"UI layout: {what} changed on node {target.Id} while node {top.Node.Id} ({top.Node.LayoutTypeName}) was arranging; an arrange may only change its children's non-measure properties and realize or release children of its own.");
+        throw new InvalidOperationException($"UI layout: {what} changed on {target} while {top.Node} was arranging; an arrange may only change its children's non-measure properties and realize or release children of its own.");
     }
 
     // The node a measure change on `target` must stop at: the arranging node, if target is inside a subtree it realized during this arrange.
@@ -514,7 +514,7 @@ public sealed class UiRoot
     {
         if (frames.Count > 0 && frames[^1].Arrange == null && !frames[^1].Paint)
         {
-            throw new InvalidOperationException($"UI layout: node {node.Id}'s geometry was read while node {frames[^1].Node.Id} was measuring; measure may only use its children's measurements.");
+            throw new InvalidOperationException($"UI layout: {node}'s geometry was read while {frames[^1].Node} was measuring; measure may only use its children's measurements.");
         }
     }
 
@@ -522,7 +522,7 @@ public sealed class UiRoot
     {
         if (frames.Count > 0)
         {
-            throw new InvalidOperationException($"UI: {what} called while node {frames[^1].Node.Id} was {(frames[^1].Paint ? "painting" : "laying out")}.");
+            throw new InvalidOperationException($"UI: {what} called while {frames[^1].Node} was {(frames[^1].Paint ? "painting" : "laying out")}.");
         }
     }
 
@@ -530,7 +530,7 @@ public sealed class UiRoot
     {
         if (frames.Count > 0 && frames[^1].Arrange == null)
         {
-            throw new InvalidOperationException($"UI layout: {what} called while node {frames[^1].Node.Id} was {(frames[^1].Paint ? "painting" : "measuring")}.");
+            throw new InvalidOperationException($"UI layout: {what} called while {frames[^1].Node} was {(frames[^1].Paint ? "painting" : "measuring")}.");
         }
     }
 

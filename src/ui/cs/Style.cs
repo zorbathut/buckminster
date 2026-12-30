@@ -4,9 +4,9 @@ using Buckminster.Text;
 
 namespace Buckminster.Ui;
 
-// Style types are immutable records with a no-argument constructor and init members, holding only data (fonts are named, never held), and check nothing as they are built: a data layer that builds them without running a constructor (Dec) must produce exactly what code does. Validation runs where both meet a root: when a theme is assigned to it (Theme.Validate) and when a style is set on one of its nodes, or on a layout already attached to one. A family is checked against the root's fonts at that point; one a later change of fonts no longer has fails that text's layout, reported.
+// Style types are immutable records with a no-argument constructor and init members, holding only data (fonts are named, never held), and check nothing as they are built: a data layer that builds them without running a constructor (Dec) must produce exactly what code does. Validation runs where both meet a root: when a theme is assigned to it (Theme.Validate), when a style is set on one of its nodes, and when a node with a style joins it. A family is checked against the root's fonts at that point; one a later change of fonts no longer has fails that text's layout, reported.
 
-/// <summary>How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (<see cref="UiNode.TextStyle"/>, or a <see cref="StyleBox.Text"/>), else the theme's <see cref="Theme.Text"/>; popup content starts again from the theme rather than taking its owner's.</summary>
+/// <summary>How text is set: its font, size, weight and colour. Text takes its own style (<see cref="UiLabel.LabelStyle"/>, <see cref="UiTextField.FieldStyle"/>), else that of the nearest node up its parent chain that sets one (<see cref="UiNode.TextStyle"/>, or a <see cref="StyleBox.Text"/>), else the theme's <see cref="Theme.Text"/>; popup content starts again from the theme rather than taking its owner's.</summary>
 public sealed record class StyleText
 {
     /// <summary>The font family's own name, registered in the root's <see cref="UiRoot.Fonts"/>; null for the library's default font.</summary>
@@ -332,7 +332,7 @@ internal static class StyleParts
     }
 }
 
-/// <summary>Which of the theme's default looks a node takes while its own <see cref="UiNode.Style"/> is null. The widget factories set it, so a node assigned no look of its own follows the theme it's shown with.</summary>
+/// <summary>Which of the theme's default looks a node takes while its own <see cref="UiNode.Style"/> is null. The engine's widgets set their own, so a node assigned no look of its own follows the theme it's shown with.</summary>
 public enum StyleSlot
 {
     /// <summary>No default: the node has no look unless it sets one.</summary>

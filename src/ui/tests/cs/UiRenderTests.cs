@@ -653,7 +653,7 @@ public class UiRenderTests
             }
             Frame();
             doomed.Dispose();
-            scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {image.Id} draws a texture that was disposed"));
+            scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{image} draws a texture that was disposed"));
             Frame();
             Frame();
             pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);

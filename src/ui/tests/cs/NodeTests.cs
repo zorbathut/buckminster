@@ -133,7 +133,7 @@ public class UiTreeTests
     }
 
     [Test]
-    public void NodeIds_AreNeverReused()
+    public void NodesNumbersInMessages_AreNeverReused()
     {
         UiRoot root = UiTest.Root(100, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
@@ -141,8 +141,7 @@ public class UiTreeTests
         page.Remove(first);
         UiBlank second = new UiBlank();
         root.Join(second);
-        Assert.That(second.Id, Is.Not.EqualTo(first.Id));
-        Assert.That(second.Id.Value, Is.GreaterThan(first.Id.Value));
+        Assert.That(second.ToString(), Is.Not.EqualTo(first.ToString()));
     }
 }
 
@@ -165,7 +164,7 @@ public class UiJoinTests
         UiTest.Layer(root, Axis.Vertical).Add(box);
         root.UpdateLayout();
         Assert.That((box.Root, child.Root), Is.EqualTo(((UiRoot?)root, (UiRoot?)root)));
-        Assert.That(box.Id, Is.Not.EqualTo(child.Id));
+        Assert.That(box.ToString(), Is.Not.EqualTo(child.ToString()));
         Assert.That(box.EffectiveStyle, Is.SameAs(root.Theme.Panel));
         Assert.That(child.Bounds, Is.EqualTo(Rect2F.FromMinSize(new Vector2F(3, 2), new Vector2F(20, 10))), "right to left, the end padding is on the left");
     }
@@ -230,9 +229,9 @@ public class UiJoinTests
         UiRoot other = UiTest.Root(100, 100);
         UiBlank node = new UiBlank();
         root.Join(node);
-        NodeId id = node.Id;
+        string named = node.ToString();
         root.Join(node);
-        Assert.That(node.Id, Is.EqualTo(id), "joining its own root again does nothing");
+        Assert.That(node.ToString(), Is.EqualTo(named), "joining its own root again does nothing");
         UiStack holder = new UiStack(Axis.Vertical);
         UiStack within = new UiStack(Axis.Vertical);
         holder.Add(within);

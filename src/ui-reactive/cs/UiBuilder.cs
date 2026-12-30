@@ -425,7 +425,7 @@ public sealed partial class UiBuilder
         if (((target.Last | target.Now) & bit) == 0 && !UiModifiers.IsUnset(target.Node, which))
         {
             // Unset is what a run that stops setting it puts back, so a value from elsewhere would be lost then.
-            Log.Error($"UI reactive: node {target.Node.Id}'s {which} was already set when a modifier first set it (by a widget's create function, or a direct write); a property modifiers set must be left unset otherwise.", "ui");
+            Log.Error($"UI reactive: {target.Node}'s {which} was already set when a modifier first set it (by a widget's create function, or a direct write); a property modifiers set must be left unset otherwise.", "ui");
         }
         TrackTarget(target);
         target.Now |= bit;
@@ -531,7 +531,7 @@ public sealed partial class UiBuilder
         }
         if (walk == null || (into != entry.Node && reactive.IsMade(into)))
         {
-            throw new InvalidOperationException($"UI reactive: the widget at {entry.Site} opened node {into.Id}, which isn't its node or a node beneath it that its create function made.");
+            throw new InvalidOperationException($"UI reactive: the widget at {entry.Site} opened {into}, which isn't its node or a node beneath it that its create function made.");
         }
         slot = DeclaredSlot(into, slot);
         UiContentGroup? content = null;
@@ -552,7 +552,7 @@ public sealed partial class UiBuilder
         }
         else if (content.Run == run)
         {
-            throw new InvalidOperationException($"UI reactive: the widget at {entry.Site} opened node {into.Id}'s {slot.Name} slot twice in one run.");
+            throw new InvalidOperationException($"UI reactive: the widget at {entry.Site} opened {into}'s {slot.Name} slot twice in one run.");
         }
         int depth = OpenFrame(into, slot, content);
         frames[^1]!.Enclosing = enclosing;
@@ -574,7 +574,7 @@ public sealed partial class UiBuilder
         IReadOnlyList<SlotDeclaration> slots = node.Slots;
         if (slots.Count != 1)
         {
-            throw new InvalidOperationException($"UI reactive: node {node.Id} ({(site == null ? "a layer's root" : $"opened at {site}")}) is built into, so it must have one slot, but a {node.GetType().Name} has {slots.Count}. Use a kind with one slot, or build it with a widget that opens each slot by name (UiWidget.Open(enclosing, into, slot)).");
+            throw new InvalidOperationException($"UI reactive: {node} ({(site == null ? "a layer's root" : $"opened at {site}")}) is built into, so it must have one slot, but a {node.GetType().Name} has {slots.Count}. Use a kind with one slot, or build it with a widget that opens each slot by name (UiWidget.Open(enclosing, into, slot)).");
         }
         return slots[0].Slot;
     }
@@ -590,7 +590,7 @@ public sealed partial class UiBuilder
                 return slots[i].Slot;
             }
         }
-        throw new InvalidOperationException($"UI reactive: node {into.Id}, a {into.GetType().Name}, has no {slot.Name} slot.");
+        throw new InvalidOperationException($"UI reactive: {into} has no {slot.Name} slot.");
     }
 
     // Refuses a second node built into a slot that holds one, at the call that builds it.
@@ -598,7 +598,7 @@ public sealed partial class UiBuilder
     {
         if (frames.Count > 0 && frames[^1] is UiFrame frame && !frame.Slot.IsMany && frame.Children.Count > 0)
         {
-            throw new InvalidOperationException($"UI reactive: the widget at {site} was built into node {frame.Parent.Id}'s {frame.Slot.Name} slot, which holds one node and already has node {frame.Children[0].Id} this run.");
+            throw new InvalidOperationException($"UI reactive: the widget at {site} was built into {frame.Parent}'s {frame.Slot.Name} slot, which holds one node and already has {frame.Children[0]} this run.");
         }
     }
 

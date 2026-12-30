@@ -248,7 +248,7 @@ public class UiPaintTests
         Gather(root);
         Assert.That(node.DrawList, Has.Count.EqualTo(1));
         probe.ThrowInArrange = true;
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {node.Id}'s layout"));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{node} failed arranging"));
         UiTest.Add(node, new UiBlank());
         Gather(root);
         Assert.That(node.DrawList, Is.Empty, "a failed layout's content isn't drawn");
@@ -305,7 +305,7 @@ public class UiPaintTests
         UiPaintProbe mutating = Probe(column, 10, 10, 0);
         mutating.OnPaint = context => context.Node.Padding = new Thickness(1, 1, 1, 1);
         UiPaintProbe sibling = Probe(column, 10, 10, 0);
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {mutating.Id} failed to paint") && record.Message.Contains("paint must not change anything"));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{mutating} failed to paint") && record.Message.Contains("paint must not change anything"));
         Gather(root);
         Assert.That(mutating.Padding, Is.Null);
         Assert.That(mutating.DrawList, Is.Empty);
@@ -325,15 +325,15 @@ public class UiPaintTests
         UiPaintProbe content = new UiPaintProbe(10, 10);
         content.OnPaint = context => throw new InvalidOperationException("probe throws");
         UiNode throwingContent = UiTest.Add(column, content);
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {failing.Id} failed to paint"));
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {throwingContent.Id} failed to paint"));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{failing} failed to paint"));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{throwingContent} failed to paint"));
         Gather(root);
         Gather(root);
         Assert.That(content.Paints, Is.EqualTo(1), "a failed node isn't retried, so it isn't reported again, until it is invalidated");
         Assert.That(failing.DrawList, Is.Empty);
         Assert.That(child.DrawList, Has.Count.EqualTo(1));
         Assert.That(sibling.DrawList, Has.Count.EqualTo(1));
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {throwingContent.Id} failed to paint"));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{throwingContent} failed to paint"));
         content.Shade = 1;
         Gather(root);
         Assert.That(content.Paints, Is.EqualTo(2), "an invalidated node is retried, and reported again");
@@ -545,7 +545,7 @@ public class UiPaintTests
         empty.Width = SizeSpec.Fixed(10);
         empty.Height = SizeSpec.Fixed(10);
         empty.Painter = new UiRectPainter(new Rect2F(new Vector2F(5, 5), new Vector2F(5, 5)));
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {inverted.Id} failed to paint") && record.Message.Contains(nameof(ArgumentOutOfRangeException)));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{inverted} failed to paint") && record.Message.Contains(nameof(ArgumentOutOfRangeException)));
         Gather(root);
         Assert.That(inverted.DrawList, Is.Empty);
         Assert.That(empty.DrawList, Has.Count.EqualTo(1), "an empty rect is valid; drawing culls it");

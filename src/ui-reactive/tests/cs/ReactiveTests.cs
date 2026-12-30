@@ -896,7 +896,7 @@ public class UiReactiveTests
         {
             foreach (string name in ModifierNames())
             {
-                Assert.That(PropertyOf(node, name), Is.EqualTo(PropertyOf(fresh, name)), $"node {node.Id} ({node.GetType().Name}) starts with {name} set; a widget's factory leaves what modifiers set unset");
+                Assert.That(PropertyOf(node, name), Is.EqualTo(PropertyOf(fresh, name)), $"{node} ({node.GetType().Name}) starts with {name} set; a widget's factory leaves what modifiers set unset");
             }
         }
     }
@@ -1587,7 +1587,7 @@ public class UiReactiveTests
         UiLabel foreign = new UiLabel("foreign");
         box!.Add(foreign);
         model.Flag = true;
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {foreign.Id}") && record.Message.Contains("didn't make it"));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{foreign}") && record.Message.Contains("didn't make it"));
         rig.Rerun();
         rig.Rerun();
         Assert.That(box.AllChildren, Is.EqualTo(new[] { foreign }));

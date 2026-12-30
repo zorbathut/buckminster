@@ -152,7 +152,7 @@ internal class UiProbe : UiNode
     {
         if (RefuseParams)
         {
-            throw new InvalidOperationException($"UiProbe refuses node {child.Id}'s parameters.");
+            throw new InvalidOperationException($"UiProbe refuses {child}'s parameters.");
         }
     }
 

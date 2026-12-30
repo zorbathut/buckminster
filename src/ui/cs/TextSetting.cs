@@ -7,7 +7,7 @@ namespace Buckminster.Ui;
 // What text is set with once its overrides, its style and its node's inherited style are resolved: the one input measure and paint lay text out with, so a change to any of them shows as a different setting.
 internal sealed record class TextSetting(FontLibrary Library, FontFamily[] Families, TextStyle Style, Color Color, bool OwnStyle)
 {
-    // Precedence, field by field: the layout's own override, then its own style, then the node's inherited text style (which ends at the theme's).
+    // Precedence, field by field: the node's own override, then its own style, then the node's inherited text style (which ends at the theme's).
     public static TextSetting Resolve(UiNode node, StyleText? own, FontFamily[]? families, float? size, float? weight)
     {
         StyleText style = own ?? node.InheritedTextStyle;
@@ -52,7 +52,7 @@ internal sealed class TextGlyphCache
         entry = null;
     }
 
-    // Paints `text` broken and aligned within `width`, from `origin` in the layout's paint coordinates.
+    // Paints `text` broken and aligned within `width`, from `origin` in the node's paint coordinates.
     public void Paint(PaintContext context, Vector2F origin, string text, TextSetting setting, float width, TextAlign align, Color ink)
     {
         bool rtl = context.Node.EffectiveDirection == Direction.Rtl;

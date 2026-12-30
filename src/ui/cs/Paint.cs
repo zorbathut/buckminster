@@ -70,7 +70,7 @@ public sealed record class PainterImage : Painter
     }
 }
 
-/// <summary>Where a painter or a layout's <see cref="UiNode.Paint"/> puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.</summary>
+/// <summary>Where a painter or a node's <see cref="UiNode.Paint"/> puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.</summary>
 public sealed class PaintContext
 {
     private readonly List<DrawCommand> commands;
@@ -158,7 +158,7 @@ public sealed class PaintContext
     {
         if (closed)
         {
-            throw new InvalidOperationException($"UI paint: node {Node.Id}'s paint context was used after its paint call returned.");
+            throw new InvalidOperationException($"UI paint: {Node}'s paint context was used after its paint call returned.");
         }
     }
 

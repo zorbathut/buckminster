@@ -94,7 +94,7 @@ public class UiLayoutScopeTests
 
     private static void ExpectFailure(EngineScope scope, UiNode node, string fragment)
     {
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {node.Id}'s layout") && record.Message.Contains(fragment));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{node} failed ") && record.Message.Contains(fragment));
     }
 
     [Test]
@@ -150,7 +150,7 @@ public class UiLayoutScopeTests
         probe.Remove(child);
         probe.Add(stack);
         layout.OnArrange = _ => stack.Gap = 5;
-        ExpectFailure(scope, probe, "Gap changed on node");
+        ExpectFailure(scope, probe, "Gap changed on");
         root.UpdateLayout();
         Assert.That(stack.Gap, Is.EqualTo(0));
     }
@@ -184,7 +184,7 @@ public class UiLayoutScopeTests
         using EngineScope scope = new EngineScope();
         (UiRoot root, UiNode _, UiNode probe, UiProbe layout, UiNode child, UiNode _) = Setup();
         layout.PlaceChildren = false;
-        ExpectFailure(scope, probe, $"neither placed nor skipped child {child.Id}");
+        ExpectFailure(scope, probe, $"neither placed nor skipped {child}");
         root.UpdateLayout();
     }
 
@@ -194,7 +194,7 @@ public class UiLayoutScopeTests
         using EngineScope scope = new EngineScope();
         (UiRoot root, UiNode _, UiNode probe, UiProbe layout, UiNode child, UiNode _) = Setup();
         layout.OnArrange = context => context.Children(Slot.Children)[0].Place(0, 0, 1, 1);
-        ExpectFailure(scope, probe, $"placed or skipped child {child.Id} twice");
+        ExpectFailure(scope, probe, $"placed or skipped {child} twice");
         root.UpdateLayout();
     }
 

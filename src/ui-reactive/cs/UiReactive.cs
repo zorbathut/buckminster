@@ -328,7 +328,7 @@ public sealed class UiReactive : IDisposable
                 catch (InvalidOperationException exception)
                 {
                     // The node's parent refuses it (its LayoutParams, say): it is left out, reported, and the rest of the run still lands.
-                    Log.ErrorOnce($"UI reactive: node {child.Id} couldn't go into node {parent.Id}'s {slot.Name} slot, so it's left out: {exception.Message}", "ui", child);
+                    Log.ErrorOnce($"UI reactive: {child} couldn't go into {parent}'s {slot.Name} slot, so it's left out: {exception.Message}", "ui", child);
                     continue;
                 }
             }
@@ -344,7 +344,7 @@ public sealed class UiReactive : IDisposable
     {
         if (!made.Contains(other) && !other.IsRealized && reportedForeign.Add(other))
         {
-            Log.Error($"UI reactive: node {other.Id} is a child of node {parent.Id}, in its {slot.Name} slot, whose children the reactive layer builds, but the layer didn't make it; it stays, {(slot.IsMany ? "after the built children" : "and the node built there is left out")}. Build it with the layer, or put it under an island (UiBuilder.Island).", "ui");
+            Log.Error($"UI reactive: {other} is a child of {parent}, in its {slot.Name} slot, whose children the reactive layer builds, but the layer didn't make it; it stays, {(slot.IsMany ? "after the built children" : "and the node built there is left out")}. Build it with the layer, or put it under an island (UiBuilder.Island).", "ui");
         }
     }
 }

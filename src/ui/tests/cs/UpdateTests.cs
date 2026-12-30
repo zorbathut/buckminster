@@ -141,7 +141,7 @@ public class UiUpdateTests : UiInputFixture
             calls++;
             node.Width = SizeSpec.Fixed(change.Current.X == 20 ? 30 : 20);
         };
-        Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("still had work after") && record.Message.Contains(node.Id.ToString()));
+        Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("still had work after") && record.Message.Contains(node.ToString()));
         root.Update();
         Assert.That(calls, Is.EqualTo(UiRoot.UpdateExtraPasses + 1));
     }

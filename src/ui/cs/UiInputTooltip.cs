@@ -138,7 +138,7 @@ public sealed partial class UiInput
             }
             if (content == null || content.Root != root || content.Parent != null || content.RootInfo != null)
             {
-                Log.Error($"UI input: node {target.Id}'s tooltip built {(content == null ? "nothing" : $"node {content.Id}, which isn't a detached node of its root")}; it shows nothing until the pointer moves on.", "ui");
+                Log.Error($"UI input: {target}'s tooltip built {(content == null ? "nothing" : $"{content}, which isn't a detached node of its root")}; it shows nothing until the pointer moves on.", "ui");
                 return null;
             }
             box = new UiStack(Axis.Vertical);

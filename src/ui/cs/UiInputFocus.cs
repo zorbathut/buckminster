@@ -301,7 +301,7 @@ public sealed partial class UiInput
                 }
                 if (!IsAttached(target))
                 {
-                    Log.ErrorOnce($"UI input: node {current.Id}'s {action} neighbour, node {target.Id}, isn't placed in a root this input serves; navigation searches instead.", "ui", (current, action));
+                    Log.ErrorOnce($"UI input: {current}'s {action} neighbour, {target}, isn't placed in a root this input serves; navigation searches instead.", "ui", (current, action));
                 }
             }
         }
@@ -482,7 +482,7 @@ public sealed partial class UiInput
         CheckUser(user);
         if (node != null && (node.Focusable == Focusable.None || node.Root?.Input != this))
         {
-            throw new ArgumentException($"UI input: node {node.Id} can't take focus: it {(node.Focusable == Focusable.None ? "isn't focusable" : "is in a root this input doesn't serve")}.", nameof(node));
+            throw new ArgumentException($"UI input: {node} can't take focus: it {(node.Focusable == Focusable.None ? "isn't focusable" : "is in a root this input doesn't serve")}.", nameof(node));
         }
         if (busy)
         {
@@ -510,13 +510,13 @@ public sealed partial class UiInput
             }
             if (!CanFocus(node))
             {
-                Log.Error($"UI input: focus on node {node.Id} was dropped: when it applied, the node wasn't in an attached tree, enabled and clear of any modal.", "ui");
+                Log.Error($"UI input: focus on {node} was dropped: when it applied, the node wasn't in an attached tree, enabled and clear of any modal.", "ui");
                 continue;
             }
             UiNode? top = TopNavigationScope(AllTops());
             if (top != null && Below(node, top))
             {
-                Log.Error($"UI input: focus on node {node.Id} was dropped: it is under navigation scope node {top.Id}, which holds focus while it has anything focusable.", "ui");
+                Log.Error($"UI input: focus on {node} was dropped: it is under navigation scope {top}, which holds focus while it has anything focusable.", "ui");
                 continue;
             }
             Focus(user, node, reveal: true, keepCross: false, FocusCause.Code);
@@ -781,7 +781,7 @@ public sealed partial class UiInput
         {
             if (!Contains(scope, fallback))
             {
-                Log.ErrorOnce($"UI input: node {scope.Id}'s DefaultFocus, node {fallback.Id}, isn't inside it; it is ignored.", "ui", (scope, fallback));
+                Log.ErrorOnce($"UI input: {scope}'s DefaultFocus, {fallback}, isn't inside it; it is ignored.", "ui", (scope, fallback));
             }
             else if (CanFocus(fallback) && fallback.IsPlaced)
             {

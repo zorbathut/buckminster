@@ -6,7 +6,7 @@ namespace Buckminster.Ui;
 // What the widget layouts share in painting their parts.
 internal static class WidgetParts
 {
-    // A part's box over `rect` (the layout's paint coordinates) in `state`; nothing where the look draws nothing.
+    // A part's box over `rect` (the node's paint coordinates) in `state`; nothing where the look draws nothing.
     public static void Paint(PaintContext context, Rect2F rect, StyleBox box, BoxState state)
     {
         ResolvedBox resolved = box.Resolve(state);
@@ -62,7 +62,7 @@ internal sealed class PartHover
         pointers.Remove(pointer);
     }
 
-    // A move over the node, at `at` in the layout's paint coordinates.
+    // A move over the node, at `at` in the node's paint coordinates.
     public void Moved(Pointer pointer, Vector2F at)
     {
         if (pointers.ContainsKey(pointer))
@@ -84,7 +84,7 @@ internal sealed class PartHover
     }
 }
 
-// A check box's and a radio button's shared layout: an indicator at the inline start, then at most one content child, both centred across the row.
+// A check box's and a radio button's shared arrangement: an indicator at the inline start, then at most one content child, both centred across the row.
 internal static class IndicatorRow
 {
     public static Extent MeasureWidth(MeasureContext context, StyleIndicator style)

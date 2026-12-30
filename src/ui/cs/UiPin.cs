@@ -175,7 +175,7 @@ public class UiPin : UiNode
         }
         if (problems.Count > 0)
         {
-            Log.Error($"UI layout: pin container {context.NodeId} left children unplaced: {string.Join("; ", problems)}.", "ui");
+            Log.Error($"UI layout: {this} left children unplaced: {string.Join("; ", problems)}.", "ui");
         }
     }
 
@@ -231,7 +231,7 @@ public class UiPin : UiNode
                 int target = IndexOf(children, pin.Target);
                 if (target < 0)
                 {
-                    problems.Add($"child {child.Id} pins to node {pin.Target.Id}, which is no longer its sibling");
+                    problems.Add($"{child} pins to {pin.Target}, which is no longer its sibling");
                     Fail(state, index, chain);
                     return;
                 }
@@ -254,7 +254,7 @@ public class UiPin : UiNode
         }
         else if (spec.Kind == SizeKind.Grow)
         {
-            problems.Add($"child {child.Id} grows on the {axis} axis but has fewer than two pins there to size it");
+            problems.Add($"{child} grows on the {axis} axis but has fewer than two pins there to size it");
             Fail(state, index, chain);
             return;
         }
@@ -295,7 +295,7 @@ public class UiPin : UiNode
         List<string> names = new List<string>();
         foreach (int index in chain)
         {
-            names.Add(children[index].Id.ToString());
+            names.Add(children[index].ToString());
         }
         return string.Join(" -> ", names);
     }
@@ -313,21 +313,21 @@ public class UiPin : UiNode
                 }
                 if (pin.Target == node || pin.Target.Parent != this)
                 {
-                    throw new InvalidOperationException($"UI layout: node {node.Id} pins to node {pin.Target.Id}, which isn't its sibling; pins target the parent (null) or a sibling.");
+                    throw new InvalidOperationException($"UI layout: {node} pins to {pin.Target}, which isn't its sibling; pins target the parent (null) or a sibling.");
                 }
-                List<NodeId> chain = new List<NodeId> { node.Id };
+                List<UiNode> chain = new List<UiNode> { node };
                 if (Reaches(pin.Target, node, axis, chain, new HashSet<UiNode>()))
                 {
-                    throw new InvalidOperationException($"UI layout: node {node.Id}'s {axis} pin would close a cycle: {string.Join(" -> ", chain)}.");
+                    throw new InvalidOperationException($"UI layout: {node}'s {axis} pin would close a cycle: {string.Join(" -> ", chain)}.");
                 }
             }
         }
     }
 
     // Whether following pins from `from` reaches `goal`. `seen` bounds the walk even if a cycle not through goal already exists (built from detached nodes, which are only checked once attached).
-    private static bool Reaches(UiNode from, UiNode goal, Axis axis, List<NodeId> chain, HashSet<UiNode> seen)
+    private static bool Reaches(UiNode from, UiNode goal, Axis axis, List<UiNode> chain, HashSet<UiNode> seen)
     {
-        chain.Add(from.Id);
+        chain.Add(from);
         if (from == goal)
         {
             return true;

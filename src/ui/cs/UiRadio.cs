@@ -55,7 +55,7 @@ public sealed class RadioGroup<T>
     {
         if (node != null)
         {
-            throw new InvalidOperationException($"UI radio group: already bound to node {node.Id}; a group has one node.");
+            throw new InvalidOperationException($"UI radio group: already bound to {node}; a group has one node.");
         }
         node = groupNode;
         Publish();
@@ -284,7 +284,7 @@ public class UiRadio<T> : UiNode
         }
         if (group.Node == null || !Contains(group.Node, this))
         {
-            Log.ErrorOnce($"UI radio button: node {Id} isn't inside its group's node, so it shows unchecked and chooses nothing; put it inside the node its RadioGroup is bound to.", "ui", this);
+            Log.ErrorOnce($"UI radio button: {this} isn't inside its group's node, so it shows unchecked and chooses nothing; put it inside the node its RadioGroup is bound to.", "ui", this);
             return;
         }
         if (!EqualityComparer<T>.Default.Equals(group.Value.Value, value))

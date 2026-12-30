@@ -179,7 +179,7 @@ public class UiGrid : UiNode
             ParamsGrid cell = item.Params<ParamsGrid>();
             if (cell.Column + cell.ColumnSpan > columns.Length)
             {
-                throw new InvalidOperationException($"child {item.Id} spans columns {cell.Column}..{cell.Column + cell.ColumnSpan - 1}, but the grid has {columns.Length}.");
+                throw new InvalidOperationException($"{item} spans columns {cell.Column}..{cell.Column + cell.ColumnSpan - 1}, but the grid has {columns.Length}.");
             }
             Extent extent = item.MeasureWidth();
             if (cell.ColumnSpan == 1)

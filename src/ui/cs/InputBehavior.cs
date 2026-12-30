@@ -42,7 +42,7 @@ public enum PointerEndReason
     PointerCancelled,
 }
 
-/// <summary>Input behaviour attached to a node (<see cref="UiNode.Behaviors"/>, or a layout's own <see cref="UiNode.OwnBehavior"/>). Every override is optional. A behaviour hears input only while its node is in the tree, <see cref="UiNode.IsEnabled"/> and not under a modal (enter and leave excepted), and only inside <see cref="UiInput"/>'s calls, never during layout, paint or drawing. One that throws is logged and treated as not having used the event, and leaves any interaction it was part of without hearing its end.</summary>
+/// <summary>Input behaviour attached to a node (<see cref="UiNode.Behaviors"/>, or a kind's own <see cref="UiNode.OwnBehavior"/>). Every override is optional. A behaviour hears input only while its node is in the tree, <see cref="UiNode.IsEnabled"/> and not under a modal (enter and leave excepted), and only inside <see cref="UiInput"/>'s calls, never during layout, paint or drawing. One that throws is logged and treated as not having used the event, and leaves any interaction it was part of without hearing its end.</summary>
 public abstract class InputBehavior
 {
     /// <summary>A press on the hit path, on its way down from the outermost node, before any <see cref="Press"/>. Claiming here takes the interaction before descendants see it.</summary>

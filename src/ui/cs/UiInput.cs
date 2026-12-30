@@ -1089,7 +1089,7 @@ public sealed partial class UiInput
         }
         catch (Exception exception)
         {
-            string where = node != null ? $"node {node.Id}'s behaviour" : "a capture's fallback, its node gone";
+            string where = node != null ? $"{node}'s behaviour" : "a capture's fallback, its node gone";
             Log.Error($"UI input: {where} threw handling a {what}: {exception}", "ui");
             return false;
         }

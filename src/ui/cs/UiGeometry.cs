@@ -110,14 +110,14 @@ internal static class UiGeometry
         {
             if (command.Texture != null && command.Texture.IsDisposed)
             {
-                Log.ErrorOnce($"UI: node {node.Id} draws a texture that was disposed; that image is skipped until the node stops drawing it.", "ui", node);
+                Log.ErrorOnce($"UI: {node} draws a texture that was disposed; that image is skipped until the node stops drawing it.", "ui", node);
                 continue;
             }
             if (command.Glyphs != null)
             {
                 if (command.Glyphs.Fonts.IsDisposed)
                 {
-                    Log.ErrorOnce($"UI: node {node.Id} draws text from a font library that was disposed; that text is skipped until the node stops drawing it.", "ui", node);
+                    Log.ErrorOnce($"UI: {node} draws text from a font library that was disposed; that text is skipped until the node stops drawing it.", "ui", node);
                     continue;
                 }
                 EmitGlyphs(command, command.Glyphs, origin, perUnit, scale, clip, atlas, batches);

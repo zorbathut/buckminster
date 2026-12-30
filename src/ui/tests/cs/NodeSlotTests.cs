@@ -127,7 +127,7 @@ public class UiNodeSlotTests
         UiNode probe = UiTest.Add(page, layout);
         UiNode realized = Box(root, 10);
         layout.OnArrange = context => context.Realize(Slot.Content, realized);
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {probe.Id}'s layout"));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{probe} failed arranging"));
         root.UpdateLayout();
         Assert.That(realized.Parent, Is.Null);
     }
@@ -186,7 +186,7 @@ public class UiNodeSlotTests
         UiNode realized = Box(root, 10);
         realized.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 10, 10));
         layout.OnArrange = context => context.Realize(Slot.Children, realized);
-        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {probe.Id}'s layout") && record.Message.Contains(nameof(UiPlaceParams)));
+        scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"{probe} failed arranging") && record.Message.Contains(nameof(UiPlaceParams)));
         root.UpdateLayout();
         Assert.That(realized.Parent, Is.Null);
     }

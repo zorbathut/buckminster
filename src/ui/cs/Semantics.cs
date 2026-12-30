@@ -6,10 +6,10 @@ using Buckminster.Input;
 
 namespace Buckminster.Ui;
 
-/// <summary>What a node is to assistive tech and to tests that find nodes by role and name: set on <see cref="UiNode.Semantics"/>, over what the node's layout says of itself (<see cref="UiNode.Describe"/>), field by field. Null fields are unset, so the layout's show through. Immutable and comparable by value, so one instance can be shared.</summary>
+/// <summary>What a node is to assistive tech and to tests that find nodes by role and name: set on <see cref="UiNode.Semantics"/>, over what the node's kind says of itself (<see cref="UiNode.Describe"/>), field by field. Null fields are unset, so its kind's show through. Immutable and comparable by value, so one instance can be shared.</summary>
 public sealed record Semantics
 {
-    /// <summary>The node's role; unset, the layout's, else <see cref="SemanticRole.Group"/>.</summary>
+    /// <summary>The node's role; unset, its kind's, else <see cref="SemanticRole.Group"/>.</summary>
     public SemanticRole? Role { get; init; }
 
     /// <summary>The accessible name. Unset, a role named from its content (a button, a tab) takes its descendants' text.</summary>
@@ -36,7 +36,7 @@ public sealed record Semantics
     /// <summary>An identifier for tests and automation, which users never see.</summary>
     public string? TestId { get; init; }
 
-    /// <summary>A text field's selection, in UTF-16 indices of its value; a layout that edits text supplies it.</summary>
+    /// <summary>A text field's selection, in UTF-16 indices of its value; a kind that edits text supplies it.</summary>
     public SemanticSelection? Selection { get; init; }
 
     // Values no platform could show: refused where they're set.
@@ -222,7 +222,7 @@ public sealed class SemanticNode
         }
         if (Node != null)
         {
-            text.Append($" (node {Node.Id})");
+            text.Append($" ({Node})");
         }
         return text.ToString();
     }

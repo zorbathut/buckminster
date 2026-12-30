@@ -55,7 +55,7 @@ public class UiStyleTests : UiInputFixture
         Assert.That(() => root.Theme = family, Throws.ArgumentException.With.Message.Contains("Nowhere Sans"));
         UiBlank node = new UiBlank();
         root.Join(node);
-        Assert.That(() => node.Style = new StyleBox { Padding = new Thickness(-1, 0, 0, 0) }, Throws.ArgumentException.With.Message.Contains($"node {node.Id}"));
+        Assert.That(() => node.Style = new StyleBox { Padding = new Thickness(-1, 0, 0, 0) }, Throws.ArgumentException.With.Message.Contains($"{node}"));
     }
 
     // Theme.Validate lists its members by hand: each must be there, or a theme missing that look (a Dec record leaving it out) would be taken and fail somewhere far from its cause.

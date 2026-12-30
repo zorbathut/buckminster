@@ -22,25 +22,22 @@ public enum Align
     End = 2,
 }
 
-/// What a layout works with while arranging: its children, which it must each place or skip exactly once, and the means to realize and release children of its own.
+/// What a kind of node works with while arranging: its children, which it must each place or skip exactly once, and the means to realize and release children of its own.
 public sealed class ArrangeContext
 {
-    /// The arranging node's id, for diagnostics.
-    public NodeId NodeId { get; }
-
-    /// The children in slot, one of the layout's own slots, including any this layout realized there.
+    /// The children in slot, one of the node's slots, including any it realized there.
     public LayoutChildren Children(Slot slot);
 
     /// The arranging node's value of an inherited property.
     public T GetInherited<T>(InheritedProperty<T> property);
 
-    /// Adds child, a detached node of the same tree or of none yet, to slot, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.
+    /// Adds child, a detached node of the same tree or of none yet, to slot, one of the node's slots that holds a list, as a child the node itself owns, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a node that realizes children must measure independently of them.
     public LayoutChild Realize(Slot slot, UiNode child);
 
-    /// Removes a child this layout realized. Children added through the tree API can't be released.
+    /// Removes a child this node realized. Children added through the tree API can't be released.
     public void Release(UiNode child);
 
-    /// Repaints the arranging node: for a layout whose own Paint draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a layout can mark this, as its properties' setters are refused during it.
+    /// Repaints the arranging node: for a kind whose Paint draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a node can mark this, as its properties' setters are refused during it.
     public void Repaint();
 }
 
@@ -221,7 +218,7 @@ public sealed class InheritedProperty<T>
     public string Name { get; }
 }
 
-/// Input behaviour attached to a node (Behaviors, or a layout's own OwnBehavior). Every override is optional. A behaviour hears input only while its node is in the tree, IsEnabled and not under a modal (enter and leave excepted), and only inside UiInput's calls, never during layout, paint or drawing. One that throws is logged and treated as not having used the event, and leaves any interaction it was part of without hearing its end.
+/// Input behaviour attached to a node (Behaviors, or a kind's own OwnBehavior). Every override is optional. A behaviour hears input only while its node is in the tree, IsEnabled and not under a modal (enter and leave excepted), and only inside UiInput's calls, never during layout, paint or drawing. One that throws is logged and treated as not having used the event, and leaves any interaction it was part of without hearing its end.
 public abstract class InputBehavior
 {
     protected InputBehavior();
@@ -413,14 +410,11 @@ public sealed class Layer
     public Popup Open(UiNode content, UiNode owner, Placement placement);
 }
 
-/// A layout's handle on one child: its layout parameters, its measurements, and, while arranging, where it goes.
+/// A node's handle on one child as it lays it out: its layout parameters, its measurements, and, while arranging, where it goes.
 public readonly struct LayoutChild
 {
     /// The child's height rule, in the child's own units: a fixed value is scaled by its Zoom in what the measures return.
     public SizeSpec Height { get; }
-
-    /// The child's id.
-    public NodeId Id { get; }
 
     /// The child's width rule, in the child's own units: a fixed value is scaled by its Zoom in what the measures return.
     public SizeSpec Width { get; }
@@ -428,7 +422,7 @@ public readonly struct LayoutChild
     /// The child's height at outer width width, as an item competing for space.
     public DistributionItem HeightItem(float width);
 
-    /// Whether this proxy is for other, for layouts whose per-child parameters refer to sibling nodes.
+    /// Whether this proxy is for other, for kinds whose per-child parameters refer to sibling nodes.
     public bool Is(UiNode other);
 
     /// The child's measured height at outer width width.
@@ -446,11 +440,14 @@ public readonly struct LayoutChild
     /// Gives the child a rectangle. The framework sizes the child within it (filling it on an axis where the child grows, otherwise at its natural size capped by the rectangle) and aligns it by its own alignment.
     public void Place(float inlineStart, float blockStart, float width, float height);
 
-    /// Gives the child exactly this rectangle, ignoring its size rule and alignment. For layouts that compute sizes themselves, such as UiPin.
+    /// Gives the child exactly this rectangle, ignoring its size rule and alignment. For kinds that compute sizes themselves, such as UiPin.
     public void PlaceExact(float inlineStart, float blockStart, float width, float height);
 
     /// Leaves the child unplaced this pass: it isn't shown and has no current rectangle.
     public void Skip();
+
+    /// The child, as errors name it (ToString).
+    public override string ToString();
 
     /// The width the child takes in a space spaceWidth wide: the space clamped to its measure if it grows, otherwise its natural width capped by the space but never below its minimum.
     public float WidthIn(float spaceWidth);
@@ -459,7 +456,7 @@ public readonly struct LayoutChild
     public DistributionItem WidthItem();
 }
 
-/// The children in one of a layout's slots, in order, as the layout's proxies.
+/// The children in one of a node's slots, in order, as the proxies it lays them out through.
 public readonly struct LayoutChildren
 {
     /// The number of children in the slot.
@@ -469,7 +466,7 @@ public readonly struct LayoutChildren
     public LayoutChild this[int index] { get; }
 }
 
-/// What a layout sees while measuring: its node's children, as measure-only proxies, and the node's inherited values.
+/// What a kind of node sees while measuring: its children, as measure-only proxies, and its inherited values.
 public readonly struct MeasureContext
 {
     /// The measuring node's own height rule.
@@ -478,7 +475,7 @@ public readonly struct MeasureContext
     /// The measuring node's own width rule.
     public SizeSpec Width { get; }
 
-    /// The children in slot, one of the layout's own slots.
+    /// The children in slot, one of the node's slots.
     public LayoutChildren Children(Slot slot);
 
     /// The measuring node's value of an inherited property, which must be measure-class: a change to any other kind wouldn't remeasure the nodes that read it.
@@ -567,16 +564,7 @@ public enum NavPhase
     Released = 2,
 }
 
-/// A node's id: allocated by its UiRoot and never reused within it.
-public readonly struct NodeId : IEquatable<NodeId>
-{
-    /// A node's id: allocated by its UiRoot and never reused within it.
-    public NodeId(int Value);
-    public int Value { get; set; }
-    public override string ToString();
-}
-
-/// Where a painter or a layout's Paint puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.
+/// Where a painter or a node's Paint puts what it draws. It is valid only during that call, and coordinates are logical, relative to the box being painted.
 public sealed class PaintContext
 {
     /// The node being painted.
@@ -991,7 +979,7 @@ public sealed class SemanticTree
     public SemanticNode? Query(SemanticRole? role = null, string? name = null, string? nameContains = null, string? value = null, string? testId = null);
 }
 
-/// What a node is to assistive tech and to tests that find nodes by role and name: set on Semantics, over what the node's layout says of itself (Describe), field by field. Null fields are unset, so the layout's show through. Immutable and comparable by value, so one instance can be shared.
+/// What a node is to assistive tech and to tests that find nodes by role and name: set on Semantics, over what the node's kind says of itself (Describe), field by field. Null fields are unset, so its kind's show through. Immutable and comparable by value, so one instance can be shared.
 public sealed class Semantics : IEquatable<Semantics>
 {
     public Semantics();
@@ -1009,11 +997,11 @@ public sealed class Semantics : IEquatable<Semantics>
     /// A slider's or progress indicator's value and bounds.
     public SemanticRange? Range { get; set; }
 
-    /// The node's role; unset, the layout's, else Group.
+    /// The node's role; unset, its kind's, else Group.
     public SemanticRole? Role { get; set; }
     public bool? Selected { get; set; }
 
-    /// A text field's selection, in UTF-16 indices of its value; a layout that edits text supplies it.
+    /// A text field's selection, in UTF-16 indices of its value; a kind that edits text supplies it.
     public SemanticSelection? Selection { get; set; }
 
     /// An identifier for tests and automation, which users never see.
@@ -1217,7 +1205,7 @@ public sealed class StyleSlider : IEquatable<StyleSlider>
     public float Width { get; set; }
 }
 
-/// Which of the theme's default looks a node takes while its own Style is null. The widget factories set it, so a node assigned no look of its own follows the theme it's shown with.
+/// Which of the theme's default looks a node takes while its own Style is null. The engine's widgets set their own, so a node assigned no look of its own follows the theme it's shown with.
 public enum StyleSlot
 {
     /// No default: the node has no look unless it sets one.
@@ -1251,7 +1239,7 @@ public enum StyleSlot
     DropdownItem = 9,
 }
 
-/// How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (TextStyle, or a Text), else the theme's Text; popup content starts again from the theme rather than taking its owner's.
+/// How text is set: its font, size, weight and colour. Text takes its own style (LabelStyle, FieldStyle), else that of the nearest node up its parent chain that sets one (TextStyle, or a Text), else the theme's Text; popup content starts again from the theme rather than taking its owner's.
 public sealed class StyleText : IEquatable<StyleText>
 {
     public StyleText();
@@ -1626,7 +1614,7 @@ public sealed class UiInput
     /// The pointer moved to position, in surface's pixels.
     public InputResult PointerMove(UiSurface surface, Pointer pointer, Vector2F position, KeyModifiers modifiers);
 
-    /// The semantics of everything on surface, as of now: each attached root's nodes in attach order under one Window node. A node is in it if it has semantics (its own Semantics or its layout's Describe) or is focusable; other nodes are passed over and their children taken up by the nearest node that is in it. Unplaced nodes and anything under a modal are left out, and a popup sits right after the node that owns it, among that node's siblings, so it neither takes its owner's role as presentational nor sits inside its clip. Call between frames, after layout, as for drawing.
+    /// The semantics of everything on surface, as of now: each attached root's nodes in attach order under one Window node. A node is in it if it has semantics (its own Semantics or its kind's Describe) or is focusable; other nodes are passed over and their children taken up by the nearest node that is in it. Unplaced nodes and anything under a modal are left out, and a popup sits right after the node that owns it, among that node's siblings, so it neither takes its owner's role as presentational nor sits inside its clip. Call between frames, after layout, as for drawing.
     public SemanticTree SemanticsOf(UiSurface surface);
 
     /// The surface root is attached to here, or null.
@@ -1752,9 +1740,6 @@ public abstract class UiNode : NodeBase<UiNode>
     /// Whether a pointer can hit this node: Children (the default) tests its children but never the node itself, Self makes it a target that blocks whatever is beneath, and None skips the whole subtree. Independent of paint and of Enabled; input reaches every ancestor of a target whatever theirs says.
     public HitMode Hit { get; set; }
 
-    /// This node's id, unique within its root, which gives it out as the node joins.
-    public NodeId Id { get; }
-
     /// The ink text in this node takes when it sets no colour of its own: from the nearest node up the parent chain, this node included, whose look gives ink (Ink), in that node's current state; null if none does, so the text's style colour applies. Popup content doesn't take its owner's.
     public Color? InheritedInk { get; }
 
@@ -1773,10 +1758,10 @@ public abstract class UiNode : NodeBase<UiNode>
     /// Whether this node is pressed: a pointer interaction it takes part in is under way with its pointer over the node, or a user holds Accept (a key or a gamepad's button) whose press one of its behaviours took. An assistive tech's click presses nothing.
     public bool IsPressed { get; }
 
-    /// Whether this node was added by its parent's layout (Realize) rather than through the tree API.
+    /// Whether this node was added by its parent as it arranged (Realize) rather than through the tree API.
     public bool IsRealized { get; }
 
-    /// Parameters this node's parent's layout reads, such as a ParamsPin; null if the parent needs none. Parameters of a type the parent's layout doesn't read (ParamsType), or that it refuses, are refused when they are set on a child, when a child carrying them is added, and when the parent takes a layout that doesn't read them; a detached node takes any.
+    /// Parameters this node's parent reads, such as a ParamsPin; null if the parent needs none. Parameters of a type the parent doesn't read (ParamsType), or that it refuses, are refused when they are set on a child and when a child carrying them is added; a detached node takes any.
     public ILayoutParams? LayoutParams { get; set; }
 
     /// The largest height this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.
@@ -1815,7 +1800,7 @@ public abstract class UiNode : NodeBase<UiNode>
     /// The tree this node belongs to, for life, or null until it joins one: as it is added, with its subtree, under a node of that tree, takes in a node of that tree itself, is opened there as a popup or given to a layer, or by Join. A subtree is always of one root, or none.
     public UiRoot? Root { get; }
 
-    /// What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (SemanticsOf). Changing it lays nothing out or paints nothing.
+    /// What this node is to assistive tech and to tests that find nodes by role and name, over what its kind says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (SemanticsOf). Changing it lays nothing out or paints nothing.
     public Semantics? Semantics { get; set; }
 
     /// Called by Update after layout, in tree order: on this node's first layout once set, and whenever its size, rounded to physical pixels, differs from the size last delivered. Writes made here (to nodes, or state a reactive layer rebuilds from) are laid out within the same Update. Reassigning it keeps what was last delivered, so a reactive layer setting a fresh delegate every run doesn't call it again; setting it from null starts over. An exception it throws is reported, and the rest are still called.
@@ -1908,6 +1893,9 @@ public abstract class UiNode : NodeBase<UiNode>
 
     /// Overrides where navigation in direction goes from this node; Auto restores the spatial search.
     public void SetNeighbor(NavAction direction, NavNeighbor neighbor);
+
+    /// The node's kind and name, as errors give it, and a number telling it from its root's others once it has joined one.
+    public override string ToString();
 
     /// Checks child's parameters, of the type the kind reads (ParamsType), when they are set on a child and when a child carrying some is added; throw to refuse them. What it accepts must not change. The default accepts anything.
     protected virtual void ValidateChildParams(UiNode child, ILayoutParams parameters);

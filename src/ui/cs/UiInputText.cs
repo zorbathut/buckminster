@@ -109,11 +109,11 @@ public sealed partial class UiInput
         CheckUser(user);
         if (!user.TypesText)
         {
-            throw new InvalidOperationException($"UI input: user {user.Index} has no text source to edit node {node.Id} with.");
+            throw new InvalidOperationException($"UI input: user {user.Index} has no text source to edit {node} with.");
         }
         if (node.Focusable == Focusable.None || node.Root?.Input != this)
         {
-            throw new ArgumentException($"UI input: node {node.Id} can't be edited: it {(node.Focusable == Focusable.None ? "isn't focusable" : "is in a root this input doesn't serve")}.", nameof(node));
+            throw new ArgumentException($"UI input: {node} can't be edited: it {(node.Focusable == Focusable.None ? "isn't focusable" : "is in a root this input doesn't serve")}.", nameof(node));
         }
         if (busy)
         {
@@ -140,17 +140,17 @@ public sealed partial class UiInput
         {
             if (other != user && other.Editing == node)
             {
-                return $"UI input: node {node.Id} is being edited by user {other.Index}.";
+                return $"UI input: {node} is being edited by user {other.Index}.";
             }
         }
         if (!CanFocus(node))
         {
-            return $"UI input: node {node.Id} can't be edited now: it isn't in an attached tree, enabled and clear of any modal.";
+            return $"UI input: {node} can't be edited now: it isn't in an attached tree, enabled and clear of any modal.";
         }
         UiNode? top = TopNavigationScope(AllTops());
         if (top != null && Below(node, top))
         {
-            return $"UI input: node {node.Id} can't be edited now: it is under navigation scope node {top.Id}, which holds focus.";
+            return $"UI input: {node} can't be edited now: it is under navigation scope {top}, which holds focus.";
         }
         EndEditing(user, commit: true);
         if (user.Focused != node)
