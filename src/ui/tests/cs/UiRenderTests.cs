@@ -533,6 +533,50 @@ public class UiRenderTests
         await RenderTest.Settle(context, demesne);
     }
 
+    // A game's texture with mip levels shows the level fitting the size an image is drawn at, and blends two of them between sizes. Each level is a colour of its own: 8x8 red, 4x4 green.
+    [Test]
+    public async Task Image_WithMipLevels_ShrinksThroughThem()
+    {
+        const uint size = 24;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, size, size);
+            using UiRenderer ui = new UiRenderer(renderer);
+            Image<Rgba8> red = new Image<Rgba8>(8, 8);
+            red.Pixels.Fill(new Rgba8(255, 0, 0, 255));
+            Image<Rgba8> green = new Image<Rgba8>(4, 4);
+            green.Pixels.Fill(new Rgba8(0, 255, 0, 255));
+            using Texture texture = renderer.CreateTexture([red, green], TextureContents.ColorPremultiplied);
+            UiRoot root = UiTest.Root(size, size);
+            Node column = UiTest.Layer(root, Axis.Vertical);
+            foreach (float side in new[] { 8f, 6f, 4f })
+            {
+                Fixed(column, new LayoutImage(texture), side, side);
+            }
+            using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+            using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Black, null, ModeRequest.None))
+            {
+                game.End();
+            }
+            ui.Draw(root, encoder, target.View, TargetFormat, size, size);
+            context.Device.Queue.Submit([encoder.Finish()]);
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        byte[] At(int x, int y)
+        {
+            return pixels[((y * (int)size + x) * 4)..((y * (int)size + x) * 4 + 3)];
+        }
+        // The other level may show through faintly, by how finely a GPU goes between them.
+        Assert.That(At(4, 4), Has.ItemAt(0).GreaterThan(235).And.ItemAt(1).LessThan(100), "red at full size");
+        Assert.That(At(3, 11), Has.ItemAt(0).InRange(110, 235).And.ItemAt(1).InRange(110, 235), "both between the two sizes");
+        Assert.That(At(2, 16), Has.ItemAt(0).LessThan(100).And.ItemAt(1).GreaterThan(235), "green at half size");
+    }
+
     [Test]
     public async Task Image_HeightFollowsWidthAtTheTexturesAspect()
     {

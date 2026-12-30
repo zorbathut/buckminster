@@ -249,6 +249,216 @@ public class RendererTests
         await RenderTest.Settle(context, demesne);
     }
 
+    private static Image<Rgba8> Solid(uint width, uint height, Rgba8 color)
+    {
+        Image<Rgba8> image = new Image<Rgba8>(width, height);
+        image.Pixels.Fill(color);
+        return image;
+    }
+
+    private static readonly Rgba8 Red = new Rgba8(255, 0, 0, 255);
+    private static readonly Rgba8 Green = new Rgba8(0, 255, 0, 255);
+    private static readonly Rgba8 Blue = new Rgba8(0, 0, 255, 255);
+
+    // The pixels of a `size` by `size` target that the whole of `texture` is drawn over, through `sampler`.
+    private static async Task<byte[]> DrawnAt(Renderer renderer, RenderContext context, Demesne demesne, Texture texture, Sampler sampler, uint size)
+    {
+        using Target target = new Target(context.Device, size, size);
+        using ShaderSetQuad.Material material = new ShaderSetQuad.Material(renderer);
+        material.SetImage(texture);
+        material.SetImageSampler(sampler);
+        material.SetTint(Vector4.One);
+        using Mesh quad = UnitQuad(renderer);
+        Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+        {
+            new Drawable(quad, material).Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(0, 0, size, size, size, size), DrawTint = Vector4.One });
+        });
+        return await RenderTest.ReadRgba8(context, demesne, target.Texture);
+    }
+
+    // Each level a colour of its own, so the pixel drawn says which level it came from. The second texture's levels stop at 2x2, and drawn smaller it keeps showing that one.
+    [Test]
+    public async Task Texture_Levels_ShowAtTheirOwnSizes()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        List<(uint Size, string Texture, Rgba8 Expected, byte[] Drawn)> cases = new List<(uint, string, Rgba8, byte[])>();
+        {
+            using Renderer renderer = new Renderer(context);
+            // The nearer level alone, so a GPU that rounds between levels a little differently shows the same one.
+            using Sampler sampler = renderer.CreateSampler(RenderFilterMode.Linear, RenderFilterMode.Linear, RenderMipmapFilterMode.Nearest, RenderAddressMode.ClampToEdge);
+            using Texture whole = renderer.CreateTexture([Solid(4, 4, Red), Solid(2, 2, Green), Solid(1, 1, Blue)], TextureContents.ColorPremultiplied);
+            using Texture shorter = renderer.CreateTexture([Solid(4, 4, Red), Solid(2, 2, Green)], TextureContents.ColorPremultiplied);
+            Assert.That(whole.MipLevelCount, Is.EqualTo(3));
+            Assert.That(shorter.MipLevelCount, Is.EqualTo(2));
+            foreach ((uint size, Rgba8 wholeShows, Rgba8 shorterShows) in new[] { (8u, Red, Red), (4u, Red, Red), (2u, Green, Green), (1u, Blue, Green) })
+            {
+                cases.Add((size, "whole", wholeShows, await DrawnAt(renderer, context, demesne, whole, sampler, size)));
+                cases.Add((size, "shorter", shorterShows, await DrawnAt(renderer, context, demesne, shorter, sampler, size)));
+            }
+        }
+        await RenderTest.Settle(context, demesne);
+        foreach ((uint size, string texture, Rgba8 expected, byte[] drawn) in cases)
+        {
+            Assert.That(Pixel(drawn, size, 0, 0), Is.EqualTo(new[] { expected.R, expected.G, expected.B }).Within(2), $"the {texture} chain drawn at {size}x{size}");
+        }
+    }
+
+    // Every combination of the three filters, and the one-filter form, told apart by three drawings: a checker of single texels enlarged, which only a linear magnify filter blurs; the checker halved, each pixel's centre on a corner of four texels, which only a linear minify filter averages; and two solid levels between their sizes, which only a linear mip filter blends.
+    [Test]
+    public async Task Sampler_EachFilterActsInItsOwnCase()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        List<(string Sampler, (bool, bool, bool) Expected, (bool, bool, bool) Seen)> cases = new List<(string, (bool, bool, bool), (bool, bool, bool))>();
+        // Whether a pixel is a mix of what the texels hold, whose channels are all 0 or 1.
+        static bool Mixed(byte[] pixels)
+        {
+            return Array.Exists(pixels, channel => channel is > 20 and < 235);
+        }
+        {
+            using Renderer renderer = new Renderer(context);
+            Image<Rgba8> checkerImage = new Image<Rgba8>(4, 4);
+            for (uint y = 0; y < 4; y++)
+            {
+                for (uint x = 0; x < 4; x++)
+                {
+                    checkerImage.PixelSet(x, y, (x + y) % 2 == 0 ? new Rgba8(255, 255, 255, 255) : new Rgba8(0, 0, 0, 255));
+                }
+            }
+            using Texture checker = renderer.CreateTexture(checkerImage, TextureContents.ColorPremultiplied);
+            using Texture levels = renderer.CreateTexture([Solid(4, 4, Red), Solid(2, 2, Green), Solid(1, 1, Blue)], TextureContents.ColorPremultiplied);
+            async Task Check(string name, Sampler sampler, (bool, bool, bool) expected)
+            {
+                bool magnified = Mixed(await DrawnAt(renderer, context, demesne, checker, sampler, 16));
+                bool minified = Mixed(await DrawnAt(renderer, context, demesne, checker, sampler, 2));
+                bool betweenLevels = Mixed(await DrawnAt(renderer, context, demesne, levels, sampler, 3));
+                cases.Add((name, expected, (magnified, minified, betweenLevels)));
+            }
+            foreach (RenderFilterMode magnify in Enum.GetValues<RenderFilterMode>())
+            {
+                foreach (RenderFilterMode minify in Enum.GetValues<RenderFilterMode>())
+                {
+                    foreach (RenderMipmapFilterMode mip in Enum.GetValues<RenderMipmapFilterMode>())
+                    {
+                        using Sampler sampler = renderer.CreateSampler(magnify, minify, mip, RenderAddressMode.ClampToEdge);
+                        await Check($"magnify {magnify}, minify {minify}, mip {mip}", sampler, (magnify == RenderFilterMode.Linear, minify == RenderFilterMode.Linear, mip == RenderMipmapFilterMode.Linear));
+                    }
+                }
+                using Sampler one = renderer.CreateSampler(magnify, RenderAddressMode.ClampToEdge);
+                bool linear = magnify == RenderFilterMode.Linear;
+                await Check($"{magnify} throughout", one, (linear, linear, linear));
+            }
+        }
+        await RenderTest.Settle(context, demesne);
+        foreach ((string sampler, (bool, bool, bool) expected, (bool, bool, bool) seen) in cases)
+        {
+            Assert.That(seen, Is.EqualTo(expected), $"{sampler}: whether magnifying, minifying and going between levels mixed texels");
+        }
+    }
+
+    // One image at twice its size, its own, half and a quarter, crisp close up and smooth far away. Its cells are checkers of single texels, so the first two show those with hard edges, and the smaller ones their average, which the levels hold, with no texel standing out.
+    [Test]
+    public async Task Levels_Golden()
+    {
+        const uint width = 64;
+        const uint height = 32;
+        const uint cells = 4;
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        byte[] pixels;
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, width, height);
+            byte half = (byte)MathF.Round(Color.SrgbFromLinear(0.5f) * 255f);
+            Image<Rgba8>[] levels = new Image<Rgba8>[3];
+            for (int level = 0; level < levels.Length; level++)
+            {
+                uint size = 16u >> level;
+                levels[level] = new Image<Rgba8>(size, size);
+                for (uint y = 0; y < size; y++)
+                {
+                    for (uint x = 0; x < size; x++)
+                    {
+                        uint column = x * cells / size;
+                        uint row = y * cells / size;
+                        // Half the texels lit at full size, all of them half as bright below it.
+                        byte lit = level > 0 ? half : (byte)((x + y) % 2 == 0 ? 255 : 0);
+                        // Cells differ from their neighbours in which channels light up.
+                        uint color = 1 + (column + 3 * row) % 7;
+                        levels[level].PixelSet(x, y, new Rgba8((color & 1) != 0 ? lit : (byte)0, (color & 2) != 0 ? lit : (byte)0, (color & 4) != 0 ? lit : (byte)0, 255));
+                    }
+                }
+            }
+            using Texture texture = renderer.CreateTexture(levels, TextureContents.ColorPremultiplied);
+            using Sampler sampler = renderer.CreateSampler(magnify: RenderFilterMode.Nearest, minify: RenderFilterMode.Linear, mip: RenderMipmapFilterMode.Linear, RenderAddressMode.ClampToEdge);
+            using ShaderSetQuad.Material material = new ShaderSetQuad.Material(renderer);
+            material.SetImage(texture);
+            material.SetImageSampler(sampler);
+            material.SetTint(Vector4.One);
+            using Mesh quad = UnitQuad(renderer);
+            Drawable drawable = new Drawable(quad, material);
+            Render(renderer, context.Device, target, null, ModeRequest.None, pass =>
+            {
+                float x = 0;
+                foreach (float size in new[] { 32f, 16f, 8f, 4f })
+                {
+                    drawable.Draw(pass, new ShaderSetQuad.DrawParameters { Transform = PixelRect(x, 0, size, size, width, height), DrawTint = Vector4.One });
+                    x += size;
+                }
+            });
+            pixels = await RenderTest.ReadRgba8(context, demesne, target.Texture);
+        }
+        await RenderTest.Settle(context, demesne);
+        Golden.Check("levels", pixels, (int)width, (int)height, tolerance: 2);
+    }
+
+    [Test]
+    public async Task Texture_LevelsThatDontFitTogether_AreRefusedBeforeAnythingIsMade()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            // Odd sizes round down, and the shorter side stays at 1.
+            using (Texture odd = renderer.CreateTexture([Solid(5, 3, Red), Solid(2, 1, Red), Solid(1, 1, Red)], TextureContents.ColorPremultiplied))
+            {
+                Assert.That((odd.Width, odd.Height, odd.MipLevelCount), Is.EqualTo((5u, 3u, 3u)));
+            }
+            renderer.Pump();
+            string Refused(params Image<Rgba8>[] levels)
+            {
+                return Assert.Throws<ArgumentException>(() => renderer.CreateTexture(levels, TextureContents.ColorPremultiplied))!.Message;
+            }
+            Assert.That(Refused(), Does.Contain("no levels"));
+            Assert.That(Refused(new Image<Rgba8>(0, 4)), Does.Contain("0x4"));
+            Assert.That(Refused(Solid(5, 3, Red), Solid(3, 1, Red)), Does.Contain("levels[1]").And.Contain("3x1").And.Contain("2x1"));
+            Assert.That(Refused(Solid(5, 3, Red), Solid(2, 1, Red), Solid(1, 0, Red)), Does.Contain("levels[2]").And.Contain("1x0").And.Contain("1x1"));
+            Assert.That(Refused(Solid(5, 3, Red), Solid(2, 1, Red), Solid(1, 1, Red), Solid(1, 1, Red)), Does.Contain("at most 3").And.Contain("4 were given"));
+            Assert.That(renderer.ReleasesQueued, Is.EqualTo(0), "nothing was made, so nothing awaits release");
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
+    [Test]
+    public async Task Texture_WriteWithSeveralLevels_IsRefused()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Texture texture = renderer.CreateTexture([Solid(2, 2, Red), Solid(1, 1, Red)], TextureContents.ColorPremultiplied);
+            InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => texture.Write<Rgba8>(new Rect2U(new Vector2U(0, 0), new Vector2U(1, 1)), [Green]))!;
+            Assert.That(refused.Message, Does.Contain("2 mip levels"));
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
     // A cube turned toward the camera under a perspective projection, its faces in solid colors, drawn with the depth test, so a golden pins the transform's convention and that near faces hide far ones.
     [Test]
     public async Task Cube_Golden()

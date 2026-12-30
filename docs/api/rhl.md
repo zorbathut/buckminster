@@ -139,13 +139,19 @@ public sealed class Renderer : IDisposable
     /// A mesh: vertices laid out by `layout`, whose stride must be T's size, drawn as triangles by 16-bit indices.
     public Mesh CreateMesh<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<ushort> indices) where T : unmanaged;
 
-    /// A sampler: how shaders filter a texture and address outside it.
+    /// A sampler: how shaders filter a texture and address outside it. filter is used throughout, between mip levels too: Linear blends the two nearest levels, and Nearest takes the nearer.
     public Sampler CreateSampler(RenderFilterMode filter, RenderAddressMode address);
 
-    /// A texture shaders can sample, holding image's pixels unchanged. contents declares what they hold, as for the other overload, and picks the format: colour, premultiplied or straight, is sRGB-encoded (Rgba8UnormSrgb), and Data is read unconverted (Rgba8Unorm). Nothing is converted: a decoded file's straight colour is premultiplied first (PremultiplyRgba8Srgb) to be created as ColorPremultiplied.
+    /// A sampler with a filter for each case: magnify where the texture is drawn larger than it is, minify where it is drawn smaller, and mip between its mip levels. Nearest, Linear and Linear are crisp close up and smooth far away.
+    public Sampler CreateSampler(RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address);
+
+    /// A texture shaders can sample, with one mip level holding image's pixels unchanged. contents declares what they hold, as for the other overload, and picks the format: colour, premultiplied or straight, is sRGB-encoded (Rgba8UnormSrgb), and Data is read unconverted (Rgba8Unorm). Nothing is converted: a decoded file's straight colour is premultiplied first (PremultiplyRgba8Srgb) to be created as ColorPremultiplied.
     public Texture CreateTexture(Image<Rgba8> image, TextureContents contents);
 
-    /// A texture shaders can sample, holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; Texels converts straight colour before upload).
+    /// A texture with mip levels, the smaller versions of itself that a sampler reads where the texture is drawn small: levels[0] is its full size, and each level after it is half the one before, rounded down but at least 1 (100x60, 50x30, 25x15, 12x7). They may stop before 1x1; drawn smaller still, the texture keeps showing the last. An atlas stops before its images blend into each other. contents is every level's, and picks the format as for one image. The levels are taken as they are, so whoever makes them averages colour in linear (LinearFromSrgb), not its encoded bytes, which would come out too dark, and after premultiplying where the texture is ColorPremultiplied.
+    public Texture CreateTexture(ReadOnlySpan<Image<Rgba8>> levels, TextureContents contents);
+
+    /// A texture shaders can sample, with one mip level holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; Texels converts straight colour before upload).
     public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged;
 
     /// Releases the shader sets with their pipelines and layouts, and everything queued for release. RHL objects still alive keep their GPU objects until the demesne tears down, which reports them as leaks.
@@ -198,6 +204,9 @@ public sealed class Texture : IDisposable
     /// Whether the texture was disposed (or its renderer released it), so nothing can draw it any more.
     public bool IsDisposed { get; }
 
+    /// How many mip levels the texture has, the full-size one included.
+    public uint MipLevelCount { get; }
+
     /// The texture's width in texels.
     public uint Width { get; }
 
@@ -205,7 +214,7 @@ public sealed class Texture : IDisposable
     public void Dispose();
     protected override void Finalize();
 
-    /// Replaces the texels in region with texels, tightly packed rows of the format's texels. The write is queued: it lands before the next submit, so a draw already recorded but not yet submitted that samples this region sees the new texels.
+    /// Replaces the texels in region with texels, tightly packed rows of the format's texels. The write is queued: it lands before the next submit, so a draw already recorded but not yet submitted that samples this region sees the new texels. Refused on a texture with several mip levels, whose other levels would keep showing the old texels.
     public void Write<T>(Rect2U region, ReadOnlySpan<T> texels) where T : unmanaged;
 }
 

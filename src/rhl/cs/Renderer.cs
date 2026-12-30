@@ -41,15 +41,21 @@ public sealed class Renderer : IDisposable
         return set;
     }
 
-    /// <summary>A texture shaders can sample, holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; <see cref="Texels"/> converts straight colour before upload).</summary>
+    /// <summary>A texture shaders can sample, with one mip level holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; <see cref="Texels"/> converts straight colour before upload).</summary>
     public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged
     {
         CheckUsable();
         return Texture.CreateSampled(this, width, height, format, texels, contents);
     }
 
-    /// <summary>A texture shaders can sample, holding <paramref name="image"/>'s pixels unchanged. <paramref name="contents"/> declares what they hold, as for the other overload, and picks the format: colour, premultiplied or straight, is sRGB-encoded (<see cref="RenderTextureFormat.Rgba8UnormSrgb"/>), and <see cref="TextureContents.Data"/> is read unconverted (<see cref="RenderTextureFormat.Rgba8Unorm"/>). Nothing is converted: a decoded file's straight colour is premultiplied first (<see cref="Texels.PremultiplyRgba8Srgb(Span{Rgba8})"/>) to be created as <see cref="TextureContents.ColorPremultiplied"/>.</summary>
+    /// <summary>A texture shaders can sample, with one mip level holding <paramref name="image"/>'s pixels unchanged. <paramref name="contents"/> declares what they hold, as for the other overload, and picks the format: colour, premultiplied or straight, is sRGB-encoded (<see cref="RenderTextureFormat.Rgba8UnormSrgb"/>), and <see cref="TextureContents.Data"/> is read unconverted (<see cref="RenderTextureFormat.Rgba8Unorm"/>). Nothing is converted: a decoded file's straight colour is premultiplied first (<see cref="Texels.PremultiplyRgba8Srgb(Span{Rgba8})"/>) to be created as <see cref="TextureContents.ColorPremultiplied"/>.</summary>
     public Texture CreateTexture(Image<Rgba8> image, TextureContents contents)
+    {
+        return CreateTexture([image], contents);
+    }
+
+    /// <summary>A texture with mip levels, the smaller versions of itself that a sampler reads where the texture is drawn small: <paramref name="levels"/>[0] is its full size, and each level after it is half the one before, rounded down but at least 1 (100x60, 50x30, 25x15, 12x7). They may stop before 1x1; drawn smaller still, the texture keeps showing the last. An atlas stops before its images blend into each other. <paramref name="contents"/> is every level's, and picks the format as for one image. The levels are taken as they are, so whoever makes them averages colour in linear (<see cref="Color.LinearFromSrgb"/>), not its encoded bytes, which would come out too dark, and after premultiplying where the texture is <see cref="TextureContents.ColorPremultiplied"/>.</summary>
+    public Texture CreateTexture(ReadOnlySpan<Image<Rgba8>> levels, TextureContents contents)
     {
         CheckUsable();
         RenderTextureFormat format = contents switch
@@ -58,7 +64,7 @@ public sealed class Renderer : IDisposable
             TextureContents.Data => RenderTextureFormat.Rgba8Unorm,
             _ => throw new ArgumentOutOfRangeException(nameof(contents), contents, "not a TextureContents value"),
         };
-        return Texture.CreateSampled<Rgba8>(this, image.Width, image.Height, format, image.Pixels, contents);
+        return Texture.CreateSampled(this, levels, format, contents);
     }
 
     /// <summary>A depth target for passes to test and write depth against, cleared to the far plane (1) at each pass's start.</summary>
@@ -68,11 +74,23 @@ public sealed class Renderer : IDisposable
         return new DepthTarget(this, width, height);
     }
 
-    /// <summary>A sampler: how shaders filter a texture and address outside it.</summary>
+    /// <summary>A sampler: how shaders filter a texture and address outside it. <paramref name="filter"/> is used throughout, between mip levels too: Linear blends the two nearest levels, and Nearest takes the nearer.</summary>
     public Sampler CreateSampler(RenderFilterMode filter, RenderAddressMode address)
     {
+        RenderMipmapFilterMode mip = filter switch
+        {
+            RenderFilterMode.Nearest => RenderMipmapFilterMode.Nearest,
+            RenderFilterMode.Linear => RenderMipmapFilterMode.Linear,
+            _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, "not a RenderFilterMode value"),
+        };
+        return CreateSampler(filter, filter, mip, address);
+    }
+
+    /// <summary>A sampler with a filter for each case: <paramref name="magnify"/> where the texture is drawn larger than it is, <paramref name="minify"/> where it is drawn smaller, and <paramref name="mip"/> between its mip levels. Nearest, Linear and Linear are crisp close up and smooth far away.</summary>
+    public Sampler CreateSampler(RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address)
+    {
         CheckUsable();
-        return new Sampler(this, filter, address);
+        return new Sampler(this, magnify, minify, mip, address);
     }
 
     /// <summary>A mesh: vertices laid out by `layout`, whose stride must be T's size, drawn as triangles by 16-bit indices.</summary>
