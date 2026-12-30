@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 ### Improved
 
 - An app that the tools run in the iOS Simulator has (dev) after its name.
+- Browsers that can't run threaded web games because of a WebKit bug, Safari 26.2 among them, say so and how to update.
 
 ### Fixed
 

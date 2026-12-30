@@ -22,6 +22,11 @@ const startFailureCopy = {
         paragraphs: ['This game uses threads, which browsers allow only on pages served with the headers Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp. Whoever hosts the game needs to add them.'],
         steps: [],
     },
+    'shared-memory-bug': {
+        title: 'This browser can\'t run this game',
+        paragraphs: ['A bug in this version of the browser stops the game from working. On an iPhone or iPad, updating to iOS or iPadOS 26.4 or later fixes it. On a Mac, update Safari to 26.4 or later.'],
+        steps: [],
+    },
     'runtime': {
         title: 'This game couldn\'t start',
         paragraphs: ['Something kept the game from loading. Reloading the page may help. The details below are what went wrong; include them if you report this.'],
@@ -41,7 +46,7 @@ function wasmExceptions() {
     return wasmPresent && WebAssembly.validate(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, 8, 1, 6, 0, 0x1f, 0x40, 0, 0x0b, 0x0b]));
 }
 
-// Why the runtime couldn't start, as far as the browser tells. Asked only once it has failed, never as a condition of starting, so a browser this is wrong about still runs the game.
+// Why the runtime couldn't start, as far as the browser tells. Asked only once it has failed, never as a condition of starting, so a browser this is wrong about still runs the game. The one check that is such a condition is a threaded build's own, before its runtime starts, and arrives here as a failure.
 function diagnoseRuntimeFailure(error) {
     if (!wasmPresent) {
         return 'wasm-off';
@@ -56,6 +61,10 @@ function diagnoseRuntimeFailure(error) {
     // Only a threaded build needs isolation, and .NET's message, naming what the page lacks without it, is all that says this is one.
     if (!globalThis.crossOriginIsolated && /SharedArrayBuffer/.test(String(error))) {
         return 'not-isolated';
+    }
+    // A threaded build's own refusal, known by its text (Buckminster.Host.Web.lib.module.js refuseUnseenGrowth).
+    if (/WebKit bug 303387/.test(String(error))) {
+        return 'shared-memory-bug';
     }
     return 'runtime';
 }

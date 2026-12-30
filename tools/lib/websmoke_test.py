@@ -94,7 +94,14 @@ class StartNotice(unittest.TestCase):
         self.assertEqual(len(websmoke.start_notice_reasons(stray, [self._RUNTIME_LINE], [])), 1)
 
     def test_only_a_page_that_needs_isolation_is_broken_by_its_absence(self) -> None:
-        self.assertEqual([breakage.name for breakage in websmoke.breakages(True) if breakage not in websmoke.breakages(False)], ["unisolated"])
+        self.assertEqual([breakage.name for breakage in websmoke.breakages(True) if breakage.unisolated], ["unisolated"])
+        self.assertFalse(any(breakage.unisolated for breakage in websmoke.breakages(False)))
+
+    def test_a_line_of_its_own_stands_in_for_the_failures(self) -> None:
+        undecided = websmoke.Breakage("test-undecided", None, logged="warning: test")
+        window = f"log: {websmoke.WINDOW_LINE}1"
+        self.assertEqual(websmoke.start_notice_reasons(undecided, ["warning: test, and why", window], []), [])
+        self.assertEqual(len(websmoke.start_notice_reasons(undecided, [self._RUNTIME_LINE, window], [])), 1)
 
 
 class Resize(unittest.TestCase):

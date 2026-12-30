@@ -139,6 +139,14 @@ This is not PLAN.md's "Consciously deferred" list, which holds work we chose to 
 - **Check:** the bug is fixed in the oldest Safari the web builds support; then, with the timer removed, `cs-wasm-browser-safari-release-aot-threads` passes 60 runs in a row on the runner (a loop over `./tool.bat test-all --row cs-wasm-browser-safari-release-aot-threads`).
 - **Then:** remove the timer and its comment from `install`.
 
+## Safari 26.2: shared memory growth other threads never see
+
+- **Since:** 2026-12-29.
+- **Waiting on:** players leaving Safari 26.2 behind, which has WebKit [bug 303387](https://bugs.webkit.org/show_bug.cgi?id=303387); 26.4 has the fix (docs/wasm-toolchain.md "Safari 26.2 and threads").
+- **What we do meanwhile:** a threaded page checks for the bug before the runtime starts, and refuses to start on finding it.
+- **Check:** iOS 26.2 and 26.3 together are below 0.2% of iOS use worldwide on [StatCounter](https://gs.statcounter.com/ios-version-market-share/mobile-tablet/worldwide), whose CSV download lists every version (2.4% in December 2026).
+- **Then:** remove what `git grep -n "303387\|refuseUnseenGrowth\|shared-memory-bug\|growth-"` finds: the check in `src/host-web/cs/wwwroot/Buckminster.Host.Web.lib.module.js`, whose `onRuntimeConfigLoaded` then needs no `async`; the diagnosis in `page-start.js`, and its comment's sentence on a check that is a condition of starting; the `growth-` breakages in `tools/lib/websmoke.py`, with `Breakage.logged`, which only they use; and what the docs say of it (docs/wasm-toolchain.md, ARCHITECTURE.md "Start failure").
+
 ## .NET's threaded wasm runtime: a thread given a booting worker never starts
 
 - **Since:** 2026-12-28.

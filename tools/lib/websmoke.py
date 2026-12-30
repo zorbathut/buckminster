@@ -437,6 +437,8 @@ class Breakage:
     remove: Callable[[str], None] | None = None
     # Whether the page is served without the isolation headers its variant needs.
     unisolated: bool = False
+    # How a line the page must log starts, where that isn't the entry script's line for the failure.
+    logged: str | None = None
 
 
 def _remove_loader(page_dir: str) -> None:
@@ -465,12 +467,20 @@ _BREAKAGES = (
     # The demo's window can't be made, so a module fails setting itself up, in the first frame.
     Breakage("failing-project", "project", head_script="const make = document.createElement.bind(document); document.createElement = (name, options) => { if (name === 'canvas') { throw new Error('no canvas for the start-notice smoke'); } return make(name, options); };"),
 )
-_UNISOLATED = Breakage("unisolated", "not-isolated", unisolated=True)
+# How the threaded start's check for WebKit bug 303387 (src/host-web/cs/wwwroot/Buckminster.Host.Web.lib.module.js) says that it couldn't tell.
+_UNDECIDED = "warning: buckminster: couldn't tell whether this browser has WebKit bug 303387"
+# The check's own MessageChannel is the first the page makes, so only that one is broken: the runtime makes more. No browser here has the bug, so growth that goes unseen stands in for it, which tests what the page does about it and not that the check finds it.
+_THREADED = (
+    Breakage("unisolated", "not-isolated", unisolated=True),
+    Breakage("growth-unseen", "shared-memory-bug", head_script="WebAssembly.Memory.prototype.grow = () => 1;"),
+    Breakage("growth-check-throws", None, head_script="const Real = MessageChannel; globalThis.MessageChannel = function () { globalThis.MessageChannel = Real; throw new Error('no channel for the start-notice smoke'); };", logged=_UNDECIDED),
+    Breakage("growth-check-silent", None, head_script="const Real = MessageChannel; globalThis.MessageChannel = function () { globalThis.MessageChannel = Real; const channel = new Real(); channel.port2.postMessage = () => {}; return channel; };", logged=_UNDECIDED),
+)
 
 
 def breakages(isolated: bool) -> tuple[Breakage, ...]:
     """What the start-notice row breaks in a page that needs isolation (a threaded web variant's) or doesn't."""
-    return (*_BREAKAGES, _UNISOLATED) if isolated else _BREAKAGES
+    return (*_BREAKAGES, *_THREADED) if isolated else _BREAKAGES
 
 
 # The entry script's own line for each failure, which it must log whatever else does.
@@ -481,13 +491,13 @@ _FRAME_THREW = "the frame threw; stopping the frames"
 
 
 def start_notice_reasons(breakage: Breakage, console: list[str], shown: list[str]) -> list[str]:
-    """Why a broken page fails the start-notice row: not exactly one notice, diagnosing `breakage` (or a start notice at all, when the game must run); the entry script's line for the failure missing; the game not running when it must; or, for a project, any other error. A runtime that can't start logs errors and unhandled rejections of its own, .NET's, which aren't judged."""
+    """Why a broken page fails the start-notice row: not exactly one notice, diagnosing `breakage` (or a start notice at all, when the game must run); the line it must log missing; the game not running when it must; or, for a project, any other error. A runtime that can't start logs errors and unhandled rejections of its own, .NET's, which aren't judged."""
     wanted = [] if breakage.diagnosis is None else [breakage.diagnosis]
     if breakage.diagnosis is None:
         # Only the rejection's own notice is judged: the running game may tell of failed rendering, which a headless Firefox can give it.
         shown = [diagnosis for diagnosis in shown if diagnosis == "runtime"]
     reasons = [] if shown == wanted else [f"{breakage.name}: the page's notices diagnosed {shown}, not {wanted}"]
-    expected = _PROJECT_FAILED if breakage.diagnosis == "project" else _START_FAILED
+    expected = breakage.logged or (_PROJECT_FAILED if breakage.diagnosis == "project" else _START_FAILED)
     if not any(line.startswith(expected) for line in console):
         reasons.append(f"{breakage.name}: the page never logged {expected!r}")
     if breakage.diagnosis is None and not any(WINDOW_LINE in line for line in console):
