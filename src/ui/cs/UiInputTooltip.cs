@@ -64,7 +64,7 @@ public sealed partial class UiInput
         {
             PointerState state = pointers[pointer];
             // A press under way leaves hover on the pressed node, so it doesn't count as moving on; the press itself put the tooltip away.
-            Node? resting = state.Surface != null && pointer.Kind != PointerKind.Touch ? Resting(state) : null;
+            UiNode? resting = state.Surface != null && pointer.Kind != PointerKind.Touch ? Resting(state) : null;
             if (resting != state.TooltipNode || (resting != null && resting.Tooltip!.Text != state.TooltipText))
             {
                 HideTooltip(state);
@@ -99,9 +99,9 @@ public sealed partial class UiInput
     }
 
     // The deepest hovered node with a tooltip, if it can still hear input.
-    private Node? Resting(PointerState state)
+    private UiNode? Resting(PointerState state)
     {
-        foreach (Node node in state.Hovered)
+        foreach (UiNode node in state.Hovered)
         {
             if (node.Tooltip != null)
             {
@@ -111,11 +111,11 @@ public sealed partial class UiInput
         return null;
     }
 
-    private Popup? ShowTooltip(Node target, Tooltip tooltip)
+    private Popup? ShowTooltip(UiNode target, Tooltip tooltip)
     {
         UiRoot root = target.Root!;
         StyleTooltip look = root.Theme.Tooltip;
-        Node box = new Node();
+        UiNode box = new UiNode();
         box.StyleSlot = StyleSlot.Tooltip;
         box.Hit = HitMode.None;
         if (tooltip.Text != null)
@@ -124,7 +124,7 @@ public sealed partial class UiInput
         }
         else
         {
-            Node? content = null;
+            UiNode? content = null;
             bool built = Call(target, "tooltip content", () =>
             {
                 content = tooltip.Content!();

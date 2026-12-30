@@ -67,7 +67,7 @@ internal static class UiGeometry
         Rect2F rootRect = root.PixelRect;
         Rect2F target = new Rect2F(Vector2F.Max(Vector2F.Zero, rootRect.Min), Vector2F.Min(targetPixels, rootRect.Max));
         atlas.BeginFrame();
-        foreach (Node top in root.TopsInOrder())
+        foreach (UiNode top in root.TopsInOrder())
         {
             Walk(top, target, top.EffectiveScale, atlas, batches);
         }
@@ -75,7 +75,7 @@ internal static class UiGeometry
     }
 
     // `scale` is the node's effective scale, carried down rather than walked up for every node.
-    private static void Walk(Node node, Rect2F clip, float scale, GlyphAtlas atlas, List<UiBatch> batches)
+    private static void Walk(UiNode node, Rect2F clip, float scale, GlyphAtlas atlas, List<UiBatch> batches)
     {
         if (!node.IsPlacedSelf)
         {
@@ -95,7 +95,7 @@ internal static class UiGeometry
         }
         if (childClip.Min.X < childClip.Max.X && childClip.Min.Y < childClip.Max.Y)
         {
-            foreach (Node child in node.ChildrenInPaintOrder)
+            foreach (UiNode child in node.ChildrenInPaintOrder)
             {
                 Walk(child, childClip, scale * child.Zoom, atlas, batches);
             }
@@ -104,7 +104,7 @@ internal static class UiGeometry
         EmitList(node, node.OverlayList, origin, perUnit, scale, clip, atlas, batches);
     }
 
-    private static void EmitList(Node node, IReadOnlyList<DrawCommand> commands, Vector2F origin, Vector2F perUnit, float scale, Rect2F clip, GlyphAtlas atlas, List<UiBatch> batches)
+    private static void EmitList(UiNode node, IReadOnlyList<DrawCommand> commands, Vector2F origin, Vector2F perUnit, float scale, Rect2F clip, GlyphAtlas atlas, List<UiBatch> batches)
     {
         foreach (DrawCommand command in commands)
         {

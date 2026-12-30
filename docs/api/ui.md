@@ -38,10 +38,10 @@ public sealed class ArrangeContext
     public T GetInherited<T>(InheritedProperty<T> property);
 
     /// Adds child, a detached node of the same tree or of none yet, to slot, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.
-    public LayoutChild Realize(Slot slot, Node child);
+    public LayoutChild Realize(Slot slot, UiNode child);
 
     /// Removes a child this layout realized. Children added through the tree API can't be released.
-    public void Release(Node child);
+    public void Release(UiNode child);
 
     /// Repaints the arranging node: for a layout whose own Paint draws what this arrange decided (a scroll view's bar appearing as its content grows), which would otherwise stay as last painted while the node's size doesn't change. Arrange is the one place a layout can mark this, as its properties' setters are refused during it.
     public void Repaint();
@@ -102,7 +102,7 @@ public sealed class EditingChange
 {
     /// For an end: whether the user's work is kept (Enter, focus moving on, the node leaving) or withdrawn (Escape, a cancel from code).
     public bool Commit { get; }
-    public Node Node { get; }
+    public UiNode Node { get; }
     public bool Started { get; }
     public UiUser User { get; }
 }
@@ -154,7 +154,7 @@ public sealed class FocusChange
     /// What moved the focus, as the node gaining it sees it: a text field starts editing when Tab brings it focus, never when arrows do.
     public FocusCause Cause { get; }
     public bool Gained { get; }
-    public Node Node { get; }
+    public UiNode Node { get; }
     public UiUser User { get; }
 }
 
@@ -186,11 +186,11 @@ public enum HitMode
 /// Where a point lands: the node it hits (Target) and the nodes input bubbles through from there, target first, continuing from popup content to the popup's owner and stopping at anything under a modal.
 public sealed class HitPath
 {
-    public IReadOnlyList<Node> Nodes { get; }
+    public IReadOnlyList<UiNode> Nodes { get; }
 
     /// Used when a node was hit, Blocked when a modal node blocks the point, and Unused when nothing is there.
     public InputResult Result { get; }
-    public Node? Target { get; }
+    public UiNode? Target { get; }
 }
 
 /// Marks a type as per-child parameters for a particular container, carried on the child as LayoutParams. Parameters are compared by value, so they should be immutable records.
@@ -384,7 +384,7 @@ public sealed class KeyInput
     public KeyEventData Key { get; }
 
     /// The node whose behaviour this is for.
-    public Node Node { get; }
+    public UiNode Node { get; }
     public UiUser User { get; }
 
     /// Takes the key: nothing further hears it, its repeats and release come to this behaviour alone, and the key bindings never see it.
@@ -407,13 +407,13 @@ public sealed class Layer
     public IReadOnlyList<Popup> Popups { get; }
 
     /// The layer's root node, which always takes the whole surface whatever its own size rules say.
-    public Node Root { get; }
+    public UiNode Root { get; }
 
     /// Closes popup; its content becomes a detached node again.
     public void Close(Popup popup);
 
     /// Opens a popup showing content, a detached node of this tree or of none yet, in this layer, placed by placement. owner is the node it logically belongs to. The target must be in an earlier layer, or in this layer's root or an earlier popup, so it is laid out first.
-    public Popup Open(Node content, Node owner, Placement placement);
+    public Popup Open(UiNode content, UiNode owner, Placement placement);
 }
 
 /// A node's layout strategy: how it measures itself from its children and where it places them. Widths never depend on heights: a parent asks for a width first, then for the height at the width it chose. A layout instance belongs to at most one node.
@@ -467,7 +467,7 @@ public abstract class Layout
     protected bool Set<T>(ref T field, T value, Invalidation invalidation, string property);
 
     /// Checks child's parameters when they are set on an attached child, when a child carrying some is attached, and when this layout is about to be set on a node that has children (before it is the node's, so it mustn't rely on its node then); throw to refuse it. The default accepts anything.
-    protected internal virtual void ValidateChildParams(Node child, ILayoutParams parameters);
+    protected internal virtual void ValidateChildParams(UiNode child, ILayoutParams parameters);
 }
 
 /// A check box: an indicator at the inline start, checked or not, then at most one content child (its label, or anything), which activating anywhere on the node toggles: a primary press released over it, or Accept. It paints the indicator from Style in its node's interaction state, so the whole row's hover, press and disabled reach it. Set a node up as one with CheckBox.
@@ -507,7 +507,7 @@ public readonly struct LayoutChild
     public DistributionItem HeightItem(float width);
 
     /// Whether this proxy is for other, for layouts whose per-child parameters refer to sibling nodes.
-    public bool Is(Node other);
+    public bool Is(UiNode other);
 
     /// The child's measured height at outer width width.
     public ExtentHeight MeasureHeight(float width);
@@ -653,7 +653,7 @@ public sealed class LayoutPin : Layout
     public override void Arrange(ArrangeContext context, Vector2F size);
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
-    protected internal override void ValidateChildParams(Node child, ILayoutParams parameters);
+    protected internal override void ValidateChildParams(UiNode child, ILayoutParams parameters);
 }
 
 /// A progress bar: a track filled from the inline start as far as Value goes from Min to Max. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from Style in its node's interaction state. Set a node up as one with Progress.
@@ -960,7 +960,7 @@ public sealed class NavFailure
     public NavAction Action { get; }
 
     /// The innermost scope the move started in, which hears the failure.
-    public Node Scope { get; }
+    public UiNode Scope { get; }
     public UiUser User { get; }
 }
 
@@ -974,7 +974,7 @@ public sealed class NavInput
     public bool IsUsed { get; }
 
     /// The node whose behaviour this is for.
-    public Node Node { get; }
+    public UiNode Node { get; }
     public NavPhase Phase { get; }
     public UiUser User { get; }
 
@@ -988,8 +988,8 @@ public readonly struct NavNeighbor : IEquatable<NavNeighbor>
     public static NavNeighbor Auto { get; }
     public static NavNeighbor Block { get; }
     public bool Blocked { get; }
-    public Node? Target { get; }
-    public static NavNeighbor To(Node target);
+    public UiNode? Target { get; }
+    public static NavNeighbor To(UiNode target);
 }
 
 /// Where a held navigation input is.
@@ -1000,199 +1000,6 @@ public enum NavPhase
     /// Held: an auto-repeat. Moves focus again; never activates.
     Repeat = 1,
     Released = 2,
-}
-
-/// An element of the retained UI tree. There is one node type: behaviour attaches as a Layout strategy, and widgets are compositions of nodes. A new node is in no tree: it joins a UiRoot (Root) as it first goes into one, and belongs to it for life.
-public sealed class Node
-{
-    /// A node in no tree yet, with every property at its default.
-    public Node();
-
-    /// This node's rectangle relative to the root's top-left corner (its Origin on the surface), in the root's logical units whatever the zooms between, as of the last layout. Refused while a layout is measuring.
-    public Rect2F AbsoluteRect { get; }
-
-    /// Where this node sits within the space its parent gives it on the block axis, when it doesn't fill it. Default Start.
-    public Align AlignBlock { get; set; }
-
-    /// Where this node sits within the space its parent gives it on the inline axis, when it doesn't fill it. Default Start.
-    public Align AlignInline { get; set; }
-
-    /// The input behaviours attached to this node, each its own participant, run in list order after the layout's own (Behavior). Null is refused. Removing a behaviour ends any interaction it is in (Removed).
-    public IList<InputBehavior> Behaviors { get; }
-
-    /// This node's rectangle relative to its parent's top-left corner, in the parent's units (so its size is this node's own times its Zoom), as of the last layout. Refused while a layout is measuring.
-    public Rect2F Bounds { get; }
-
-    /// Every child, including any the layout realized: each of the layout's slots in its order (Slots), and each slot's children in theirs. Children paint in this order and are hit in reverse.
-    public IReadOnlyList<Node> Children { get; }
-
-    /// Whether this node's descendants are clipped to its rectangle when drawn. Scroll viewports clip whatever this says (ClipsChildren). Popups, which draw in their own layer, are never clipped by their owner.
-    public bool ClipChildren { get; set; }
-
-    /// Where focus goes when it enters this scope (by navigation, or coming back to it) with nothing remembered: a descendant, or null (the default) for the first focusable in tree order. One that isn't a descendant is reported and ignored.
-    public Node? DefaultFocus { get; set; }
-
-    /// This node's own inline direction, or Inherit (the default) to take its parent's.
-    public Direction Direction { get; set; }
-
-    /// The inline direction this node lays out in: its own, or the nearest ancestor's, or left to right.
-    public Direction EffectiveDirection { get; }
-
-    /// The padding this node lays out with: its own Padding, else its look's, else none.
-    public Thickness EffectivePadding { get; }
-
-    /// The look this node shows: its own Style, else the theme's for its StyleSlot, else none. In no tree yet (Root) it has no theme, so only its own.
-    public StyleBox? EffectiveStyle { get; }
-
-    /// This node's own enabled switch; default true. A node is enabled (IsEnabled) only if it and every ancestor (through a popup's owner, for popup content) are: a disabled subtree still blocks the pointer where its Hit says, but none of its behaviours hears anything.
-    public bool Enabled { get; set; }
-
-    /// Whether this node is a focus scope: navigation searches inside it first, it remembers each user's last focus inside it, and NavEdge says what happens at its edge. Layer roots and popup content are scopes whatever this says.
-    public bool FocusScope { get; set; }
-
-    /// Whether this node can take focus, and whether a pointer press gives it focus. Default None.
-    public Focusable Focusable { get; set; }
-
-    /// The height rule. Default Fit.
-    public SizeSpec Height { get; set; }
-
-    /// Whether a pointer can hit this node: Children (the default) tests its children but never the node itself, Self makes it a target that blocks whatever is beneath, and None skips the whole subtree. Independent of paint and of Enabled; input reaches every ancestor of a target whatever theirs says.
-    public HitMode Hit { get; set; }
-
-    /// This node's id, unique within its root, which gives it out as the node joins.
-    public NodeId Id { get; }
-
-    /// The ink text in this node takes when it sets no colour of its own: from the nearest node up the parent chain, this node included, whose look gives ink (Ink), in that node's current state; null if none does, so the text's style colour applies. Popup content doesn't take its owner's.
-    public Color? InheritedInk { get; }
-
-    /// The text style text in this node takes when it sets none of its own: the nearest up the parent chain, this node included (TextStyle, or a look's Text), else the theme's. Popup content doesn't take its owner's. Refused in no tree yet, which has no theme.
-    public StyleText InheritedTextStyle { get; }
-
-    /// Whether this node and every ancestor are Enabled.
-    public bool IsEnabled { get; }
-
-    /// Whether a pointer is over this node, as input last resolved it: it is on the pointer's hit path, and no pointer interaction owned by something else is under way.
-    public bool IsHovered { get; }
-
-    /// Whether this node and all its ancestors were placed by the last layout, so its rectangles are current.
-    public bool IsPlaced { get; }
-
-    /// Whether this node is pressed: a pointer interaction it takes part in is under way with its pointer over the node, or a user holds Accept (a key or a gamepad's button) whose press one of its behaviours took. An assistive tech's click presses nothing.
-    public bool IsPressed { get; }
-
-    /// Whether this node was added by its parent's layout (Realize) rather than through the tree API.
-    public bool IsRealized { get; }
-
-    /// How this node measures and places its children, and the slots it keeps them in (Slots); null for a leaf, which takes no children. A layout is refused while the node has children it has no slot for, or whose LayoutParams it doesn't read: children are never moved between slots. Children the old layout realized are released with it.
-    public Layout? Layout { get; set; }
-
-    /// Parameters this node's parent's layout reads, such as a ParamsPin; null if the parent needs none. Parameters of a type the parent's layout doesn't read (ParamsType), or that it refuses, are refused when they are set on a child, when a child carrying them is added, and when the parent takes a layout that doesn't read them; a detached node takes any.
-    public ILayoutParams? LayoutParams { get; set; }
-
-    /// The largest height this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.
-    public float MaxHeight { get; set; }
-
-    /// The largest width this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.
-    public float MaxWidth { get; set; }
-
-    /// The smallest height this node takes, padding included. Default 0.
-    public float MinHeight { get; set; }
-
-    /// The smallest width this node takes, padding included. Default 0.
-    public float MinWidth { get; set; }
-
-    /// While this node is placed, everything painted beneath it on its surface is inert: no pointer reaches it, and a pointer anywhere outside this node's subtree (and whatever paints above it) is blocked. Usually set on a popup's content, for a dialog.
-    public bool Modal { get; set; }
-
-    /// What navigation does at this scope's edge. Default Stop.
-    public NavEdge NavEdge { get; set; }
-
-    /// Space between this node's edges and its content, or null (the default) for its look's (Padding), or none. Each side must be finite and non-negative.
-    public Thickness? Padding { get; set; }
-
-    /// The decoration painted behind this node's content and children, or null for none.
-    public Painter? Painter { get; set; }
-
-    /// The parent, or null for a detached node, a layer root, or a popup's content.
-    public Node? Parent { get; }
-
-    /// Which of its parent's slots this node sits in, or null while it has no parent.
-    public Slot? ParentSlot { get; }
-
-    /// The tree this node belongs to, for life, or null until it joins one: as it is added, with its subtree, under a node of that tree, takes in a node of that tree itself, is opened there as a popup, or by Join. A subtree is always of one root, or none.
-    public UiRoot? Root { get; }
-
-    /// What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (SemanticsOf). Changing it lays nothing out or paints nothing.
-    public Semantics? Semantics { get; set; }
-
-    /// Called by Update after layout, in tree order: on this node's first layout once set, and whenever its size, rounded to physical pixels, differs from the size last delivered. Writes made here (to nodes, or state a reactive layer rebuilds from) are laid out within the same Update. Reassigning it keeps what was last delivered, so a reactive layer setting a fresh delegate every run doesn't call it again; setting it from null starts over. An exception it throws is reported, and the rest are still called.
-    public Action<SizeChange>? SizeChanged { get; set; }
-
-    /// The slots this node keeps its children in: its layout's (Slots) as read when the layout was set, none without one.
-    public IReadOnlyList<Slot> Slots { get; }
-
-    /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in the root's logical units.
-    public Rect2F SnappedRect { get; }
-
-    /// This node's look, or null (the default) for the theme's look its StyleSlot names. A look is never inherited: each node shows its own. It paints beneath Painter, and gives the node's padding unless Padding is set.
-    public StyleBox? Style { get; set; }
-
-    /// Which of the theme's looks this node shows while Style is null. Default None.
-    public StyleSlot StyleSlot { get; set; }
-
-    /// The text style this node's subtree takes (text that sets none of its own), over its look's Text; null (the default) to take that, or its ancestors'.
-    public StyleText? TextStyle { get; set; }
-
-    /// What this node shows when a pointer rests on it, or null for nothing. A text tooltip is also its description to assistive tech, unless Semantics gives one. A tooltip shown when it changes goes, and the new one waits out the delay again. Touch shows no tooltips.
-    public Tooltip? Tooltip { get; set; }
-
-    /// The width rule. Default Fit.
-    public SizeSpec Width { get; set; }
-
-    /// How many of its parent's units one of this node's units is, 1 by default: CSS zoom. The node itself (its fixed sizes, min and max, padding, style box, painter and text) and its whole subtree lay out in units this many times the parent's, and are drawn, rasterized and hit at that scale, so text stays crisp at any zoom. Its Bounds are in the parent's units, its size observers hear its own; nested zooms multiply, and a popup takes its target's. Not for animation: each change lays out, and text is rasterized again at the new size. Refused on a layer's root. Finite and positive.
-    public float Zoom { get; set; }
-
-    /// Appends child, a detached node of the same tree or of none yet, to the one slot this node's layout has. Refused if it has none or several: name the slot with Add then.
-    public void Add(Node child);
-
-    /// Appends child, a detached node of the same tree or of none yet, to slot, one of this node's layout's slots.
-    public void Add(Slot slot, Node child);
-
-    /// The children in slot, one of this node's layout's slots.
-    public IReadOnlyList<Node> ChildrenIn(Slot slot);
-
-    /// Removes this node's own value of property, so it inherits again.
-    public void ClearInherited<T>(InheritedProperty<T> property);
-
-    /// A text dump of this subtree's layout state, for debugging.
-    public string DebugDump();
-
-    /// This node's value of property: its own, the nearest ancestor's, or the default.
-    public T GetInherited<T>(InheritedProperty<T> property);
-
-    /// Inserts child, a detached node of the same tree or of none yet, at index among the children in slot, one of this node's layout's slots. A slot that holds one child refuses a second.
-    public void Insert(Slot slot, int index, Node child);
-
-    /// Whether user's focus is on this node or inside it (through popup owners).
-    public bool IsFocusWithin(UiUser user);
-
-    /// Whether user's focus is on this node.
-    public bool IsFocused(UiUser user);
-
-    /// Moves child to index among the children in its slot.
-    public void Move(Node child, int index);
-
-    /// Where navigation in direction (Up, Down, Left or Right) goes from this node.
-    public NavNeighbor Neighbor(NavAction direction);
-
-    /// Removes child, which becomes detached and is out of layout at once. A child the layout realized can only be released by it.
-    public void Remove(Node child);
-
-    /// Sets property on this node, for it and every descendant that doesn't set its own.
-    public void SetInherited<T>(InheritedProperty<T> property, T value);
-
-    /// Overrides where navigation in direction goes from this node; Auto restores the spatial search.
-    public void SetNeighbor(NavAction direction, NavNeighbor neighbor);
 }
 
 /// A node's id: allocated by its UiRoot and never reused within it.
@@ -1208,7 +1015,7 @@ public readonly struct NodeId : IEquatable<NodeId>
 public sealed class PaintContext
 {
     /// The node being painted.
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// A box over rect of fill, its corners rounded to cornerRadius, with a border borderWidth wide inside its edge in border.
     public void Box(Rect2F rect, Color fill, float cornerRadius, float borderWidth, Color border);
@@ -1307,10 +1114,10 @@ public sealed class ParamsPin : IEquatable<ParamsPin>, ILayoutParams
 public readonly struct Pin : IEquatable<Pin>
 {
     /// One pin on one axis: the point at fraction Mine along the child (0 its start, 1 its end) sits at fraction Theirs along Target, plus Offset. A null target means the parent's content box. Fractions on the inline axis are logical, so they mirror in right-to-left content.
-    public Pin(float Mine, Node? Target, float Theirs, float Offset);
+    public Pin(float Mine, UiNode? Target, float Theirs, float Offset);
     public float Mine { get; set; }
     public float Offset { get; set; }
-    public Node? Target { get; set; }
+    public UiNode? Target { get; set; }
     public float Theirs { get; set; }
 }
 
@@ -1318,13 +1125,13 @@ public readonly struct Pin : IEquatable<Pin>
 public readonly struct Placement : IEquatable<Placement>
 {
     /// Where a popup goes: on Side of Target, aligned along that side by Align. Offset is the gap from the target and a shift along it: for Top and Bottom, y is the gap and x shifts inline (toward the target's end); for Start and End, x is the gap and y shifts down. With Flip, it moves to the opposite side when that overflows the safe area less; with Clamp, it is then pushed inside the safe area.
-    public Placement(Node Target, PlacementSide Side, Align Align, Vector2F Offset, bool Flip, bool Clamp);
+    public Placement(UiNode Target, PlacementSide Side, Align Align, Vector2F Offset, bool Flip, bool Clamp);
     public Align Align { get; set; }
     public bool Clamp { get; set; }
     public bool Flip { get; set; }
     public Vector2F Offset { get; set; }
     public PlacementSide Side { get; set; }
-    public Node Target { get; set; }
+    public UiNode Target { get; set; }
 }
 
 /// Which side of its target a popup goes on. Start and End are logical, following the target's direction.
@@ -1372,7 +1179,7 @@ public sealed class PointerCapture
     public InputBehavior? Fallback { get; set; }
 
     /// The node that claimed.
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// Whether the interaction survives its node or behaviour leaving. Default false.
     public bool OutlivesNode { get; set; }
@@ -1382,11 +1189,11 @@ public sealed class PointerCapture
 /// An interaction ending for one participant.
 public sealed class PointerEnd
 {
-    /// Whether the pointer was over Node at the end (on its hit path). A button activates on a Released end that is inside.
+    /// Whether the pointer was over UiNode at the end (on its hit path). A button activates on a Released end that is inside.
     public bool Inside { get; }
 
     /// The participant's node; null once an OutlivesNode capture's node has gone.
-    public Node? Node { get; }
+    public UiNode? Node { get; }
     public Pointer Pointer { get; }
 
     /// The pointer's last position, in surface pixels.
@@ -1430,12 +1237,12 @@ public sealed class PointerMotion
     /// True when this is a move within an interaction the behaviour takes part in; false for a move merely over its node.
     public bool Interaction { get; }
 
-    /// In Node's logical coordinates from the top-left it is drawn at; surface pixels once the node has gone.
+    /// In UiNode's logical coordinates from the top-left it is drawn at; surface pixels once the node has gone.
     public Vector2F LocalPosition { get; }
     public KeyModifiers Modifiers { get; }
 
     /// The node whose behaviour this is for; null once an OutlivesNode capture's node has gone.
-    public Node? Node { get; }
+    public UiNode? Node { get; }
     public Pointer Pointer { get; }
 
     /// Surface pixels.
@@ -1453,19 +1260,19 @@ public sealed class PointerPress
     /// 1 for a single press; 2, 3 and on for presses on the same target in quick succession, close together.
     public int ClickCount { get; }
 
-    /// Where the pointer is in Node's logical coordinates, from the top-left it is drawn at.
+    /// Where the pointer is in UiNode's logical coordinates, from the top-left it is drawn at.
     public Vector2F LocalPosition { get; }
     public KeyModifiers Modifiers { get; }
 
     /// The node whose behaviour this copy is for.
-    public Node Node { get; }
+    public UiNode Node { get; }
     public Pointer Pointer { get; }
 
     /// Where the pointer is, in surface pixels.
     public Vector2F Position { get; }
 
     /// The node the press hit.
-    public Node Target { get; }
+    public UiNode Target { get; }
 
     /// Takes the interaction outright: every other participant ends with Claimed, and no later behaviour sees this press. Only during the press's own dispatch.
     public PointerCapture Claim();
@@ -1478,7 +1285,7 @@ public sealed class PointerPress
 public sealed class Popup
 {
     /// The popup's content node, whose size is measured from its rules and capped by the safe area.
-    public Node Content { get; }
+    public UiNode Content { get; }
 
     /// Whether it is open: true from Open until Close, after which this popup never opens again.
     public bool IsOpen { get; }
@@ -1490,7 +1297,7 @@ public sealed class Popup
     public Func<Pointer, bool>? OutsidePress { get; set; }
 
     /// The node the popup logically belongs to.
-    public Node Owner { get; }
+    public UiNode Owner { get; }
 
     /// How the popup is placed; resolved again on every layout, so it follows its target.
     public Placement Placement { get; set; }
@@ -1506,7 +1313,7 @@ public sealed class RadioGroup<T>
     public Axis Axis { get; set; }
 
     /// The node the group is bound to, once RadioGroup has bound it.
-    public Node? Node { get; }
+    public UiNode? Node { get; }
 
     /// The value chosen, which the user changes by choosing a button and the app may set too. A value no button has checks none.
     public UserValue<T> Value { get; }
@@ -1538,7 +1345,7 @@ public sealed class SemanticNode
     public string Name { get; }
 
     /// The UI node, or null for the tree's root, which stands for the surface.
-    public Node? Node { get; }
+    public UiNode? Node { get; }
     public SemanticNode? Parent { get; }
     public SemanticRange? Range { get; }
     public SemanticRole Role { get; }
@@ -1566,7 +1373,7 @@ public sealed class SemanticRequest
 {
     public SemanticAction Action { get; }
     public bool IsUsed { get; }
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// A range's new value, for SetValue on a range.
     public double Number { get; }
@@ -1956,7 +1763,7 @@ public sealed class TextEntry
     public TextEntryKind Kind { get; }
 
     /// The node being edited.
-    public Node Node { get; }
+    public UiNode Node { get; }
     public TextPreeditEventData Preedit { get; }
     public UiUser User { get; }
 }
@@ -2055,13 +1862,13 @@ public readonly struct Thickness : IEquatable<Thickness>
 public sealed class Tooltip : IEquatable<Tooltip>
 {
     /// A tooltip showing what content builds, a detached node, each time it shows.
-    public Tooltip(Func<Node> content);
+    public Tooltip(Func<UiNode> content);
 
     /// A tooltip showing text, wrapped at the theme's tooltip width.
     public Tooltip(string text);
 
     /// What builds the content, or null for text.
-    public Func<Node>? Content { get; }
+    public Func<UiNode>? Content { get; }
 
     /// The text shown, or null for built content.
     public string? Text { get; }
@@ -2120,7 +1927,7 @@ public sealed class UiInput
     public InputResult Navigate(UiUser user, NavAction action, NavPhase phase, bool cancelled);
 
     /// Does what assistive tech asks of node, as the primary user: what a platform reports, and what tests use to act as a screen reader would. Focus moves focus there (Assistive); ScrollIntoView scrolls it into view; Click is Accept, focusing the node first if it can take focus, then pressed and released on the way Accept goes from a focused node, so a handler on an ancestor hears it, without disturbing a key the user holds; the rest go to the node's behaviours (Assist), with number or text for SetValue. A request for a node that has gone, been disabled or gone under a modal is dropped, since assistive tech acts on a tree a frame old.
-    public void Perform(Node node, SemanticAction action, double? number = null, string? text = null);
+    public void Perform(UiNode node, SemanticAction action, double? number = null, string? text = null);
 
     /// A button went down or up at position. cancelled marks a release the user didn't make (focus loss), which ends the interaction for everyone in it without activating anything.
     public InputResult PointerButton(UiSurface surface, Pointer pointer, MouseButton button, bool pressed, bool cancelled, Vector2F position, KeyModifiers modifiers);
@@ -2157,6 +1964,199 @@ public sealed class UiInput
 
     /// The wheel turned delta notches over position: it bubbles up the hit path until a behaviour uses it (a scroll view that can still scroll that way). Over the UI it is the UI's whether or not anything used it, so a list's end never scrolls the world behind it.
     public InputResult Wheel(UiSurface surface, Pointer pointer, Vector2F delta, Vector2F position, KeyModifiers modifiers);
+}
+
+/// An element of the retained UI tree. There is one node type: behaviour attaches as a Layout strategy, and widgets are compositions of nodes. A new node is in no tree: it joins a UiRoot (Root) as it first goes into one, and belongs to it for life.
+public sealed class UiNode
+{
+    /// A node in no tree yet, with every property at its default.
+    public UiNode();
+
+    /// This node's rectangle relative to the root's top-left corner (its Origin on the surface), in the root's logical units whatever the zooms between, as of the last layout. Refused while a layout is measuring.
+    public Rect2F AbsoluteRect { get; }
+
+    /// Where this node sits within the space its parent gives it on the block axis, when it doesn't fill it. Default Start.
+    public Align AlignBlock { get; set; }
+
+    /// Where this node sits within the space its parent gives it on the inline axis, when it doesn't fill it. Default Start.
+    public Align AlignInline { get; set; }
+
+    /// The input behaviours attached to this node, each its own participant, run in list order after the layout's own (Behavior). Null is refused. Removing a behaviour ends any interaction it is in (Removed).
+    public IList<InputBehavior> Behaviors { get; }
+
+    /// This node's rectangle relative to its parent's top-left corner, in the parent's units (so its size is this node's own times its Zoom), as of the last layout. Refused while a layout is measuring.
+    public Rect2F Bounds { get; }
+
+    /// Every child, including any the layout realized: each of the layout's slots in its order (Slots), and each slot's children in theirs. Children paint in this order and are hit in reverse.
+    public IReadOnlyList<UiNode> Children { get; }
+
+    /// Whether this node's descendants are clipped to its rectangle when drawn. Scroll viewports clip whatever this says (ClipsChildren). Popups, which draw in their own layer, are never clipped by their owner.
+    public bool ClipChildren { get; set; }
+
+    /// Where focus goes when it enters this scope (by navigation, or coming back to it) with nothing remembered: a descendant, or null (the default) for the first focusable in tree order. One that isn't a descendant is reported and ignored.
+    public UiNode? DefaultFocus { get; set; }
+
+    /// This node's own inline direction, or Inherit (the default) to take its parent's.
+    public Direction Direction { get; set; }
+
+    /// The inline direction this node lays out in: its own, or the nearest ancestor's, or left to right.
+    public Direction EffectiveDirection { get; }
+
+    /// The padding this node lays out with: its own Padding, else its look's, else none.
+    public Thickness EffectivePadding { get; }
+
+    /// The look this node shows: its own Style, else the theme's for its StyleSlot, else none. In no tree yet (Root) it has no theme, so only its own.
+    public StyleBox? EffectiveStyle { get; }
+
+    /// This node's own enabled switch; default true. A node is enabled (IsEnabled) only if it and every ancestor (through a popup's owner, for popup content) are: a disabled subtree still blocks the pointer where its Hit says, but none of its behaviours hears anything.
+    public bool Enabled { get; set; }
+
+    /// Whether this node is a focus scope: navigation searches inside it first, it remembers each user's last focus inside it, and NavEdge says what happens at its edge. Layer roots and popup content are scopes whatever this says.
+    public bool FocusScope { get; set; }
+
+    /// Whether this node can take focus, and whether a pointer press gives it focus. Default None.
+    public Focusable Focusable { get; set; }
+
+    /// The height rule. Default Fit.
+    public SizeSpec Height { get; set; }
+
+    /// Whether a pointer can hit this node: Children (the default) tests its children but never the node itself, Self makes it a target that blocks whatever is beneath, and None skips the whole subtree. Independent of paint and of Enabled; input reaches every ancestor of a target whatever theirs says.
+    public HitMode Hit { get; set; }
+
+    /// This node's id, unique within its root, which gives it out as the node joins.
+    public NodeId Id { get; }
+
+    /// The ink text in this node takes when it sets no colour of its own: from the nearest node up the parent chain, this node included, whose look gives ink (Ink), in that node's current state; null if none does, so the text's style colour applies. Popup content doesn't take its owner's.
+    public Color? InheritedInk { get; }
+
+    /// The text style text in this node takes when it sets none of its own: the nearest up the parent chain, this node included (TextStyle, or a look's Text), else the theme's. Popup content doesn't take its owner's. Refused in no tree yet, which has no theme.
+    public StyleText InheritedTextStyle { get; }
+
+    /// Whether this node and every ancestor are Enabled.
+    public bool IsEnabled { get; }
+
+    /// Whether a pointer is over this node, as input last resolved it: it is on the pointer's hit path, and no pointer interaction owned by something else is under way.
+    public bool IsHovered { get; }
+
+    /// Whether this node and all its ancestors were placed by the last layout, so its rectangles are current.
+    public bool IsPlaced { get; }
+
+    /// Whether this node is pressed: a pointer interaction it takes part in is under way with its pointer over the node, or a user holds Accept (a key or a gamepad's button) whose press one of its behaviours took. An assistive tech's click presses nothing.
+    public bool IsPressed { get; }
+
+    /// Whether this node was added by its parent's layout (Realize) rather than through the tree API.
+    public bool IsRealized { get; }
+
+    /// How this node measures and places its children, and the slots it keeps them in (Slots); null for a leaf, which takes no children. A layout is refused while the node has children it has no slot for, or whose LayoutParams it doesn't read: children are never moved between slots. Children the old layout realized are released with it.
+    public Layout? Layout { get; set; }
+
+    /// Parameters this node's parent's layout reads, such as a ParamsPin; null if the parent needs none. Parameters of a type the parent's layout doesn't read (ParamsType), or that it refuses, are refused when they are set on a child, when a child carrying them is added, and when the parent takes a layout that doesn't read them; a detached node takes any.
+    public ILayoutParams? LayoutParams { get; set; }
+
+    /// The largest height this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.
+    public float MaxHeight { get; set; }
+
+    /// The largest width this node takes, padding included; it beats a measured minimum, and the content clips. Default unbounded.
+    public float MaxWidth { get; set; }
+
+    /// The smallest height this node takes, padding included. Default 0.
+    public float MinHeight { get; set; }
+
+    /// The smallest width this node takes, padding included. Default 0.
+    public float MinWidth { get; set; }
+
+    /// While this node is placed, everything painted beneath it on its surface is inert: no pointer reaches it, and a pointer anywhere outside this node's subtree (and whatever paints above it) is blocked. Usually set on a popup's content, for a dialog.
+    public bool Modal { get; set; }
+
+    /// What navigation does at this scope's edge. Default Stop.
+    public NavEdge NavEdge { get; set; }
+
+    /// Space between this node's edges and its content, or null (the default) for its look's (Padding), or none. Each side must be finite and non-negative.
+    public Thickness? Padding { get; set; }
+
+    /// The decoration painted behind this node's content and children, or null for none.
+    public Painter? Painter { get; set; }
+
+    /// The parent, or null for a detached node, a layer root, or a popup's content.
+    public UiNode? Parent { get; }
+
+    /// Which of its parent's slots this node sits in, or null while it has no parent.
+    public Slot? ParentSlot { get; }
+
+    /// The tree this node belongs to, for life, or null until it joins one: as it is added, with its subtree, under a node of that tree, takes in a node of that tree itself, is opened there as a popup, or by Join. A subtree is always of one root, or none.
+    public UiRoot? Root { get; }
+
+    /// What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (SemanticsOf). Changing it lays nothing out or paints nothing.
+    public Semantics? Semantics { get; set; }
+
+    /// Called by Update after layout, in tree order: on this node's first layout once set, and whenever its size, rounded to physical pixels, differs from the size last delivered. Writes made here (to nodes, or state a reactive layer rebuilds from) are laid out within the same Update. Reassigning it keeps what was last delivered, so a reactive layer setting a fresh delegate every run doesn't call it again; setting it from null starts over. An exception it throws is reported, and the rest are still called.
+    public Action<SizeChange>? SizeChanged { get; set; }
+
+    /// The slots this node keeps its children in: its layout's (Slots) as read when the layout was set, none without one.
+    public IReadOnlyList<Slot> Slots { get; }
+
+    /// AbsoluteRect with each edge rounded to the nearest physical pixel at Scale, so adjacent nodes share edges exactly. Still in the root's logical units.
+    public Rect2F SnappedRect { get; }
+
+    /// This node's look, or null (the default) for the theme's look its StyleSlot names. A look is never inherited: each node shows its own. It paints beneath Painter, and gives the node's padding unless Padding is set.
+    public StyleBox? Style { get; set; }
+
+    /// Which of the theme's looks this node shows while Style is null. Default None.
+    public StyleSlot StyleSlot { get; set; }
+
+    /// The text style this node's subtree takes (text that sets none of its own), over its look's Text; null (the default) to take that, or its ancestors'.
+    public StyleText? TextStyle { get; set; }
+
+    /// What this node shows when a pointer rests on it, or null for nothing. A text tooltip is also its description to assistive tech, unless Semantics gives one. A tooltip shown when it changes goes, and the new one waits out the delay again. Touch shows no tooltips.
+    public Tooltip? Tooltip { get; set; }
+
+    /// The width rule. Default Fit.
+    public SizeSpec Width { get; set; }
+
+    /// How many of its parent's units one of this node's units is, 1 by default: CSS zoom. The node itself (its fixed sizes, min and max, padding, style box, painter and text) and its whole subtree lay out in units this many times the parent's, and are drawn, rasterized and hit at that scale, so text stays crisp at any zoom. Its Bounds are in the parent's units, its size observers hear its own; nested zooms multiply, and a popup takes its target's. Not for animation: each change lays out, and text is rasterized again at the new size. Refused on a layer's root. Finite and positive.
+    public float Zoom { get; set; }
+
+    /// Appends child, a detached node of the same tree or of none yet, to slot, one of this node's layout's slots.
+    public void Add(Slot slot, UiNode child);
+
+    /// Appends child, a detached node of the same tree or of none yet, to the one slot this node's layout has. Refused if it has none or several: name the slot with Add then.
+    public void Add(UiNode child);
+
+    /// The children in slot, one of this node's layout's slots.
+    public IReadOnlyList<UiNode> ChildrenIn(Slot slot);
+
+    /// Removes this node's own value of property, so it inherits again.
+    public void ClearInherited<T>(InheritedProperty<T> property);
+
+    /// A text dump of this subtree's layout state, for debugging.
+    public string DebugDump();
+
+    /// This node's value of property: its own, the nearest ancestor's, or the default.
+    public T GetInherited<T>(InheritedProperty<T> property);
+
+    /// Inserts child, a detached node of the same tree or of none yet, at index among the children in slot, one of this node's layout's slots. A slot that holds one child refuses a second.
+    public void Insert(Slot slot, int index, UiNode child);
+
+    /// Whether user's focus is on this node or inside it (through popup owners).
+    public bool IsFocusWithin(UiUser user);
+
+    /// Whether user's focus is on this node.
+    public bool IsFocused(UiUser user);
+
+    /// Moves child to index among the children in its slot.
+    public void Move(UiNode child, int index);
+
+    /// Where navigation in direction (Up, Down, Left or Right) goes from this node.
+    public NavNeighbor Neighbor(NavAction direction);
+
+    /// Removes child, which becomes detached and is out of layout at once. A child the layout realized can only be released by it.
+    public void Remove(UiNode child);
+
+    /// Sets property on this node, for it and every descendant that doesn't set its own.
+    public void SetInherited<T>(InheritedProperty<T> property, T value);
+
+    /// Overrides where navigation in direction goes from this node; Auto restores the spatial search.
+    public void SetNeighbor(NavAction direction, NavNeighbor neighbor);
 }
 
 /// Draws UiRoots with an RHL Renderer. Each Draw is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Its GPU objects go with its renderer; disposing it lets go of them sooner. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.
@@ -2209,7 +2209,7 @@ public sealed class UiRoot
     public Layer AddLayer(string name);
 
     /// Makes node and its subtree this tree's, for life, without adding it anywhere: from then on it shows this root's theme, and a style naming a font family this root lacks is refused as it's set. Adding a node, or opening it as a popup, does this itself. A subtree holding a node of another root, or a style this root can't show, is refused, joining none of it. A node already this tree's stays as it is.
-    public void Join(Node node);
+    public void Join(UiNode node);
 
     /// Brings layout up to date (UpdateLayout), then repaints every node whose draw list is stale (see Painter and Paint). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.
     public void Paint();
@@ -2238,13 +2238,13 @@ public sealed class UiUser
     public KeyBindings Bindings { get; }
 
     /// The node this user is editing text in, or null. Editing needs focus, but focus doesn't mean editing: a text field a gamepad user arrows onto is focused, and starts editing on Accept. Input ends a session the user can't go on with (the node lost the user's focus, left, was disabled or went under a modal), keeping the user's work.
-    public Node? Editing { get; }
+    public UiNode? Editing { get; }
 
     /// Whether this user's focus should be shown: set by keys and navigation, cleared by a pointer press or a pointer moving a little. Styles draw the focus ring only while it is.
     public bool FocusVisible { get; }
 
     /// The node this user's keys and navigation go to; null for none. Input repairs it at every call: a focused node that leaves, is disabled or goes under a modal loses focus, and a navigation layer with anything focusable always holds it (its scope's remembered node, then its DefaultFocus, then its first focusable).
-    public Node? Focused { get; }
+    public UiNode? Focused { get; }
 
     /// 0 for the primary user, then in the order users were added.
     public int Index { get; }
@@ -2256,13 +2256,13 @@ public sealed class UiUser
     public Pointer AddPointer(PointerKind kind);
 
     /// Starts this user editing node, focusing it (ending any other editing this user had, kept). The user must have a text source (TypesText), and the node must be able to take focus and not be another user's to edit. A text field calls it itself on a press, Accept, Tab or typing.
-    public void BeginEditing(Node node);
+    public void BeginEditing(UiNode node);
 
     /// Ends this user's editing, if any: commit keeps their work, false withdraws it.
     public void EndEditing(bool commit);
 
     /// Moves this user's focus to node, or clears it (null). The node must be placed in a root attached to this context, enabled, focusable and not under a modal. Called from a behaviour, it applies when the input call is done.
-    public void Focus(Node? node);
+    public void Focus(UiNode? node);
 
     /// Tells the platform's text input that the edited text was replaced from code, which resets its IME, so a composition in flight never lands in the new text. A text field calls it when the app sets its text while it is being edited.
     public void RestartTextInput();
@@ -2336,7 +2336,7 @@ public sealed class WheelTurn
     public KeyModifiers Modifiers { get; }
 
     /// The node whose behaviour this is for.
-    public Node Node { get; }
+    public UiNode Node { get; }
     public Pointer Pointer { get; }
 
     /// Surface pixels.
@@ -2346,34 +2346,34 @@ public sealed class WheelTurn
     public void Use();
 }
 
-/// Factories for the basic widgets. A widget is a plain Node set up for its part: its look (a StyleSlot, so it follows the root's theme unless given a Style), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as InputButton). Content is the caller's: give the node a layout, then add children to its slots, as for any node. Sizing, placement and look overrides are the caller's too, and a factory leaves them at the bare node's defaults, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.
+/// Factories for the basic widgets. A widget is a plain UiNode set up for its part: its look (a StyleSlot, so it follows the root's theme unless given a Style), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as InputButton). Content is the caller's: give the node a layout, then add children to its slots, as for any node. Sizing, placement and look overrides are the caller's too, and a factory leaves them at the bare node's defaults, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.
 public static class Widgets
 {
     /// A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that input makes activate. Give it a layout, then content as children (a label, an icon, anything).
-    public static Node Button(InputButton input);
+    public static UiNode Button(InputButton input);
 
     /// A check box: a node laid out by check (an indicator, then the node's one child as its label) in the theme's check box look, that a pointer hits, navigation can focus, and assistive tech sees as a check box named from its content.
-    public static Node CheckBox(LayoutCheck check);
+    public static UiNode CheckBox(LayoutCheck check);
 
     /// A dropdown: a node laid out by dropdown in the theme's dropdown look, that a pointer hits and navigation can focus.
-    public static Node Dropdown<T>(LayoutDropdown<T> dropdown);
+    public static UiNode Dropdown<T>(LayoutDropdown<T> dropdown);
 
     /// A label: text in the text style it inherits (its parent's, such as its button's, else the theme's).
-    public static Node Label(string text);
+    public static UiNode Label(string text);
 
     /// A panel: a node in the theme's panel look, which a pointer passes through.
-    public static Node Panel();
+    public static UiNode Panel();
 
     /// A progress bar: a node laid out by progress, which a pointer passes through.
-    public static Node Progress(LayoutProgress progress);
+    public static UiNode Progress(LayoutProgress progress);
 
     /// A radio button: a node laid out by radio (an indicator, then the node's one child as its label) in the theme's radio look, that a pointer hits, navigation can focus, and assistive tech sees as a radio button named from its content. Put it inside its group's node.
-    public static Node Radio<T>(LayoutRadio<T> radio);
+    public static UiNode Radio<T>(LayoutRadio<T> radio);
 
     /// A radio group: a node group is bound to (a group binds to one node), whose radio buttons (Radio) go inside it, laid out as the caller likes. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
-    public static Node RadioGroup<T>(RadioGroup<T> group);
+    public static UiNode RadioGroup<T>(RadioGroup<T> group);
 
     /// A slider: a node laid out by slider in the theme's slider look, that a pointer hits, navigation can focus, and assistive tech sees as a slider.
-    public static Node Slider(LayoutSlider slider);
+    public static UiNode Slider(LayoutSlider slider);
 }
 ```

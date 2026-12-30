@@ -6,19 +6,19 @@ using System.Runtime.CompilerServices;
 namespace Buckminster.Ui;
 
 /// <summary>A leaf the builder made this run (a label, a slider): takes modifiers (<see cref="UiModifiers"/>), and gives its node for reading. It lasts only for the run.</summary>
-public readonly ref struct UiNode : IUiModifiable
+public readonly ref struct UiLeaf : IUiModifiable
 {
     private readonly UiBuilder builder;
     private readonly UiTarget target;
 
-    internal UiNode(UiBuilder builder, UiTarget target)
+    internal UiLeaf(UiBuilder builder, UiTarget target)
     {
         this.builder = builder;
         this.target = target;
     }
 
     /// <summary>The node, for reading, and for naming it to a later call (a popup's owner). Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.</summary>
-    public Node Node
+    public UiNode Node
     {
         get
         {
@@ -37,7 +37,7 @@ public readonly ref struct UiNode : IUiModifiable
     }
 }
 
-/// <summary>An open container's content, or a popup's: the calls made before it is disposed go inside <see cref="Node"/>. Open it with <c>using</c>. It takes modifiers (<see cref="UiModifiers"/>) for the container's node.</summary>
+/// <summary>An open container's content, or a popup's: the calls made before it is disposed go inside <see cref="UiNode"/>. Open it with <c>using</c>. It takes modifiers (<see cref="UiModifiers"/>) for the container's node.</summary>
 public readonly ref struct UiScope : IUiModifiable
 {
     private readonly UiBuilder builder;
@@ -52,7 +52,7 @@ public readonly ref struct UiScope : IUiModifiable
     }
 
     /// <summary>The node of the widget that opened the scope, for reading; a composite's content may go into a node beneath it. Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.</summary>
-    public Node Node
+    public UiNode Node
     {
         get
         {
@@ -83,7 +83,7 @@ public readonly ref struct UiLayerScope
     private readonly UiBuilder builder;
     private readonly int depth;
 
-    internal UiLayerScope(UiBuilder builder, int depth, Node node)
+    internal UiLayerScope(UiBuilder builder, int depth, UiNode node)
     {
         this.builder = builder;
         this.depth = depth;
@@ -91,7 +91,7 @@ public readonly ref struct UiLayerScope
     }
 
     /// <summary>The layer's root, whose layout is the app's.</summary>
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// <summary>Closes the scope.</summary>
     public void Dispose()
@@ -261,14 +261,14 @@ public sealed partial class UiBuilder
     }
 
     /// <summary>A popup in <paramref name="layer"/>, belonging to <paramref name="owner"/> and placed by <paramref name="placement"/>: open while this call keeps happening, closed when it stops. Its content (a panel stacking what's built inside) is made with it. It opens, and takes a new placement, once the run is done, so its owner and target may be built in the same run. <paramref name="outsidePress"/> hears presses outside it (<see cref="Popup.OutsidePress"/>), where an app usually closes it by no longer building it.</summary>
-    public UiScope Popup(Layer layer, Node owner, Placement placement, Func<Pointer, bool>? outsidePress = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiScope Popup(Layer layer, UiNode owner, Placement placement, Func<Pointer, bool>? outsidePress = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiSite site = new UiSite(file, line);
         UiEntry? entry = Visit(site);
         UiPopupGroup? group = entry as UiPopupGroup;
         if (group == null)
         {
-            Node content = Widgets.Panel();
+            UiNode content = Widgets.Panel();
             Root.Join(content);
             content.Layout = new LayoutStack(Axis.Vertical);
             reactive.Made(content);
@@ -295,7 +295,7 @@ public sealed partial class UiBuilder
 
     // ---------- Widgets
 
-    /// <summary>A widget: the node <paramref name="create"/> makes from <paramref name="args"/> the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on <see cref="UiBuilder"/> that calls this, forwarding its own caller's <paramref name="file"/> and <paramref name="line"/> (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns <see cref="UiWidget{TState}.Leaf"/> or a scope from <see cref="UiWidget{TState}.Open(object?)"/> (or, for a composite, <see cref="UiWidget{TState}.Open(object?, Node, Slot)"/>); it builds nothing else, and UI made of several builder calls is a component. A different <paramref name="create"/> at the same place makes a new node. If the state is <see cref="IDisposable"/>, it is disposed when the node leaves the build.</summary>
+    /// <summary>A widget: the node <paramref name="create"/> makes from <paramref name="args"/> the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on <see cref="UiBuilder"/> that calls this, forwarding its own caller's <paramref name="file"/> and <paramref name="line"/> (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns <see cref="UiWidget{TState}.Leaf"/> or a scope from <see cref="UiWidget{TState}.Open(object?)"/> (or, for a composite, <see cref="UiWidget{TState}.Open(object?, UiNode, Slot)"/>); it builds nothing else, and UI made of several builder calls is a component. A different <paramref name="create"/> at the same place makes a new node. If the state is <see cref="IDisposable"/>, it is disposed when the node leaves the build.</summary>
     public UiWidget<TState> Widget<TArgs, TState>(scoped in TArgs args, UiCreate<TArgs, TState> create, string file, int line) where TState : class
     {
         ArgumentNullException.ThrowIfNull(create);
@@ -355,7 +355,7 @@ public sealed partial class UiBuilder
                 CheckStatic(mustBeStatic, "a widget's create function");
             }
             UiWidgetContext context = new UiWidgetContext(this);
-            (Node node, TState state) = create(context, in args);
+            (UiNode node, TState state) = create(context, in args);
             if (node == null || state == null)
             {
                 throw new InvalidOperationException($"UI reactive: the create function of the widget at {site} returned no node or no state.");
@@ -392,10 +392,10 @@ public sealed partial class UiBuilder
     }
 
     // A widget that is a leaf this run has no content: any it had goes.
-    internal UiNode LeafOf(UiNodeEntry entry)
+    internal UiLeaf LeafOf(UiNodeEntry entry)
     {
         entry.DisposeContents(reactive);
-        return new UiNode(this, entry.Target);
+        return new UiLeaf(this, entry.Target);
     }
 
     internal void AfterHandler()
@@ -494,7 +494,7 @@ public sealed partial class UiBuilder
         return null;
     }
 
-    private UiNodeEntry AddNode(UiSite site, UiEntry? old, object kind, Node node, object state)
+    private UiNodeEntry AddNode(UiSite site, UiEntry? old, object kind, UiNode node, object state)
     {
         UiNodeEntry entry = new UiNodeEntry(kind, node, state) { Site = site, Run = run };
         Place(old, entry);
@@ -503,7 +503,7 @@ public sealed partial class UiBuilder
     }
 
     // Puts node next in the current frame, and among the top-level nodes of every group entered at that frame.
-    private void Emit(Node node)
+    private void Emit(UiNode node)
     {
         UiFrame frame = frames[^1] ?? throw new InvalidOperationException("UI reactive: a node was built outside every layer; open one first (using (ui.Layer(layer))).");
         frame.Children.Add(node);
@@ -520,12 +520,12 @@ public sealed partial class UiBuilder
     }
 
     // Opens a scope of entry's content built into slot of into, entry's node or a node beneath it, once a run.
-    internal UiScope OpenContent(UiNodeEntry entry, object? enclosing, Node into, Slot slot)
+    internal UiScope OpenContent(UiNodeEntry entry, object? enclosing, UiNode into, Slot slot)
     {
         CheckRunning();
         ArgumentNullException.ThrowIfNull(into);
         ArgumentNullException.ThrowIfNull(slot);
-        Node? walk = into;
+        UiNode? walk = into;
         while (walk != null && walk != entry.Node)
         {
             walk = walk.Parent;
@@ -561,7 +561,7 @@ public sealed partial class UiBuilder
     }
 
     // Opens the frame of parent's slot with group as its scope, returning the scope's depth.
-    private int OpenFrame(Node parent, Slot slot, UiGroup group)
+    private int OpenFrame(UiNode parent, Slot slot, UiGroup group)
     {
         frames.Add(reactive.FrameFor(parent, slot));
         Enter(group);
@@ -570,7 +570,7 @@ public sealed partial class UiBuilder
     }
 
     // The one slot of node's layout, which what's built inside goes into: a node opened at site, or a layer's root.
-    private static Slot OnlySlot(Node node, UiSite? site)
+    private static Slot OnlySlot(UiNode node, UiSite? site)
     {
         IReadOnlyList<Slot> slots = node.Slots;
         if (slots.Count != 1)
@@ -581,7 +581,7 @@ public sealed partial class UiBuilder
     }
 
     // The slot of into's layout named as `slot` is, which says whether it holds a list; refused here, rather than when the run reconciles, if it has none.
-    private static Slot DeclaredSlot(Node into, Slot slot)
+    private static Slot DeclaredSlot(UiNode into, Slot slot)
     {
         IReadOnlyList<Slot> slots = into.Slots;
         for (int i = 0; i < slots.Count; i++)
@@ -656,7 +656,7 @@ public sealed partial class UiBuilder
     {
         if (group.Failing)
         {
-            foreach (Node kept in group.Fragment)
+            foreach (UiNode kept in group.Fragment)
             {
                 // A node taken down earlier in this run (a nested scope that finished, a different call at its place) is gone, not kept.
                 if (reactive.IsMade(kept) && !group.Emitting.Contains(kept))

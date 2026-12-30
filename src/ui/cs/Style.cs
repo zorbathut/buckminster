@@ -6,7 +6,7 @@ namespace Buckminster.Ui;
 
 // Style types are immutable records with a no-argument constructor and init members, holding only data (fonts are named, never held), and check nothing as they are built: a data layer that builds them without running a constructor (Dec) must produce exactly what code does. Validation runs where both meet a root: when a theme is assigned to it (Theme.Validate) and when a style is set on one of its nodes, or on a layout already attached to one. A family is checked against the root's fonts at that point; one a later change of fonts no longer has fails that text's layout, reported.
 
-/// <summary>How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (<see cref="Node.TextStyle"/>, or a <see cref="StyleBox.Text"/>), else the theme's <see cref="Theme.Text"/>; popup content starts again from the theme rather than taking its owner's.</summary>
+/// <summary>How text is set: its font, size, weight and colour. Text takes a style from its own layout, else from the nearest node up its parent chain that sets one (<see cref="UiNode.TextStyle"/>, or a <see cref="StyleBox.Text"/>), else the theme's <see cref="Theme.Text"/>; popup content starts again from the theme rather than taking its owner's.</summary>
 public sealed record class StyleText
 {
     /// <summary>The font family's own name, registered in the root's <see cref="UiRoot.Fonts"/>; null for the library's default font.</summary>
@@ -78,10 +78,10 @@ public sealed record class StyleLook
     }
 }
 
-/// <summary>A node's look (<see cref="Node.Style"/>): its padding, a box per interaction state, a focus ring, and the text style its subtree takes. The box changes with the node's state (disabled, then pressed, then hovered, then normal, the first that applies), field by field over <see cref="Normal"/>; padding and text never change with state, so a state change only repaints.</summary>
+/// <summary>A node's look (<see cref="UiNode.Style"/>): its padding, a box per interaction state, a focus ring, and the text style its subtree takes. The box changes with the node's state (disabled, then pressed, then hovered, then normal, the first that applies), field by field over <see cref="Normal"/>; padding and text never change with state, so a state change only repaints.</summary>
 public sealed record class StyleBox
 {
-    /// <summary>Space between the node's edges and its content, unless the node sets its own <see cref="Node.Padding"/>.</summary>
+    /// <summary>Space between the node's edges and its content, unless the node sets its own <see cref="UiNode.Padding"/>.</summary>
     public Thickness Padding { get; init; }
 
     /// <summary>The look with no state applying.</summary>
@@ -90,16 +90,16 @@ public sealed record class StyleBox
     /// <summary>Overrides while a pointer hovers the node.</summary>
     public StyleLook? Hovered { get; init; }
 
-    /// <summary>Overrides while the node is pressed, by a pointer or a held Accept (<see cref="Node.IsPressed"/>).</summary>
+    /// <summary>Overrides while the node is pressed, by a pointer or a held Accept (<see cref="UiNode.IsPressed"/>).</summary>
     public StyleLook? Pressed { get; init; }
 
-    /// <summary>Overrides while the node isn't enabled (<see cref="Node.IsEnabled"/>).</summary>
+    /// <summary>Overrides while the node isn't enabled (<see cref="UiNode.IsEnabled"/>).</summary>
     public StyleLook? Disabled { get; init; }
 
     /// <summary>A box drawn over the node and its children, inside its edge, while any user focuses it with focus visible (<see cref="UiUser.FocusVisible"/>); null for none. Its null fields mean none, except the corner radius, which follows the box's. Its ink is unused.</summary>
     public StyleLook? Focus { get; init; }
 
-    /// <summary>The text style the node's subtree takes, unless the node sets its own <see cref="Node.TextStyle"/>; null to pass its ancestors' through.</summary>
+    /// <summary>The text style the node's subtree takes, unless the node sets its own <see cref="UiNode.TextStyle"/>; null to pass its ancestors' through.</summary>
     public StyleText? Text { get; init; }
 
     internal void Validate(string where, UiRoot? root)
@@ -332,7 +332,7 @@ internal static class StyleParts
     }
 }
 
-/// <summary>Which of the theme's default looks a node takes while its own <see cref="Node.Style"/> is null. The widget factories set it, so a node assigned no look of its own follows the theme it's shown with.</summary>
+/// <summary>Which of the theme's default looks a node takes while its own <see cref="UiNode.Style"/> is null. The widget factories set it, so a node assigned no look of its own follows the theme it's shown with.</summary>
 public enum StyleSlot
 {
     /// <summary>No default: the node has no look unless it sets one.</summary>

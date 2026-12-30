@@ -99,7 +99,7 @@ public sealed class LayoutCheck : Layout
     {
         get
         {
-            Node node = Owner ?? throw new InvalidOperationException("UI check box: measured or painted with no node.");
+            UiNode node = Owner ?? throw new InvalidOperationException("UI check box: measured or painted with no node.");
             return style ?? node.Root!.Theme.CheckBoxParts;
         }
     }

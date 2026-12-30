@@ -14,7 +14,7 @@ public sealed class Layer
         this.root = root;
         Name = name;
         Index = index;
-        Root = new Node();
+        Root = new UiNode();
         root.Join(Root);
         Root.RootInfo = new RootInfo(this, null);
     }
@@ -42,7 +42,7 @@ public sealed class Layer
     private bool navigation;
 
     /// <summary>The layer's root node, which always takes the whole surface whatever its own size rules say.</summary>
-    public Node Root { get; }
+    public UiNode Root { get; }
 
     /// <summary>The open popups, in the order they opened; tooltips input shows are the framework's and left out.</summary>
     public IReadOnlyList<Popup> Popups
@@ -62,7 +62,7 @@ public sealed class Layer
     }
 
     /// <summary>Opens a popup showing <paramref name="content"/>, a detached node of this tree or of none yet, in this layer, placed by <paramref name="placement"/>. <paramref name="owner"/> is the node it logically belongs to. The target must be in an earlier layer, or in this layer's root or an earlier popup, so it is laid out first.</summary>
-    public Popup Open(Node content, Node owner, Placement placement)
+    public Popup Open(UiNode content, UiNode owner, Placement placement)
     {
         root.CheckIdle(nameof(Open));
         if ((content.Root != null && content.Root != root) || owner.Root != root || placement.Target.Root != root)
@@ -81,7 +81,7 @@ public sealed class Layer
     }
 
     // A tooltip input shows: laid out, painted and hit-tested like any popup, but out of the app's Popups, focus and keys (UiInput's tops).
-    internal Popup OpenTransient(Node content, Node owner, Placement placement)
+    internal Popup OpenTransient(UiNode content, UiNode owner, Placement placement)
     {
         root.CheckIdle(nameof(Open));
         return Mount(new Popup(this, content, owner, placement, transient: true));
@@ -102,7 +102,7 @@ public sealed class Layer
     // A popup's target must belong to this tree and lay out before the popup: in an earlier layer, or in this layer's root or an earlier popup. `order` is the popup's position among this layer's popups.
     internal void CheckTarget(Placement placement, Popup popup, int order)
     {
-        Node target = placement.Target;
+        UiNode target = placement.Target;
         if (target.Root != root)
         {
             throw new InvalidOperationException($"UI: popup target (node {target.Id}) belongs to another UiRoot.");
@@ -138,7 +138,7 @@ public sealed class Popup
 {
     private Placement placement;
 
-    internal Popup(Layer layer, Node content, Node owner, Placement placement, bool transient)
+    internal Popup(Layer layer, UiNode content, UiNode owner, Placement placement, bool transient)
     {
         Transient = transient;
         Layer = layer;
@@ -160,10 +160,10 @@ public sealed class Popup
     internal float TargetUnit { get; set; } = 1;
 
     /// <summary>The popup's content node, whose size is measured from its rules and capped by the safe area.</summary>
-    public Node Content { get; }
+    public UiNode Content { get; }
 
     /// <summary>The node the popup logically belongs to.</summary>
-    public Node Owner { get; }
+    public UiNode Owner { get; }
 
     /// <summary>How the popup is placed; resolved again on every layout, so it follows its target.</summary>
     public Placement Placement
@@ -198,7 +198,7 @@ public enum PlacementSide
 }
 
 /// <summary>Where a popup goes: on <see cref="Side"/> of <see cref="Target"/>, aligned along that side by <see cref="Align"/>. <see cref="Offset"/> is the gap from the target and a shift along it: for Top and Bottom, y is the gap and x shifts inline (toward the target's end); for Start and End, x is the gap and y shifts down. With <see cref="Flip"/>, it moves to the opposite side when that overflows the safe area less; with <see cref="Clamp"/>, it is then pushed inside the safe area.</summary>
-public readonly record struct Placement(Node Target, PlacementSide Side, Align Align, Vector2F Offset, bool Flip, bool Clamp);
+public readonly record struct Placement(UiNode Target, PlacementSide Side, Align Align, Vector2F Offset, bool Flip, bool Clamp);
 
 internal static class PlacementGeometry
 {

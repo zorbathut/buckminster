@@ -12,7 +12,7 @@ public class UiLayoutCacheTests
     public void CleanRelayout_MeasuresAndArrangesNothing()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Node row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
         UiBox box = new UiBox(0, 10, 0, 10);
         UiTest.Add(row, box);
         root.UpdateLayout();
@@ -28,14 +28,14 @@ public class UiLayoutCacheTests
     public void Invalidation_StopsAtABoundary(string boundary)
     {
         UiRoot root = UiTest.Root(300, 300);
-        Node column = UiTest.Layer(root, Axis.Vertical);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiBox sibling = new UiBox(0, 10, 0, 10);
         UiTest.Add(column, sibling);
-        Node panel = UiTest.Add(column, boundary == "pin" ? new LayoutPin() : new LayoutStack(Axis.Vertical));
+        UiNode panel = UiTest.Add(column, boundary == "pin" ? new LayoutPin() : new LayoutStack(Axis.Vertical));
         panel.Width = SizeSpec.Fixed(100);
         panel.Height = SizeSpec.Fixed(100);
         UiBox inner = new UiBox(0, 10, 0, 10);
-        Node innerNode = UiTest.Add(panel, inner);
+        UiNode innerNode = UiTest.Add(panel, inner);
         root.UpdateLayout();
         int siblingCalls = sibling.Calls;
         int siblingArranges = sibling.ArrangeCalls;
@@ -51,11 +51,11 @@ public class UiLayoutCacheTests
     public void Invalidation_ALeafsOwnMeasureChangeReachesItsParent()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Node row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
         UiBox box = new UiBox(0, 20, 0, 10) { Leaf = true };
-        Node node = UiTest.Add(row, box);
+        UiNode node = UiTest.Add(row, box);
         UiBox after = new UiBox(0, 10, 0, 10);
-        Node afterNode = UiTest.Add(row, after);
+        UiNode afterNode = UiTest.Add(row, after);
         root.UpdateLayout();
         Assert.That(node.Bounds.Size.X, Is.EqualTo(20));
         box.WidthExtent = new Extent(0, 50);
@@ -69,7 +69,7 @@ public class UiLayoutCacheTests
     {
         UiRoot root = UiTest.Root(300, 300);
         UiMonoText text = new UiMonoText("aa bb cc dd ee ff");
-        Node node = UiTest.Leaf(root, text);
+        UiNode node = UiTest.Leaf(root, text);
         float[] widths = { 20, 50, 80, 110, 140, 170, 20, 50 };
         foreach (float width in widths)
         {
@@ -81,18 +81,18 @@ public class UiLayoutCacheTests
 [TestFixture]
 public class UiLayoutScopeTests
 {
-    private static (UiRoot Root, Node Page, Node Probe, UiProbeLayout Layout, Node Child, Node Sibling) Setup()
+    private static (UiRoot Root, UiNode Page, UiNode Probe, UiProbeLayout Layout, UiNode Child, UiNode Sibling) Setup()
     {
         UiRoot root = UiTest.Root(300, 300);
-        Node page = UiTest.Layer(root, Axis.Vertical);
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
         UiProbeLayout layout = new UiProbeLayout();
-        Node probe = UiTest.Add(page, layout);
-        Node child = UiTest.Add(probe, new UiBox(0, 10, 0, 10));
-        Node sibling = UiTest.Add(page, new UiBox(0, 30, 0, 10));
+        UiNode probe = UiTest.Add(page, layout);
+        UiNode child = UiTest.Add(probe, new UiBox(0, 10, 0, 10));
+        UiNode sibling = UiTest.Add(page, new UiBox(0, 30, 0, 10));
         return (root, page, probe, layout, child, sibling);
     }
 
-    private static void ExpectFailure(EngineScope scope, Node node, string fragment)
+    private static void ExpectFailure(EngineScope scope, UiNode node, string fragment)
     {
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {node.Id}'s layout") && record.Message.Contains(fragment));
     }
@@ -101,7 +101,7 @@ public class UiLayoutScopeTests
     public void WriteDuringMeasure_IsReported()
     {
         using EngineScope scope = new EngineScope();
-        (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node child, Node sibling) = Setup();
+        (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode child, UiNode sibling) = Setup();
         layout.OnMeasure = _ => child.AlignInline = Align.End;
         ExpectFailure(scope, probe, "measure must not change anything");
         root.UpdateLayout();
@@ -113,7 +113,7 @@ public class UiLayoutScopeTests
     public void OutOfSubtreeWriteDuringArrange_IsReported()
     {
         using EngineScope scope = new EngineScope();
-        (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node _, Node sibling) = Setup();
+        (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode _, UiNode sibling) = Setup();
         layout.OnArrange = _ => sibling.AlignInline = Align.End;
         ExpectFailure(scope, probe, "was arranging");
         root.UpdateLayout();
@@ -124,7 +124,7 @@ public class UiLayoutScopeTests
     public void ChildMeasureWriteDuringArrange_IsReported()
     {
         using EngineScope scope = new EngineScope();
-        (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node child, Node _) = Setup();
+        (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode child, UiNode _) = Setup();
         layout.OnArrange = _ => child.MinWidth = 5;
         ExpectFailure(scope, probe, "was arranging");
         root.UpdateLayout();
@@ -133,7 +133,7 @@ public class UiLayoutScopeTests
     [Test]
     public void ChildArrangeWriteDuringArrange_IsAllowedAndApplied()
     {
-        (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node child, Node _) = Setup();
+        (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode child, UiNode _) = Setup();
         probe.Width = SizeSpec.Grow(1);
         layout.OnArrange = _ => child.AlignInline = Align.End;
         root.UpdateLayout();
@@ -145,7 +145,7 @@ public class UiLayoutScopeTests
     public void RefusedLayoutPropertyChange_DoesNotApply()
     {
         using EngineScope scope = new EngineScope();
-        (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node child, Node _) = Setup();
+        (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode child, UiNode _) = Setup();
         LayoutStack stack = new LayoutStack(Axis.Vertical);
         child.Layout = stack;
         layout.OnArrange = _ => stack.Gap = 5;
@@ -157,11 +157,11 @@ public class UiLayoutScopeTests
     [Test]
     public void ArrangeContextUsedAfterItsArrange_IsRefused()
     {
-        (UiRoot root, Node _, Node _, UiProbeLayout layout, Node _, Node _) = Setup();
+        (UiRoot root, UiNode _, UiNode _, UiProbeLayout layout, UiNode _, UiNode _) = Setup();
         ArrangeContext? stashed = null;
         layout.OnArrange = context => stashed = context;
         root.UpdateLayout();
-        Assert.Throws<InvalidOperationException>(() => stashed!.Realize(Slot.Children, new Node()));
+        Assert.Throws<InvalidOperationException>(() => stashed!.Realize(Slot.Children, new UiNode()));
     }
 
     [Test]
@@ -170,8 +170,8 @@ public class UiLayoutScopeTests
         using EngineScope scope = new EngineScope();
         InheritedProperty<float> arrangeClass = new InheritedProperty<float>("UiTestArrangeValue", 10, Invalidation.Arrange);
         UiRoot root = UiTest.Root(100, 100);
-        Node page = UiTest.Layer(root, Axis.Vertical);
-        Node reader = UiTest.Add(page, new UiInheritReader(arrangeClass));
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
+        UiNode reader = UiTest.Add(page, new UiInheritReader(arrangeClass));
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("isn't measure-class"));
         root.UpdateLayout();
         Assert.That(reader.IsPlaced, Is.True);
@@ -181,7 +181,7 @@ public class UiLayoutScopeTests
     public void UnplacedChild_IsReported()
     {
         using EngineScope scope = new EngineScope();
-        (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node child, Node _) = Setup();
+        (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode child, UiNode _) = Setup();
         layout.PlaceChildren = false;
         ExpectFailure(scope, probe, $"neither placed nor skipped child {child.Id}");
         root.UpdateLayout();
@@ -191,7 +191,7 @@ public class UiLayoutScopeTests
     public void ChildPlacedTwice_IsReported()
     {
         using EngineScope scope = new EngineScope();
-        (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node child, Node _) = Setup();
+        (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode child, UiNode _) = Setup();
         layout.OnArrange = context => context.Children(Slot.Children)[0].Place(0, 0, 1, 1);
         ExpectFailure(scope, probe, $"placed or skipped child {child.Id} twice");
         root.UpdateLayout();
@@ -201,7 +201,7 @@ public class UiLayoutScopeTests
     public void UpdateLayoutAndGeometryReadsInsideMeasure_AreReported()
     {
         using EngineScope scope = new EngineScope();
-        (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node child, Node _) = Setup();
+        (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode child, UiNode _) = Setup();
         layout.OnMeasure = _ => root.UpdateLayout();
         ExpectFailure(scope, probe, "UpdateLayout called while");
         root.UpdateLayout();
@@ -215,7 +215,7 @@ public class UiLayoutScopeTests
     public void ThrowingLayout_KeepsItsLastGoodSize()
     {
         using EngineScope scope = new EngineScope();
-        (UiRoot root, Node _, Node probe, UiProbeLayout layout, Node _, Node sibling) = Setup();
+        (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode _, UiNode sibling) = Setup();
         root.UpdateLayout();
         Assert.That(probe.Bounds.Size.X, Is.EqualTo(10));
         layout.OnMeasure = _ => throw new InvalidOperationException("probe failure");
@@ -231,12 +231,12 @@ public class UiLayoutScopeTests
 [TestFixture]
 public class UiRealizeTests
 {
-    private static (UiRoot Root, Node List, UiVirtualList Layout) Setup()
+    private static (UiRoot Root, UiNode List, UiVirtualList Layout) Setup()
     {
         UiRoot root = UiTest.Root(300, 300);
-        Node page = UiTest.Layer(root, Axis.Vertical);
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
         UiVirtualList layout = new UiVirtualList(100);
-        Node list = UiTest.Add(page, layout);
+        UiNode list = UiTest.Add(page, layout);
         list.Width = SizeSpec.Fixed(100);
         list.Height = SizeSpec.Fixed(50);
         return (root, list, layout);
@@ -245,10 +245,10 @@ public class UiRealizeTests
     [Test]
     public void VirtualList_RealizesOnlyVisibleRows_AndReleasesOnScroll()
     {
-        (UiRoot root, Node list, UiVirtualList layout) = Setup();
+        (UiRoot root, UiNode list, UiVirtualList layout) = Setup();
         root.UpdateLayout();
         Assert.That(layout.RealizedRows, Is.EquivalentTo(new[] { 0, 1, 2 }));
-        Node row2 = layout.NodeFor(2)!;
+        UiNode row2 = layout.NodeFor(2)!;
         layout.Offset = 45;
         root.UpdateLayout();
         Assert.That(layout.RealizedRows, Is.EquivalentTo(new[] { 2, 3, 4 }));
@@ -262,7 +262,7 @@ public class UiRealizeTests
     [Test]
     public void RealizedChildren_OnlyTheirLayoutCanRelease()
     {
-        (UiRoot root, Node list, UiVirtualList layout) = Setup();
+        (UiRoot root, UiNode list, UiVirtualList layout) = Setup();
         root.UpdateLayout();
         Assert.Throws<InvalidOperationException>(() => list.Remove(layout.NodeFor(0)!));
     }
@@ -272,10 +272,10 @@ public class UiRealizeTests
     {
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(300, 300);
-        Node page = UiTest.Layer(root, Axis.Vertical);
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
         UiProbeLayout layout = new UiProbeLayout();
-        Node probe = UiTest.Add(page, layout);
-        Node child = UiTest.Add(probe, new UiBox(0, 10, 0, 10));
+        UiNode probe = UiTest.Add(page, layout);
+        UiNode child = UiTest.Add(probe, new UiBox(0, 10, 0, 10));
         layout.OnArrange = context => context.Release(child);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("can only release children it realized"));
         root.UpdateLayout();
@@ -290,11 +290,11 @@ public class UiDirectionTests
     public void Rtl_MirrorsAStackExactly()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Node row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
         row.Direction = Direction.Rtl;
         row.Padding = new Thickness(5, 0, 0, 0);
-        Node a = UiTest.Add(row, new UiBox(0, 50, 0, 10));
-        Node b = UiTest.Add(row, new UiBox(0, 70, 0, 10));
+        UiNode a = UiTest.Add(row, new UiBox(0, 50, 0, 10));
+        UiNode b = UiTest.Add(row, new UiBox(0, 70, 0, 10));
         root.UpdateLayout();
         // Start padding sits on the right in right-to-left content.
         Assert.That(a.Bounds.Min.X, Is.EqualTo(245));
@@ -308,13 +308,13 @@ public class UiDirectionTests
         Layer layer = root.AddLayer("main");
         layer.Root.Layout = new LayoutPin();
         layer.Root.Direction = Direction.Rtl;
-        Node pinned = UiTest.Add(layer.Root, new UiBox(0, 50, 0, 10));
+        UiNode pinned = UiTest.Add(layer.Root, new UiBox(0, 50, 0, 10));
         pinned.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 10) }, Array.Empty<Pin>());
-        Node panel = UiTest.Add(layer.Root, new LayoutStack(Axis.Horizontal));
+        UiNode panel = UiTest.Add(layer.Root, new LayoutStack(Axis.Horizontal));
         panel.Direction = Direction.Ltr;
         panel.Width = SizeSpec.Fixed(100);
         panel.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 0) }, new[] { new Pin(0, null, 0, 50) });
-        Node inside = UiTest.Add(panel, new UiBox(0, 20, 0, 10));
+        UiNode inside = UiTest.Add(panel, new UiBox(0, 20, 0, 10));
         root.UpdateLayout();
         Assert.That(pinned.Bounds.Min.X, Is.EqualTo(240));
         Assert.That(panel.Bounds.Min.X, Is.EqualTo(200));
@@ -325,9 +325,9 @@ public class UiDirectionTests
     public void DirectionChange_RearrangesWithoutMeasuring()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Node row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
         UiBox box = new UiBox(0, 50, 0, 10);
-        Node node = UiTest.Add(row, box);
+        UiNode node = UiTest.Add(row, box);
         root.UpdateLayout();
         int calls = box.Calls;
         row.Direction = Direction.Rtl;
@@ -341,14 +341,14 @@ public class UiDirectionTests
     {
         InheritedProperty<float> property = new InheritedProperty<float>("UiTestWidth", 10, Invalidation.Measure);
         UiRoot root = UiTest.Root(300, 300);
-        Node column = UiTest.Layer(root, Axis.Vertical);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
         column.SetInherited(property, 100f);
         UiInheritReader inheriting = new UiInheritReader(property);
-        Node inheritingNode = UiTest.Add(column, inheriting);
-        Node shielded = UiTest.Add(column, new LayoutStack(Axis.Vertical));
+        UiNode inheritingNode = UiTest.Add(column, inheriting);
+        UiNode shielded = UiTest.Add(column, new LayoutStack(Axis.Vertical));
         shielded.SetInherited(property, 50f);
         UiInheritReader own = new UiInheritReader(property);
-        Node ownNode = UiTest.Add(shielded, own);
+        UiNode ownNode = UiTest.Add(shielded, own);
         root.UpdateLayout();
         Assert.That(inheritingNode.Bounds.Size.X, Is.EqualTo(100));
         Assert.That(ownNode.Bounds.Size.X, Is.EqualTo(50));
@@ -364,7 +364,7 @@ public class UiDirectionTests
     public void InheritedValue_EqualWrite_AllocatesNothing()
     {
         UiRoot root = UiTest.Root(100, 100);
-        Node column = UiTest.Layer(root, Axis.Vertical);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
         column.Direction = Direction.Rtl;
         // A first equal write warms up what the comparison uses once per process.
         column.Direction = Direction.Rtl;
@@ -381,9 +381,9 @@ public class UiSnappingTests
     public void SnappedEdges_LandOnPixels_AndSiblingsShareEdges()
     {
         UiRoot root = new UiRoot(new Vector2F(300, 100), 1.25f, null, new Theme());
-        Node row = UiTest.Layer(root, Axis.Horizontal);
-        Node a = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
-        Node b = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode a = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
+        UiNode b = UiTest.Add(row, new UiBox(0, 10.3f, 0, 10.3f));
         root.UpdateLayout();
         Rect2F sa = a.SnappedRect;
         Rect2F sb = b.SnappedRect;
@@ -398,11 +398,11 @@ public class UiSnappingTests
     public void SubPixelParentMove_SnapsTheUnchangedChildAtItsNewPosition()
     {
         UiRoot root = new UiRoot(new Vector2F(300, 100), 1.25f, null, new Theme());
-        Node row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
         UiBox lead = new UiBox(0, 10.3f, 0, 10);
         UiTest.Add(row, lead);
-        Node panel = UiTest.Add(row, new LayoutStack(Axis.Horizontal));
-        Node inner = UiTest.Add(panel, new UiBox(0, 20, 0, 10));
+        UiNode panel = UiTest.Add(row, new LayoutStack(Axis.Horizontal));
+        UiNode inner = UiTest.Add(panel, new UiBox(0, 20, 0, 10));
         root.UpdateLayout();
         lead.WidthExtent = new Extent(0, 10.7f);
         root.UpdateLayout();
@@ -414,24 +414,24 @@ public class UiSnappingTests
 public class UiPopupTests
 {
     // A main layer whose root is a pin container, with a 50x20 button pinned at (x, y), and a popup layer above it.
-    private static (UiRoot Root, Node Button, Layer Popups) Setup(float x, float y)
+    private static (UiRoot Root, UiNode Button, Layer Popups) Setup(float x, float y)
     {
         UiRoot root = UiTest.Root(200, 100);
         Layer main = root.AddLayer("main");
         main.Root.Layout = new LayoutPin();
-        Node button = UiTest.Add(main.Root, null);
+        UiNode button = UiTest.Add(main.Root, null);
         button.Width = SizeSpec.Fixed(50);
         button.Height = SizeSpec.Fixed(20);
         button.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, x) }, new[] { new Pin(0, null, 0, y) });
         return (root, button, root.AddLayer("popup"));
     }
 
-    private static Node Content(UiRoot root)
+    private static UiNode Content(UiRoot root)
     {
         return UiTest.Leaf(root, new UiBox(0, 80, 0, 40));
     }
 
-    private static Placement Below(Node target)
+    private static Placement Below(UiNode target)
     {
         return new Placement(target, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true);
     }
@@ -439,7 +439,7 @@ public class UiPopupTests
     [Test]
     public void Placed_BelowItsTarget()
     {
-        (UiRoot root, Node button, Layer popups) = Setup(10, 10);
+        (UiRoot root, UiNode button, Layer popups) = Setup(10, 10);
         Popup popup = popups.Open(Content(root), button, Below(button));
         root.UpdateLayout();
         Assert.That(popup.Content.AbsoluteRect, Is.EqualTo(UiTest.R(10, 30, 80, 40)));
@@ -448,7 +448,7 @@ public class UiPopupTests
     [Test]
     public void IsOpen_FromOpeningUntilClosed()
     {
-        (UiRoot root, Node button, Layer popups) = Setup(10, 10);
+        (UiRoot root, UiNode button, Layer popups) = Setup(10, 10);
         Popup popup = popups.Open(Content(root), button, Below(button));
         Assert.That(popup.IsOpen, Is.True);
         popups.Close(popup);
@@ -458,7 +458,7 @@ public class UiPopupTests
     [Test]
     public void Flips_WhenTheOtherSideOverflowsLess()
     {
-        (UiRoot root, Node button, Layer popups) = Setup(10, 80);
+        (UiRoot root, UiNode button, Layer popups) = Setup(10, 80);
         Popup popup = popups.Open(Content(root), button, Below(button));
         root.UpdateLayout();
         Assert.That(popup.Content.AbsoluteRect.Min, Is.EqualTo(new Vector2F(10, 40)));
@@ -467,7 +467,7 @@ public class UiPopupTests
     [Test]
     public void Clamps_IntoTheSafeArea()
     {
-        (UiRoot root, Node button, Layer popups) = Setup(150, 10);
+        (UiRoot root, UiNode button, Layer popups) = Setup(150, 10);
         root.SafeArea = new Thickness(0, 0, 10, 0);
         Popup popup = popups.Open(Content(root), button, Below(button));
         root.UpdateLayout();
@@ -477,7 +477,7 @@ public class UiPopupTests
     [Test]
     public void Submenu_TargetsAnEarlierPopupInTheSameLayer()
     {
-        (UiRoot root, Node button, Layer popups) = Setup(10, 10);
+        (UiRoot root, UiNode button, Layer popups) = Setup(10, 10);
         Popup menu = popups.Open(Content(root), button, Below(button));
         Popup submenu = popups.Open(Content(root), menu.Content, new Placement(menu.Content, PlacementSide.End, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
@@ -487,16 +487,16 @@ public class UiPopupTests
     [Test]
     public void TargetInALaterLayer_IsRefused()
     {
-        (UiRoot root, Node button, Layer popups) = Setup(10, 10);
+        (UiRoot root, UiNode button, Layer popups) = Setup(10, 10);
         popups.Root.Layout = new LayoutStack(Axis.Vertical);
-        Node above = UiTest.Add(popups.Root, null);
+        UiNode above = UiTest.Add(popups.Root, null);
         Assert.Throws<InvalidOperationException>(() => root.Layers[0].Open(Content(root), button, Below(above)));
     }
 
     [Test]
     public void FollowsItsTarget_AndHidesWhenTheTargetLeaves()
     {
-        (UiRoot root, Node button, Layer popups) = Setup(10, 10);
+        (UiRoot root, UiNode button, Layer popups) = Setup(10, 10);
         Popup popup = popups.Open(Content(root), button, Below(button));
         root.UpdateLayout();
         button.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 30) }, new[] { new Pin(0, null, 0, 10) });

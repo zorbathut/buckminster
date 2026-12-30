@@ -3,7 +3,7 @@ using Buckminster.Input;
 
 namespace Buckminster.Ui;
 
-/// <summary>How a node takes part in hit-testing; see <see cref="Node.Hit"/>.</summary>
+/// <summary>How a node takes part in hit-testing; see <see cref="UiNode.Hit"/>.</summary>
 public enum HitMode
 {
     /// <summary>Not a target itself, but its children are tested. The default, so layout and decoration never swallow the pointer.</summary>
@@ -42,7 +42,7 @@ public enum PointerEndReason
     PointerCancelled,
 }
 
-/// <summary>Input behaviour attached to a node (<see cref="Node.Behaviors"/>, or a layout's own <see cref="Layout.Behavior"/>). Every override is optional. A behaviour hears input only while its node is in the tree, <see cref="Node.IsEnabled"/> and not under a modal (enter and leave excepted), and only inside <see cref="UiInput"/>'s calls, never during layout, paint or drawing. One that throws is logged and treated as not having used the event, and leaves any interaction it was part of without hearing its end.</summary>
+/// <summary>Input behaviour attached to a node (<see cref="UiNode.Behaviors"/>, or a layout's own <see cref="Layout.Behavior"/>). Every override is optional. A behaviour hears input only while its node is in the tree, <see cref="UiNode.IsEnabled"/> and not under a modal (enter and leave excepted), and only inside <see cref="UiInput"/>'s calls, never during layout, paint or drawing. One that throws is logged and treated as not having used the event, and leaves any interaction it was part of without hearing its end.</summary>
 public abstract class InputBehavior
 {
     /// <summary>A press on the hit path, on its way down from the outermost node, before any <see cref="Press"/>. Claiming here takes the interaction before descendants see it.</summary>
@@ -75,7 +75,7 @@ public abstract class InputBehavior
     {
     }
 
-    /// <summary>A pointer started hovering this node. Enter and leave reach the behaviours attached when hover changes, enabled or not; <see cref="Node.IsHovered"/> is the state itself.</summary>
+    /// <summary>A pointer started hovering this node. Enter and leave reach the behaviours attached when hover changes, enabled or not; <see cref="UiNode.IsHovered"/> is the state itself.</summary>
     public virtual void Entered(Pointer pointer)
     {
     }
@@ -291,7 +291,7 @@ public sealed class PointerPress
     private readonly UiInput.PressDispatch dispatch;
     private readonly InputBehavior behavior;
 
-    internal PointerPress(UiInput.PressDispatch dispatch, InputBehavior behavior, Node node)
+    internal PointerPress(UiInput.PressDispatch dispatch, InputBehavior behavior, UiNode node)
     {
         this.dispatch = dispatch;
         this.behavior = behavior;
@@ -316,10 +316,10 @@ public sealed class PointerPress
     }
 
     /// <summary>The node whose behaviour this copy is for.</summary>
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// <summary>The node the press hit.</summary>
-    public Node Target
+    public UiNode Target
     {
         get
         {
@@ -336,7 +336,7 @@ public sealed class PointerPress
         }
     }
 
-    /// <summary>Where the pointer is in <see cref="Node"/>'s logical coordinates, from the top-left it is drawn at.</summary>
+    /// <summary>Where the pointer is in <see cref="UiNode"/>'s logical coordinates, from the top-left it is drawn at.</summary>
     public Vector2F LocalPosition { get; }
 
     public KeyModifiers Modifiers
@@ -376,7 +376,7 @@ public sealed class PointerMotion
 {
     private readonly Func<PointerCapture>? claim;
 
-    internal PointerMotion(Pointer pointer, Node? node, Vector2F position, KeyModifiers modifiers, bool interaction, Func<PointerCapture>? claim)
+    internal PointerMotion(Pointer pointer, UiNode? node, Vector2F position, KeyModifiers modifiers, bool interaction, Func<PointerCapture>? claim)
     {
         this.claim = claim;
         Pointer = pointer;
@@ -390,12 +390,12 @@ public sealed class PointerMotion
     public Pointer Pointer { get; }
 
     /// <summary>The node whose behaviour this is for; null once an <see cref="PointerCapture.OutlivesNode"/> capture's node has gone.</summary>
-    public Node? Node { get; }
+    public UiNode? Node { get; }
 
     /// <summary>Surface pixels.</summary>
     public Vector2F Position { get; }
 
-    /// <summary>In <see cref="Node"/>'s logical coordinates from the top-left it is drawn at; surface pixels once the node has gone.</summary>
+    /// <summary>In <see cref="UiNode"/>'s logical coordinates from the top-left it is drawn at; surface pixels once the node has gone.</summary>
     public Vector2F LocalPosition { get; }
 
     public KeyModifiers Modifiers { get; }
@@ -441,7 +441,7 @@ public sealed class PointerButtonChange
 /// <summary>An interaction ending for one participant.</summary>
 public sealed class PointerEnd
 {
-    internal PointerEnd(Pointer pointer, Node? node, PointerEndReason reason, bool inside, Vector2F position)
+    internal PointerEnd(Pointer pointer, UiNode? node, PointerEndReason reason, bool inside, Vector2F position)
     {
         Pointer = pointer;
         Node = node;
@@ -453,11 +453,11 @@ public sealed class PointerEnd
     public Pointer Pointer { get; }
 
     /// <summary>The participant's node; null once an <see cref="PointerCapture.OutlivesNode"/> capture's node has gone.</summary>
-    public Node? Node { get; }
+    public UiNode? Node { get; }
 
     public PointerEndReason Reason { get; }
 
-    /// <summary>Whether the pointer was over <see cref="Node"/> at the end (on its hit path). A button activates on a <see cref="PointerEndReason.Released"/> end that is inside.</summary>
+    /// <summary>Whether the pointer was over <see cref="UiNode"/> at the end (on its hit path). A button activates on a <see cref="PointerEndReason.Released"/> end that is inside.</summary>
     public bool Inside { get; }
 
     /// <summary>The pointer's last position, in surface pixels.</summary>
@@ -467,7 +467,7 @@ public sealed class PointerEnd
 /// <summary>A wheel turn over the hit path, bubbling up from the target until something uses it.</summary>
 public sealed class WheelTurn
 {
-    internal WheelTurn(Pointer pointer, Node node, Vector2F delta, Vector2F position, KeyModifiers modifiers)
+    internal WheelTurn(Pointer pointer, UiNode node, Vector2F delta, Vector2F position, KeyModifiers modifiers)
     {
         Pointer = pointer;
         Node = node;
@@ -479,7 +479,7 @@ public sealed class WheelTurn
     public Pointer Pointer { get; }
 
     /// <summary>The node whose behaviour this is for.</summary>
-    public Node Node { get; internal set; }
+    public UiNode Node { get; internal set; }
 
     /// <summary>Notches, as <see cref="MouseWheelEventData"/> counts them: a positive Y rolls away from the user.</summary>
     public Vector2F Delta { get; }
@@ -501,7 +501,7 @@ public sealed class WheelTurn
 /// <summary>An interaction a behaviour claimed. Its events go to the claiming behaviour while that behaviour is on its node and the node is in the tree. A capture that <see cref="OutlivesNode"/> keeps going when either leaves (a dragged item whose source was rebuilt), delivering to <see cref="Fallback"/> instead; any other ends with <see cref="PointerEndReason.Removed"/>.</summary>
 public sealed class PointerCapture
 {
-    internal PointerCapture(Pointer pointer, Node node)
+    internal PointerCapture(Pointer pointer, UiNode node)
     {
         Pointer = pointer;
         Node = node;
@@ -510,7 +510,7 @@ public sealed class PointerCapture
     public Pointer Pointer { get; }
 
     /// <summary>The node that claimed.</summary>
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// <summary>Whether the interaction survives its node or behaviour leaving. Default false.</summary>
     public bool OutlivesNode { get; set; }

@@ -31,9 +31,9 @@ internal static class UiFocusRig
     }
 
     // A focusable button: logs Accept presses and activations, as "name accept" on a release that isn't cancelled.
-    public static Node Button(this UiInputRig rig, Node parent, string name, float x, float y, float width = 40, float height = 20, Focusable focusable = Focusable.Navigation)
+    public static UiNode Button(this UiInputRig rig, UiNode parent, string name, float x, float y, float width = 40, float height = 20, Focusable focusable = Focusable.Navigation)
     {
-        Node button = rig.Box(parent, x, y, width, height);
+        UiNode button = rig.Box(parent, x, y, width, height);
         button.Focusable = focusable;
         button.Behaviors.Add(new InputSlots
         {
@@ -72,7 +72,7 @@ public class UiFocusTests : UiInputFixture
     public void ANavigationLayer_HoldsFocus_OnItsFirstFocusable()
     {
         UiInputRig rig = Menu();
-        Node a = rig.Button(rig.Page, "a", 0, 0);
+        UiNode a = rig.Button(rig.Page, "a", 0, 0);
         rig.Button(rig.Page, "b", 0, 30);
         rig.Layout();
         rig.Input.Update(0);
@@ -98,8 +98,8 @@ public class UiFocusTests : UiInputFixture
     public void APressFocusesOnlyPressFocusableNodes_AndTheGamesPressTakesItBack()
     {
         UiInputRig rig = new UiInputRig();
-        Node button = rig.Button(rig.Page, "button", 0, 0);
-        Node field = rig.Box(rig.Page, 0, 50, 100, 20);
+        UiNode button = rig.Button(rig.Page, "button", 0, 0);
+        UiNode field = rig.Box(rig.Page, 0, 50, 100, 20);
         field.Focusable = Focusable.NavigationAndPress;
         field.Behaviors.Add(new InputSlots { Keying = key => key.Use() });
         rig.Layout();
@@ -122,8 +122,8 @@ public class UiFocusTests : UiInputFixture
     public void FocusIsPerUser()
     {
         UiInputRig rig = Menu();
-        Node a = rig.Button(rig.Page, "a", 0, 0);
-        Node b = rig.Button(rig.Page, "b", 0, 30);
+        UiNode a = rig.Button(rig.Page, "a", 0, 0);
+        UiNode b = rig.Button(rig.Page, "b", 0, 30);
         UiUser second = rig.Input.AddUser();
         rig.Layout();
         rig.Input.Update(0);
@@ -140,9 +140,9 @@ public class UiFocusTests : UiInputFixture
     public void TheInvariant_RestoresRememberedThenDefaultThenFirst()
     {
         UiInputRig rig = Menu();
-        Node a = rig.Button(rig.Page, "a", 0, 0);
-        Node b = rig.Button(rig.Page, "b", 0, 30);
-        Node c = rig.Button(rig.Page, "c", 0, 60);
+        UiNode a = rig.Button(rig.Page, "a", 0, 0);
+        UiNode b = rig.Button(rig.Page, "b", 0, 30);
+        UiNode c = rig.Button(rig.Page, "c", 0, 60);
         rig.Layout();
         rig.Input.Update(0);
         rig.Input.PrimaryUser.Focus(b);
@@ -150,7 +150,7 @@ public class UiFocusTests : UiInputFixture
         Layer dialogs = rig.Root.AddLayer("dialogs");
         dialogs.Navigation = true;
         dialogs.Root.Layout = new UiPlaceLayout();
-        Node ok = rig.Button(dialogs.Root, "ok", 100, 100);
+        UiNode ok = rig.Button(dialogs.Root, "ok", 100, 100);
         rig.Layout();
         rig.Input.Update(1);
         Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(ok));
@@ -173,8 +173,8 @@ public class UiFocusTests : UiInputFixture
     public void FocusCallbacks_ArriveAfterTheStep_LostThenGained()
     {
         UiInputRig rig = Menu();
-        Node a = rig.Button(rig.Page, "a", 0, 0);
-        Node b = rig.Button(rig.Page, "b", 0, 30);
+        UiNode a = rig.Button(rig.Page, "a", 0, 0);
+        UiNode b = rig.Button(rig.Page, "b", 0, 30);
         a.Behaviors.Add(new InputSlots { FocusChanging = change => rig.Log.Add($"a {(change.Gained ? "gained" : "lost")}") });
         b.Behaviors.Add(new InputSlots { FocusChanging = change => rig.Log.Add($"b {(change.Gained ? "gained" : "lost")}") });
         rig.Layout();
@@ -187,7 +187,7 @@ public class UiFocusTests : UiInputFixture
     public void ProgrammaticFocus_RefusesWhatCantHoldIt()
     {
         UiInputRig rig = Menu();
-        Node plain = rig.Box(rig.Page, 0, 0, 10, 10);
+        UiNode plain = rig.Box(rig.Page, 0, 0, 10, 10);
         rig.Layout();
         Assert.Throws<ArgumentException>(() => rig.Input.PrimaryUser.Focus(plain));
     }
@@ -207,7 +207,7 @@ public class UiKeyTests : UiInputFixture
     public void AFocusedBehaviour_BeatsTheBindings()
     {
         UiInputRig rig = Menu();
-        Node field = rig.Button(rig.Page, "field", 0, 0);
+        UiNode field = rig.Button(rig.Page, "field", 0, 0);
         rig.Button(rig.Page, "below", 0, 30);
         field.Behaviors.Add(new InputSlots { Keying = key => key.Use() });
         rig.Layout();
@@ -249,7 +249,7 @@ public class UiKeyTests : UiInputFixture
         Assert.That(rig.Input.IsKeyTaken(user, KeyCode.KeyW), Is.False, "a key not held");
         rig.Up(KeyCode.ArrowDown, cancelled: true);
         Assert.That(rig.Input.IsKeyTaken(user, KeyCode.ArrowDown), Is.False);
-        Node dialog = rig.Button(rig.Page, "dialog", 50, 50);
+        UiNode dialog = rig.Button(rig.Page, "dialog", 50, 50);
         dialog.Modal = true;
         rig.Layout();
         Assert.That(rig.Down(KeyCode.KeyW), Is.EqualTo(InputResult.Blocked));
@@ -265,7 +265,7 @@ public class UiKeyTests : UiInputFixture
         rig.Layout();
         Assert.That(rig.Down(KeyCode.KeyW), Is.EqualTo(InputResult.Unused));
         Assert.That(rig.Down(KeyCode.Escape), Is.EqualTo(InputResult.Unused));
-        Node dialog = rig.Button(rig.Page, "dialog", 50, 50);
+        UiNode dialog = rig.Button(rig.Page, "dialog", 50, 50);
         dialog.Modal = true;
         rig.Layout();
         Assert.That(rig.Repeat(KeyCode.Escape), Is.EqualTo(InputResult.Unused));
@@ -280,7 +280,7 @@ public class UiKeyTests : UiInputFixture
     public void AKeyTheUiOwns_StaysTheUisAfterItsOwnerCloses()
     {
         UiInputRig rig = Menu();
-        Node close = rig.Box(rig.Page, 0, 0, 40, 20);
+        UiNode close = rig.Box(rig.Page, 0, 0, 40, 20);
         close.Focusable = Focusable.Navigation;
         close.Behaviors.Add(new InputSlots
         {
@@ -316,11 +316,11 @@ public class UiNavigationTests : UiInputFixture
     {
         UiInputRig rig = Menu();
         // A ragged grid: a wide row between two narrow ones; going down and down again keeps the right-hand column.
-        Node topLeft = rig.Button(rig.Page, "tl", 0, 0);
-        Node topRight = rig.Button(rig.Page, "tr", 100, 0);
-        Node wide = rig.Button(rig.Page, "wide", 0, 30, 140);
-        Node bottomLeft = rig.Button(rig.Page, "bl", 0, 60);
-        Node bottomRight = rig.Button(rig.Page, "br", 100, 60);
+        UiNode topLeft = rig.Button(rig.Page, "tl", 0, 0);
+        UiNode topRight = rig.Button(rig.Page, "tr", 100, 0);
+        UiNode wide = rig.Button(rig.Page, "wide", 0, 30, 140);
+        UiNode bottomLeft = rig.Button(rig.Page, "bl", 0, 60);
+        UiNode bottomRight = rig.Button(rig.Page, "br", 100, 60);
         rig.Layout();
         rig.Input.PrimaryUser.Focus(topRight);
         rig.Tap(KeyCode.ArrowDown);
@@ -338,9 +338,9 @@ public class UiNavigationTests : UiInputFixture
     public void AnExplicitNeighbour_BeatsTheSearch_AndBlockStops()
     {
         UiInputRig rig = Menu();
-        Node a = rig.Button(rig.Page, "a", 0, 0);
+        UiNode a = rig.Button(rig.Page, "a", 0, 0);
         rig.Button(rig.Page, "b", 0, 30);
-        Node far = rig.Button(rig.Page, "far", 150, 150);
+        UiNode far = rig.Button(rig.Page, "far", 150, 150);
         a.SetNeighbor(NavAction.Down, NavNeighbor.To(far));
         a.SetNeighbor(NavAction.Right, NavNeighbor.Block);
         rig.Layout();
@@ -355,11 +355,11 @@ public class UiNavigationTests : UiInputFixture
     public void EdgeRules_StopWrapAndExit()
     {
         UiInputRig rig = Menu();
-        Node outsideAbove = rig.Button(rig.Page, "above", 0, 0);
-        Node list = rig.Box(rig.Page, 0, 30, 100, 100, HitMode.Children);
+        UiNode outsideAbove = rig.Button(rig.Page, "above", 0, 0);
+        UiNode list = rig.Box(rig.Page, 0, 30, 100, 100, HitMode.Children);
         list.FocusScope = true;
-        Node first = rig.Button(list, "first", 0, 0);
-        Node last = rig.Button(list, "last", 0, 30);
+        UiNode first = rig.Button(list, "first", 0, 0);
+        UiNode last = rig.Button(list, "last", 0, 30);
         rig.Layout();
         List<string> failed = new List<string>();
         list.Behaviors.Add(new InputSlots { NavigationFailing = failure => failed.Add(failure.Action.ToString()) });
@@ -382,8 +382,8 @@ public class UiNavigationTests : UiInputFixture
     public void Tab_FollowsTreeOrder()
     {
         UiInputRig rig = Menu();
-        Node a = rig.Button(rig.Page, "a", 100, 0);
-        Node b = rig.Button(rig.Page, "b", 0, 0);
+        UiNode a = rig.Button(rig.Page, "a", 100, 0);
+        UiNode b = rig.Button(rig.Page, "b", 0, 0);
         rig.Layout();
         rig.Input.Update(0);
         rig.Tap(KeyCode.Tab);
@@ -395,10 +395,10 @@ public class UiNavigationTests : UiInputFixture
     public void MovingFocus_RevealsItInAScroll()
     {
         UiInputRig rig = Menu();
-        Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
+        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll scroll = new LayoutScroll();
         viewport.Layout = scroll;
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
@@ -421,7 +421,7 @@ public class UiNavigationTests : UiInputFixture
     public void EveryFocusableInAScope_IsReachable()
     {
         UiInputRig rig = Menu();
-        List<Node> buttons = new List<Node>();
+        List<UiNode> buttons = new List<UiNode>();
         // An irregular layout: staggered rows of different widths.
         float[] widths = { 30, 60, 20, 45, 35 };
         for (int row = 0; row < 4; row++)
@@ -437,17 +437,17 @@ public class UiNavigationTests : UiInputFixture
         rig.Layout();
         rig.Input.Update(0);
         // A walk over every direction from every node reached: each focusable must turn up.
-        HashSet<Node> reached = new HashSet<Node> { rig.Input.PrimaryUser.Focused! };
-        Queue<Node> frontier = new Queue<Node>(reached);
+        HashSet<UiNode> reached = new HashSet<UiNode> { rig.Input.PrimaryUser.Focused! };
+        Queue<UiNode> frontier = new Queue<UiNode>(reached);
         KeyCode[] keys = { KeyCode.ArrowUp, KeyCode.ArrowDown, KeyCode.ArrowLeft, KeyCode.ArrowRight };
         while (frontier.Count > 0)
         {
-            Node from = frontier.Dequeue();
+            UiNode from = frontier.Dequeue();
             foreach (KeyCode key in keys)
             {
                 rig.Input.PrimaryUser.Focus(from);
                 rig.Tap(key);
-                Node to = rig.Input.PrimaryUser.Focused!;
+                UiNode to = rig.Input.PrimaryUser.Focused!;
                 if (reached.Add(to))
                 {
                     frontier.Enqueue(to);
@@ -504,15 +504,15 @@ public class UiFocusEdgeTests : UiInputFixture
     {
         UiInputRig rig = Menu();
         rig.Button(rig.Page, "a", 0, 0);
-        Node opener = rig.Button(rig.Page, "opener", 0, 30);
+        UiNode opener = rig.Button(rig.Page, "opener", 0, 30);
         rig.Layout();
         rig.Input.PrimaryUser.Focus(opener);
-        Node list = new Node();
+        UiNode list = new UiNode();
         list.Layout = new UiPlaceLayout();
         list.Width = SizeSpec.Fixed(60);
         list.Height = SizeSpec.Fixed(60);
         list.Modal = true;
-        Node item = rig.Button(list, "item", 0, 0);
+        UiNode item = rig.Button(list, "item", 0, 0);
         Popup popup = rig.Layer.Open(list, opener, new Placement(opener, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         rig.Layout();
         rig.Input.Update(0);
@@ -528,11 +528,11 @@ public class UiFocusEdgeTests : UiInputFixture
     {
         UiInputRig rig = Menu();
         rig.Button(rig.Page, "header", 0, 0);
-        Node list = rig.Box(rig.Page, 0, 30, 100, 150, HitMode.Children);
+        UiNode list = rig.Box(rig.Page, 0, 30, 100, 150, HitMode.Children);
         list.FocusScope = true;
-        Node first = rig.Button(list, "first", 0, 0);
-        Node second = rig.Button(list, "second", 0, 30);
-        Node third = rig.Button(list, "third", 0, 60);
+        UiNode first = rig.Button(list, "first", 0, 0);
+        UiNode second = rig.Button(list, "second", 0, 30);
+        UiNode third = rig.Button(list, "third", 0, 60);
         list.DefaultFocus = second;
         rig.Layout();
         rig.Input.PrimaryUser.Focus(third);
@@ -546,12 +546,12 @@ public class UiFocusEdgeTests : UiInputFixture
     public void EnteringANestedScope_GoesToItsRememberedOrDefault()
     {
         UiInputRig rig = Menu();
-        Node left = rig.Button(rig.Page, "left", 0, 50);
-        Node grid = rig.Box(rig.Page, 100, 0, 100, 150, HitMode.Children);
+        UiNode left = rig.Button(rig.Page, "left", 0, 50);
+        UiNode grid = rig.Box(rig.Page, 100, 0, 100, 150, HitMode.Children);
         grid.FocusScope = true;
         rig.Button(grid, "g1", 0, 50);
-        Node g2 = rig.Button(grid, "g2", 0, 100);
-        Node g0 = rig.Button(grid, "g0", 50, 0);
+        UiNode g2 = rig.Button(grid, "g2", 0, 100);
+        UiNode g0 = rig.Button(grid, "g0", 50, 0);
         grid.DefaultFocus = g2;
         rig.Layout();
         rig.Input.PrimaryUser.Focus(left);
@@ -567,9 +567,9 @@ public class UiFocusEdgeTests : UiInputFixture
     public void FocusingANodeMadeInTheSameHandler_Works()
     {
         UiInputRig rig = Menu();
-        Node opener = rig.Box(rig.Page, 0, 0, 40, 20);
+        UiNode opener = rig.Box(rig.Page, 0, 0, 40, 20);
         opener.Focusable = Focusable.Navigation;
-        Node? made = null;
+        UiNode? made = null;
         opener.Behaviors.Add(new InputSlots
         {
             Navigating = nav =>
@@ -595,8 +595,8 @@ public class UiFocusEdgeTests : UiInputFixture
     public void FocusAskedForInACallback_AppliesBeforeTheNextKey()
     {
         UiInputRig rig = Menu();
-        Node a = rig.Button(rig.Page, "a", 0, 0);
-        Node elsewhere = rig.Button(rig.Page, "elsewhere", 150, 150);
+        UiNode a = rig.Button(rig.Page, "a", 0, 0);
+        UiNode elsewhere = rig.Button(rig.Page, "elsewhere", 150, 150);
         rig.Page.Behaviors.Add(new InputSlots { NavigationFailing = failure => rig.Input.PrimaryUser.Focus(elsewhere) });
         rig.Layout();
         rig.Input.PrimaryUser.Focus(a);
@@ -609,11 +609,11 @@ public class UiFocusEdgeTests : UiInputFixture
     {
         Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("was dropped"));
         UiInputRig rig = Menu();
-        Node low = rig.Button(rig.Page, "low", 0, 0);
+        UiNode low = rig.Button(rig.Page, "low", 0, 0);
         Layer dialogs = rig.Root.AddLayer("dialogs");
         dialogs.Navigation = true;
         dialogs.Root.Layout = new UiPlaceLayout();
-        Node ok = rig.Button(dialogs.Root, "ok", 100, 100);
+        UiNode ok = rig.Button(dialogs.Root, "ok", 100, 100);
         rig.Layout();
         rig.Input.Update(0);
         bool asked = false;
@@ -636,8 +636,8 @@ public class UiFocusEdgeTests : UiInputFixture
     public void ANearRowItMisses_BeatsAFarOneInItsBand()
     {
         UiInputRig rig = Menu();
-        Node from = rig.Button(rig.Page, "from", 50, 0, 20, 20);
-        Node near = rig.Button(rig.Page, "near", 0, 30, 45, 20);
+        UiNode from = rig.Button(rig.Page, "from", 50, 0, 20, 20);
+        UiNode near = rig.Button(rig.Page, "near", 0, 30, 45, 20);
         rig.Button(rig.Page, "near2", 75, 30, 45, 20);
         rig.Button(rig.Page, "far", 0, 180, 120, 20);
         rig.Layout();
@@ -650,10 +650,10 @@ public class UiFocusEdgeTests : UiInputFixture
     public void ANeighbourJumpOrTab_StartsAFreshColumn()
     {
         UiInputRig rig = Menu();
-        Node l1 = rig.Button(rig.Page, "l1", 0, 0);
-        Node r1 = rig.Button(rig.Page, "r1", 100, 0);
+        UiNode l1 = rig.Button(rig.Page, "l1", 0, 0);
+        UiNode r1 = rig.Button(rig.Page, "r1", 100, 0);
         rig.Button(rig.Page, "l2", 0, 30);
-        Node r2 = rig.Button(rig.Page, "r2", 100, 30);
+        UiNode r2 = rig.Button(rig.Page, "r2", 100, 30);
         l1.SetNeighbor(NavAction.Down, NavNeighbor.To(r2));
         rig.Layout();
         rig.Input.PrimaryUser.Focus(l1);
@@ -667,10 +667,10 @@ public class UiFocusEdgeTests : UiInputFixture
     public void RevealBetweenLayouts_ScrollsOnlyAsFarAsNeeded()
     {
         UiInputRig rig = Menu();
-        Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
+        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll scroll = new LayoutScroll();
         viewport.Layout = scroll;
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
@@ -730,8 +730,8 @@ public class UiFocusEdgeTests : UiInputFixture
     public void AFocusChange_SaysWhatMovedFocus()
     {
         UiInputRig rig = Menu();
-        Node a = rig.Button(rig.Page, "a", 0, 0);
-        Node b = rig.Button(rig.Page, "b", 0, 30);
+        UiNode a = rig.Button(rig.Page, "a", 0, 0);
+        UiNode b = rig.Button(rig.Page, "b", 0, 30);
         List<string> causes = new List<string>();
         b.Behaviors.Add(new InputSlots { FocusChanging = change => causes.Add($"{(change.Gained ? "gained" : "lost")} {change.Cause}") });
         rig.Layout();
@@ -744,7 +744,7 @@ public class UiFocusEdgeTests : UiInputFixture
     }
 }
 
-// A held Accept presses the node whose behaviour took it (Node.IsPressed), as a pointer press does.
+// A held Accept presses the node whose behaviour took it (UiNode.IsPressed), as a pointer press does.
 [TestFixture]
 public class UiHeldAcceptTests : UiInputFixture
 {
@@ -769,7 +769,7 @@ public class UiHeldAcceptTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = true;
-        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 50);
         button.Focusable = Focusable.Navigation;
         button.Behaviors.Add(TakesAccept());
         rig.Layout();
@@ -797,7 +797,7 @@ public class UiHeldAcceptTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = true;
-        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 50);
         button.Focusable = Focusable.Navigation;
         button.Behaviors.Add(TakesAccept());
         rig.Layout();
@@ -815,9 +815,9 @@ public class UiHeldAcceptTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = true;
-        Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode outer = rig.Box(rig.Page, 0, 0, 100, 100);
         outer.Behaviors.Add(TakesAccept());
-        Node inner = rig.Box(outer, 0, 0, 50, 50);
+        UiNode inner = rig.Box(outer, 0, 0, 50, 50);
         inner.Focusable = Focusable.Navigation;
         rig.Layout();
         rig.Input.Update(0);
@@ -831,9 +831,9 @@ public class UiHeldAcceptTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = true;
-        Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode outer = rig.Box(rig.Page, 0, 0, 100, 100);
         outer.Behaviors.Add(TakesAccept());
-        Node inner = rig.Box(outer, 0, 0, 50, 50);
+        UiNode inner = rig.Box(outer, 0, 0, 50, 50);
         inner.Focusable = Focusable.Navigation;
         rig.Layout();
         rig.Input.Update(0);

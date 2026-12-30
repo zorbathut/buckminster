@@ -52,9 +52,9 @@ public class UiRenderTests
         return renderer.CreateTexture<byte>(4, 4, RenderTextureFormat.Rgba8UnormSrgb, texels, TextureContents.ColorPremultiplied);
     }
 
-    private static Node Fixed(Node parent, Layout? layout, float width, float height)
+    private static UiNode Fixed(UiNode parent, Layout? layout, float width, float height)
     {
-        Node node = UiTest.Add(parent, layout);
+        UiNode node = UiTest.Add(parent, layout);
         node.Width = SizeSpec.Fixed(width);
         node.Height = SizeSpec.Fixed(height);
         return node;
@@ -81,30 +81,30 @@ public class UiRenderTests
             UiRoot root = new UiRoot(surface, scale, null, new Theme());
             Layer main = root.AddLayer("main");
             main.Root.Layout = new LayoutPin();
-            Node panel = UiTest.Add(main.Root, new LayoutStack(Axis.Vertical) { Gap = 2 });
+            UiNode panel = UiTest.Add(main.Root, new LayoutStack(Axis.Vertical) { Gap = 2 });
             panel.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 4) }, new[] { new Pin(0, null, 0, 4) });
             panel.Width = SizeSpec.Fixed(52);
             panel.Height = SizeSpec.Fixed(38);
             panel.Padding = new Thickness(4, 4, 4, 4);
             panel.Painter = new PainterBox(Color.FromSrgb(0x30304AE0), 6, 1.5f, Color.FromSrgb(0xD0D0F0FF));
             Fixed(panel, new LayoutImage(image), 12, 12);
-            Node list = Fixed(panel, new LayoutScroll { Offset = { Value = 5 } }, 40, 14);
+            UiNode list = Fixed(panel, new LayoutScroll { Offset = { Value = 5 } }, 40, 14);
             list.Painter = new PainterBox(Color.FromSrgb(0x000000FF), 0, 0, Color.Black);
-            Node rows = UiTest.Add(list, new LayoutStack(Axis.Vertical));
+            UiNode rows = UiTest.Add(list, new LayoutStack(Axis.Vertical));
             uint[] colours = [0xE04040FF, 0x40E040FF, 0x4040E0FF, 0xE0E040FF];
             foreach (uint colour in colours)
             {
-                Node row = Fixed(rows, null, 30, 6);
+                UiNode row = Fixed(rows, null, 30, 6);
                 row.Painter = new PainterBox(Color.FromSrgb(colour), 2, 0, Color.Black);
             }
             // An outline: a border over a transparent fill, whose inner edge must not fringe dark.
-            Node outline = UiTest.Add(main.Root, null);
+            UiNode outline = UiTest.Add(main.Root, null);
             outline.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 44) }, new[] { new Pin(0, null, 0, 10) });
             outline.Width = SizeSpec.Fixed(10);
             outline.Height = SizeSpec.Fixed(10);
             outline.Painter = new PainterBox(Color.Transparent, 3, 2, Color.White);
             Layer popups = root.AddLayer("popups");
-            Node tip = new Node();
+            UiNode tip = new UiNode();
             tip.Width = SizeSpec.Fixed(14);
             tip.Height = SizeSpec.Fixed(8);
             tip.Painter = new PainterBox(Color.FromSrgb(0xFFFFFFC0), 3, 0, Color.Black);
@@ -143,12 +143,12 @@ public class UiRenderTests
             FontFamily hebrew = fonts.Register(TestFonts.Hebrew);
 
             UiRoot root = new UiRoot(surface, scale, null, new Theme());
-            Node column = UiTest.Layer(root, Axis.Vertical);
+            UiNode column = UiTest.Layer(root, Axis.Vertical);
             column.Padding = new Thickness(4, 4, 4, 4);
-            Node panel = UiTest.Add(column, new LayoutText("Text wraps inside its panel and centres each line.") { Families = [fonts.Default], Size = 12, Align = TextAlign.Center, Color = Color.White });
+            UiNode panel = UiTest.Add(column, new LayoutText("Text wraps inside its panel and centres each line.") { Families = [fonts.Default], Size = 12, Align = TextAlign.Center, Color = Color.White });
             panel.Padding = new Thickness(3, 2, 3, 2);
             panel.Painter = new PainterBox(Color.FromSrgb(0x30304AFF), 3, 0, Color.Black);
-            Node line = UiTest.Add(column, new LayoutText("שלום עולם") { Families = [hebrew], Size = 14, Weight = 700, Color = Color.FromSrgb(0xFFD040FF) });
+            UiNode line = UiTest.Add(column, new LayoutText("שלום עולם") { Families = [hebrew], Size = 14, Weight = 700, Color = Color.FromSrgb(0xFFD040FF) });
             line.Direction = Direction.Rtl;
             line.Width = SizeSpec.Fixed(152);
 
@@ -186,18 +186,18 @@ public class UiRenderTests
             UiRoot root = new UiRoot(surface, scale, fonts, Theme.CreateDefault());
             Layer layer = root.AddLayer("main");
             layer.Navigation = true;
-            Node column = layer.Root;
+            UiNode column = layer.Root;
             column.Layout = new LayoutStack(Axis.Vertical) { Gap = 4 };
             column.Padding = new Thickness(4, 4, 4, 4);
-            Node panel = Widgets.Panel();
+            UiNode panel = Widgets.Panel();
             panel.Padding = new Thickness(4, 2, 4, 2);
             panel.Layout = new LayoutStack(Axis.Vertical);
             panel.Add(Widgets.Label("Panel"));
             column.Add(panel);
-            Node row = new Node();
+            UiNode row = new UiNode();
             row.Layout = new LayoutStack(Axis.Horizontal) { Gap = 4 };
             column.Add(row);
-            Node[] buttons = new Node[4];
+            UiNode[] buttons = new UiNode[4];
             string[] names = ["Focused", "Hovered", "Pressed", "Disabled"];
             for (int index = 0; index < buttons.Length; index++)
             {
@@ -257,10 +257,10 @@ public class UiRenderTests
             UiRoot root = new UiRoot(surface, scale, fonts, Theme.CreateDefault());
             Layer layer = root.AddLayer("main");
             layer.Navigation = true;
-            Node columns = layer.Root;
+            UiNode columns = layer.Root;
             columns.Layout = new LayoutStack(Axis.Horizontal) { Gap = 8 };
             columns.Padding = new Thickness(4, 4, 4, 4);
-            Node left = new Node();
+            UiNode left = new UiNode();
             left.Layout = new LayoutStack(Axis.Vertical) { Gap = 2 };
             columns.Add(left);
             string[] checks = ["Off", "On", "Disabled"];
@@ -268,39 +268,39 @@ public class UiRenderTests
             {
                 LayoutCheck check = new LayoutCheck();
                 check.Checked.Value = name != "Off";
-                Node box = Widgets.CheckBox(check);
+                UiNode box = Widgets.CheckBox(check);
                 box.Add(Widgets.Label(name));
                 box.Enabled = name != "Disabled";
                 left.Add(box);
             }
             RadioGroup<int> group = new RadioGroup<int>(1);
-            Node radios = Widgets.RadioGroup(group);
+            UiNode radios = Widgets.RadioGroup(group);
             radios.Layout = new LayoutStack(Axis.Vertical);
             left.Add(radios);
             for (int index = 0; index < 2; index++)
             {
-                Node radio = Widgets.Radio(new LayoutRadio<int>(group, index));
+                UiNode radio = Widgets.Radio(new LayoutRadio<int>(group, index));
                 radio.Add(Widgets.Label(index == 0 ? "First" : "Second"));
                 radios.Add(radio);
             }
-            Node right = new Node();
+            UiNode right = new UiNode();
             right.Layout = new LayoutStack(Axis.Vertical) { Gap = 6 };
             columns.Add(right);
             LayoutSlider slider = new LayoutSlider();
             slider.Value.Value = 0.4;
-            Node sliderNode = Widgets.Slider(slider);
+            UiNode sliderNode = Widgets.Slider(slider);
             right.Add(sliderNode);
             right.Add(Widgets.Progress(new LayoutProgress { Value = 0.6 }));
             LayoutDropdown<int> dropdown = new LayoutDropdown<int>(0) { Options = [new DropdownOption<int>(0, "Dropdown"), new DropdownOption<int>(1, "Other")] };
-            Node dropdownRow = new Node();
+            UiNode dropdownRow = new UiNode();
             dropdownRow.Layout = new LayoutStack(Axis.Horizontal);
             dropdownRow.Add(Widgets.Dropdown(dropdown));
             right.Add(dropdownRow);
-            Node scroll = new Node();
+            UiNode scroll = new UiNode();
             scroll.Layout = new LayoutScroll();
             scroll.Height = SizeSpec.Fixed(30);
             scroll.Width = SizeSpec.Fixed(100);
-            Node lines = new Node();
+            UiNode lines = new UiNode();
             lines.Layout = new LayoutStack(Axis.Vertical);
             for (int index = 0; index < 4; index++)
             {
@@ -436,11 +436,11 @@ public class UiRenderTests
             using Texture first = renderer.CreateTexture<byte>(2, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 0, 0, 255, 0, 255, 0, 255 }, TextureContents.ColorPremultiplied);
             using Texture second = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(200, 200);
-            Node column = UiTest.Layer(root, Axis.Vertical);
-            Node image = UiTest.Add(column, new LayoutImage(first));
+            UiNode column = UiTest.Layer(root, Axis.Vertical);
+            UiNode image = UiTest.Add(column, new LayoutImage(first));
             image.Padding = new Thickness(3, 4, 5, 6);
             UiTest.Add(column, new LayoutImage(first));
-            Node box = UiTest.Add(column, null);
+            UiNode box = UiTest.Add(column, null);
             box.Width = SizeSpec.Fixed(10);
             box.Height = SizeSpec.Fixed(10);
             box.Painter = new PainterBox(Color.White, 0, 0, Color.White);
@@ -465,8 +465,8 @@ public class UiRenderTests
             using Renderer renderer = new Renderer(context);
             using Texture texture = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(100, 100);
-            Node column = UiTest.Layer(root, Axis.Vertical);
-            Node node = UiTest.Add(column, null);
+            UiNode column = UiTest.Layer(root, Axis.Vertical);
+            UiNode node = UiTest.Add(column, null);
             node.Width = SizeSpec.Fixed(10);
             node.Height = SizeSpec.Fixed(10);
             node.Painter = new PainterImage(texture, new Rect2F(new Vector2F(1, 0), new Vector2F(0, 1)), Color.White);
@@ -552,7 +552,7 @@ public class UiRenderTests
             green.Pixels.Fill(new Rgba8(0, 255, 0, 255));
             using Texture texture = renderer.CreateTexture([red, green], TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(size, size);
-            Node column = UiTest.Layer(root, Axis.Vertical);
+            UiNode column = UiTest.Layer(root, Axis.Vertical);
             foreach (float side in new[] { 8f, 6f, 4f })
             {
                 Fixed(column, new LayoutImage(texture), side, side);
@@ -587,8 +587,8 @@ public class UiRenderTests
             using Renderer renderer = new Renderer(context);
             using Texture wide = renderer.CreateTexture<byte>(4, 2, RenderTextureFormat.Rgba8UnormSrgb, new byte[4 * 2 * 4], TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(200, 200);
-            Node column = UiTest.Layer(root, Axis.Vertical);
-            Node image = UiTest.Add(column, new LayoutImage(wide));
+            UiNode column = UiTest.Layer(root, Axis.Vertical);
+            UiNode image = UiTest.Add(column, new LayoutImage(wide));
             image.Width = SizeSpec.Fixed(30);
             root.UpdateLayout();
             Assert.That(image.Bounds.Size, Is.EqualTo(new Vector2F(30, 15)));
@@ -650,10 +650,10 @@ public class UiRenderTests
             using UiRenderer ui = new UiRenderer(renderer);
             Texture doomed = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 0, 0, 255, 255 }, TextureContents.ColorPremultiplied);
             UiRoot root = UiTest.Root(8, 4);
-            Node row = UiTest.Layer(root, Axis.Horizontal);
-            Node image = UiTest.Add(row, new LayoutImage(doomed));
+            UiNode row = UiTest.Layer(root, Axis.Horizontal);
+            UiNode image = UiTest.Add(row, new LayoutImage(doomed));
             image.Width = SizeSpec.Fixed(4);
-            Node box = UiTest.Add(row, null);
+            UiNode box = UiTest.Add(row, null);
             box.Width = SizeSpec.Fixed(4);
             box.Height = SizeSpec.Fixed(4);
             box.Painter = new PainterBox(Color.Linear(1, 0, 0, 1), 0, 0, Color.Black);
@@ -690,7 +690,7 @@ public class UiRenderTests
             {
                 using Texture texture = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { shade, 0, 0, 255 }, TextureContents.ColorPremultiplied);
                 UiRoot root = new UiRoot(new Vector2F(64, 64), 1, fonts, Theme.CreateDefault());
-                Node column = UiTest.Layer(root, Axis.Vertical);
+                UiNode column = UiTest.Layer(root, Axis.Vertical);
                 UiTest.Add(column, new LayoutImage(texture));
                 UiTest.Add(column, new LayoutText("Glyphs") { Size = size, Color = Color.White });
                 using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();

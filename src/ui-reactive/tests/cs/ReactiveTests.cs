@@ -39,12 +39,12 @@ public class UiReactiveTests
 
     private static readonly DropdownOption<int>[] Options = [new DropdownOption<int>(1, "One"), new DropdownOption<int>(2, "Two")];
 
-    private static string TextOf(Node node)
+    private static string TextOf(UiNode node)
     {
         return ((LayoutText)node.Layout!).Text;
     }
 
-    private static List<string> Labels(Node parent)
+    private static List<string> Labels(UiNode parent)
     {
         return parent.Children.Where(child => child.Layout is LayoutText).Select(TextOf).ToList();
     }
@@ -58,14 +58,14 @@ public class UiReactiveTests
         {
             using (UiScope counted = ui.Container(static () =>
             {
-                Node node = new Node();
+                UiNode node = new UiNode();
                 node.Layout = new RxCountingColumn();
                 return node;
             }))
             {
                 column[0] = (RxCountingColumn)counted.Node.Layout!;
-                UiNode made = ui.Label("label");
-                Node label = made.Node;
+                UiLeaf made = ui.Label("label");
+                UiNode label = made.Node;
                 if (modifiers)
                 {
                     // Every modifier but LayoutParams, which the column takes none of.
@@ -128,7 +128,7 @@ public class UiReactiveTests
                 }
                 ui.Dropdown(1, Options, static chosen => { });
                 ui.TextField("text", static text => { });
-                ui.Island(static () => new Node());
+                ui.Island(static () => new UiNode());
                 using (ui.Key(5))
                 {
                     ui.Label("keyed");
@@ -169,7 +169,7 @@ public class UiReactiveTests
                     }
                     else
                     {
-                        ui.Island(() => new Node { TextStyle = style });
+                        ui.Island(() => new UiNode { TextStyle = style });
                     }
                 });
                 ui.Label("after");
@@ -194,7 +194,7 @@ public class UiReactiveTests
         RxCountingColumn[] column = new RxCountingColumn[1];
         using RxRig rig = new RxRig((ui, rig) => EveryCall(ui, rig, column, true));
         rig.Frame();
-        List<Node> before = Subtree(rig.Main.Root);
+        List<UiNode> before = Subtree(rig.Main.Root);
         int measures = column[0].Measures;
         int runs = rig.Runs;
         Assert.That(rig.Popups.Popups, Has.Count.EqualTo(1));
@@ -221,10 +221,10 @@ public class UiReactiveTests
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
     }
 
-    private static List<Node> Subtree(Node node)
+    private static List<UiNode> Subtree(UiNode node)
     {
-        List<Node> nodes = new List<Node> { node };
-        foreach (Node child in node.Children)
+        List<UiNode> nodes = new List<UiNode> { node };
+        foreach (UiNode child in node.Children)
         {
             nodes.AddRange(Subtree(child));
         }
@@ -238,7 +238,7 @@ public class UiReactiveTests
     {
         RxModel model = new RxModel();
         UiState<int>? state = null;
-        Node? field = null;
+        UiNode? field = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -252,7 +252,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node firstField = field!;
+        UiNode firstField = field!;
         UiState<int> firstState = state!;
         firstState.Value = 4;
         rig.Input.PrimaryUser.Focus(firstField);
@@ -286,7 +286,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Dictionary<string, Node> rows = rig.Main.Root.Children.ToDictionary(TextOf);
+        Dictionary<string, UiNode> rows = rig.Main.Root.Children.ToDictionary(TextOf);
 
         model.Items = [3, 1, 2];
         rig.Rerun();
@@ -356,23 +356,23 @@ public class UiReactiveTests
     {
         RxModel model = new RxModel();
         int creates = 0;
-        Node? first = null;
-        Node? island = null;
+        UiNode? first = null;
+        UiNode? island = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
             {
-                first = model.Flag ? ui.Island(static () => new Node()).Node : ui.Label("label").Node;
+                first = model.Flag ? ui.Island(static () => new UiNode()).Node : ui.Label("label").Node;
                 island = ui.Island(() =>
                 {
                     creates++;
-                    return new Node();
+                    return new UiNode();
                 }).Node;
             }
         });
         rig.Frame();
-        Node label = first!;
-        Node firstIsland = island!;
+        UiNode label = first!;
+        UiNode firstIsland = island!;
         model.Flag = true;
         rig.Rerun();
         Assert.That(first, Is.Not.SameAs(label));
@@ -484,7 +484,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        List<Node> before = Subtree(rig.Main.Root);
+        List<UiNode> before = Subtree(rig.Main.Root);
 
         model.Throw = true;
         model.Count = 1;
@@ -522,7 +522,7 @@ public class UiReactiveTests
                     }
                     else
                     {
-                        _ = args.Model.Flag ? ui.Island(static () => new Node()) : ui.Label("dropped");
+                        _ = args.Model.Flag ? ui.Island(static () => new UiNode()) : ui.Label("dropped");
                     }
                     if (args.Model.Throw)
                     {
@@ -532,7 +532,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node dropped = rig.Main.Root.Children.Single();
+        UiNode dropped = rig.Main.Root.Children.Single();
         model.Flag = true;
         model.Throw = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
@@ -555,7 +555,7 @@ public class UiReactiveTests
         rig.Frame();
         Assert.That(() => kept!.Label("late"), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
         Assert.That(() => kept!.Key(1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
-        Assert.That(() => kept!.Widget(static (UiWidgetContext context) => (new Node(), new object()), "file", 1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
+        Assert.That(() => kept!.Widget(static (UiWidgetContext context) => (new UiNode(), new object()), "file", 1), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
         Assert.That(() => kept!.Enclosing<object>(), Throws.InvalidOperationException.With.Message.Contains("outside a run"));
     }
 
@@ -565,7 +565,7 @@ public class UiReactiveTests
     public void Handler_WritingAPlainModel_ShowsWithoutARequest()
     {
         RxModel model = new RxModel();
-        Node? button = null;
+        UiNode? button = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -588,7 +588,7 @@ public class UiReactiveTests
     public void ControlledValue_LandsAnEchoAtOnce_AndARefusalAfterTheTimeout(bool rejecting)
     {
         RxModel model = new RxModel { Rejecting = rejecting };
-        Node? box = null;
+        UiNode? box = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -626,7 +626,7 @@ public class UiReactiveTests
     public void OmittedArgument_IsSetToItsDefault()
     {
         RxModel model = new RxModel { Flag = true };
-        Node? stack = null;
+        UiNode? stack = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -647,8 +647,8 @@ public class UiReactiveTests
     [Test]
     public void ChildAddedBySomeoneElse_IsReportedOnceAndLeft_ButAnIslandsAreTheApps()
     {
-        Node? stack = null;
-        Node? island = null;
+        UiNode? stack = null;
+        UiNode? island = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -660,16 +660,16 @@ public class UiReactiveTests
                 }
                 island = ui.Island(static () =>
                 {
-                    Node node = new Node();
+                    UiNode node = new UiNode();
                     node.Layout = new LayoutStack(Axis.Vertical);
                     return node;
                 }).Node;
             }
         });
         rig.Frame();
-        Node foreign = new Node();
+        UiNode foreign = new UiNode();
         stack!.Add(foreign);
-        Node owned = new Node();
+        UiNode owned = new UiNode();
         island!.Add(owned);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("didn't make it"));
         rig.Rerun();
@@ -686,7 +686,7 @@ public class UiReactiveTests
         {
             using (ui.Layer(rig.Main))
             {
-                Node owner = ui.Label("owner").Node;
+                UiNode owner = ui.Label("owner").Node;
                 if (model.Flag)
                 {
                     using (ui.Popup(rig.Popups, owner, new Placement(owner, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true)))
@@ -715,7 +715,7 @@ public class UiReactiveTests
         {
             using (ui.Layer(rig.Main))
             {
-                Node owner = ui.Label("owner").Node;
+                UiNode owner = ui.Label("owner").Node;
                 using (ui.Popup(rig.Popups, owner, new Placement(owner, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true)))
                 {
                     ui.Label("inside");
@@ -753,7 +753,7 @@ public class UiReactiveTests
         });
         rig.Root.Update();
         Assert.That(wide!.Value, Is.True);
-        Node label = rig.Main.Root.Children[0].Children.Single();
+        UiNode label = rig.Main.Root.Children[0].Children.Single();
         Assert.That(TextOf(label), Is.EqualTo("wide"));
         Assert.That(label.IsPlaced, Is.True, "built and laid out within the one Update");
         Assert.That(rig.Runs, Is.EqualTo(3), "the observer heard the stack grow, and asked for a run that changed nothing");
@@ -771,7 +771,7 @@ public class UiReactiveTests
     }
 
     // Sets the modifier `name` to a value other than unset. A modifier missing here fails the sweep.
-    private static void ApplyModifier(UiNode node, string name)
+    private static void ApplyModifier(UiLeaf node, string name)
     {
         switch (name)
         {
@@ -834,30 +834,30 @@ public class UiReactiveTests
         }
     }
 
-    private static object? PropertyOf(Node node, string name)
+    private static object? PropertyOf(UiNode node, string name)
     {
-        return typeof(Node).GetProperty(name)!.GetValue(node);
+        return typeof(UiNode).GetProperty(name)!.GetValue(node);
     }
 
     [TestCaseSource(nameof(ModifierNames))]
     public void Modifier_NoLongerSet_GoesBackToUnset(string name)
     {
         RxModel model = new RxModel { Flag = true };
-        Node? label = null;
+        UiNode? label = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
             {
                 using (ui.Container(static () =>
                 {
-                    Node node = new Node();
+                    UiNode node = new UiNode();
                     node.Layout = new LayoutPin();
                     node.Width = SizeSpec.Fixed(200);
                     node.Height = SizeSpec.Fixed(200);
                     return node;
                 }))
                 {
-                    UiNode made = ui.Label("label");
+                    UiLeaf made = ui.Label("label");
                     label = made.Node;
                     if (model.Flag)
                     {
@@ -867,7 +867,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        object? unset = PropertyOf(new Node(), name);
+        object? unset = PropertyOf(new UiNode(), name);
         Assert.That(PropertyOf(label!, name), Is.Not.EqualTo(unset), "the modifier applied");
 
         model.Flag = false;
@@ -880,8 +880,8 @@ public class UiReactiveTests
     {
         foreach (string name in ModifierNames())
         {
-            PropertyInfo? property = typeof(Node).GetProperty(name);
-            Assert.That(property is { CanWrite: true }, Is.True, $"{name} names a settable Node property");
+            PropertyInfo? property = typeof(UiNode).GetProperty(name);
+            Assert.That(property is { CanWrite: true }, Is.True, $"{name} names a settable UiNode property");
         }
     }
 
@@ -891,11 +891,11 @@ public class UiReactiveTests
         RxCountingColumn[] column = new RxCountingColumn[1];
         using RxRig rig = new RxRig((ui, rig) => EveryCall(ui, rig, column, false));
         rig.Frame();
-        Node fresh = new Node();
-        List<Node> built = Subtree(rig.Main.Root).Skip(1).Concat(rig.Popups.Popups.SelectMany(popup => Subtree(popup.Content))).ToList();
+        UiNode fresh = new UiNode();
+        List<UiNode> built = Subtree(rig.Main.Root).Skip(1).Concat(rig.Popups.Popups.SelectMany(popup => Subtree(popup.Content))).ToList();
         Assert.That(built.Any(node => node.Layout is LayoutText text && text.Text == "in a popup"), Is.True, "popup content is checked too");
         Assert.That(built, Has.Count.GreaterThan(20));
-        foreach (Node node in built)
+        foreach (UiNode node in built)
         {
             foreach (string name in ModifierNames())
             {
@@ -908,12 +908,12 @@ public class UiReactiveTests
     public void Modifier_UnderAnIf_FollowsIt()
     {
         RxModel model = new RxModel { Flag = true };
-        Node? label = null;
+        UiNode? label = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
             {
-                UiNode made = ui.Label("label");
+                UiLeaf made = ui.Label("label");
                 label = made.Node;
                 if (model.Flag)
                 {
@@ -938,8 +938,8 @@ public class UiReactiveTests
     public void Modifier_OnScopes_AppliesAndGoes()
     {
         RxModel model = new RxModel { Flag = true };
-        Node? stack = null;
-        Node? content = null;
+        UiNode? stack = null;
+        UiNode? content = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -951,7 +951,7 @@ public class UiReactiveTests
                     {
                         scope.Padding(new Thickness(5, 5, 5, 5));
                     }
-                    Node owner = ui.Label("owner").Node;
+                    UiNode owner = ui.Label("owner").Node;
                     using (UiScope popup = ui.Popup(rig.Popups, owner, new Placement(owner, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true)))
                     {
                         content = popup.Node;
@@ -984,7 +984,7 @@ public class UiReactiveTests
             {
                 ui.Component(model, static (UiBuilder ui, in RxModel model) =>
                 {
-                    UiNode made = ui.Label("label").Width(SizeSpec.Fixed(10));
+                    UiLeaf made = ui.Label("label").Width(SizeSpec.Fixed(10));
                     if (model.Throw)
                     {
                         throw new InvalidOperationException("boom");
@@ -997,7 +997,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node label = rig.Main.Root.Children.Single();
+        UiNode label = rig.Main.Root.Children.Single();
         Assert.That(label.Style, Is.SameAs(RxLook));
 
         model.Throw = true;
@@ -1019,12 +1019,12 @@ public class UiReactiveTests
     public void Modifier_BoundsSetByTurns_NeverClash()
     {
         RxModel model = new RxModel();
-        Node? label = null;
+        UiNode? label = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
             {
-                UiNode made = ui.Label("label");
+                UiLeaf made = ui.Label("label");
                 label = made.Node;
                 if (model.Flag)
                 {
@@ -1065,12 +1065,12 @@ public class UiReactiveTests
     {
         RxModel model = new RxModel { Flag = true };
         List<SizeChange> heard = new List<SizeChange>();
-        Node? label = null;
+        UiNode? label = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
             {
-                UiNode made = ui.Label("label " + model.Count).Width(SizeSpec.Fixed(100 + model.Items.Count));
+                UiLeaf made = ui.Label("label " + model.Count).Width(SizeSpec.Fixed(100 + model.Items.Count));
                 label = made.Node;
                 if (model.Flag)
                 {
@@ -1119,7 +1119,7 @@ public class UiReactiveTests
                     }
                     ui.Component(model, static (UiBuilder ui, in RxModel model) =>
                     {
-                        UiNode made = ui.Label("inner");
+                        UiLeaf made = ui.Label("inner");
                         if (model.Flag)
                         {
                             made.Style(RxLook);
@@ -1129,7 +1129,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node label = rig.Main.Root.Children.Single();
+        UiNode label = rig.Main.Root.Children.Single();
         Assert.That(label.Style, Is.SameAs(RxLook));
 
         model.Throw = true;
@@ -1147,12 +1147,12 @@ public class UiReactiveTests
     public void Modifier_WhenTheWholeBodyFails_Stays()
     {
         RxModel model = new RxModel { Flag = true };
-        Node? label = null;
+        UiNode? label = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
             {
-                UiNode made = ui.Label("label");
+                UiLeaf made = ui.Label("label");
                 label = made.Node;
                 if (model.Throw)
                 {
@@ -1180,14 +1180,14 @@ public class UiReactiveTests
     public void Modifier_AnInvalidBound_ChangesNothing()
     {
         RxModel model = new RxModel();
-        Node? label = null;
+        UiNode? label = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
             {
                 ui.Component(model, static (UiBuilder ui, in RxModel model) =>
                 {
-                    UiNode made = ui.Label("label");
+                    UiLeaf made = ui.Label("label");
                     if (model.Flag)
                     {
                         made.MaxWidth(-1);
@@ -1211,14 +1211,14 @@ public class UiReactiveTests
     public void Island_LeavingTheBuild_LeavesWithNothingTheLayerSet()
     {
         RxModel model = new RxModel { Flag = true };
-        Node kept = null!;
+        UiNode kept = null!;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
             {
                 if (model.Flag)
                 {
-                    kept = ui.Island(static () => new Node()).Width(SizeSpec.Fixed(40)).SizeChanged(static change => { }).Node;
+                    kept = ui.Island(static () => new UiNode()).Width(SizeSpec.Fixed(40)).SizeChanged(static change => { }).Node;
                 }
             }
         });
@@ -1241,7 +1241,7 @@ public class UiReactiveTests
             {
                 ui.Island(static () =>
                 {
-                    Node node = new Node();
+                    UiNode node = new UiNode();
                     node.Width = SizeSpec.Fixed(200);
                     return node;
                 }).Width(SizeSpec.Fixed(100));
@@ -1258,7 +1258,7 @@ public class UiReactiveTests
     public void CustomWidget_KeepsItsNodeAndState_AndTakesModifiers()
     {
         RxGaugeState[] seen = new RxGaugeState[1];
-        Node? gauge = null;
+        UiNode? gauge = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -1268,7 +1268,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node first = gauge!;
+        UiNode first = gauge!;
         RxGaugeState state = seen[0];
         Assert.That(rig.Main.Root.Children, Has.Count.EqualTo(2), "two gauges side by side are two places");
         Assert.That(state.Slider.Value.Value, Is.EqualTo(0.5));
@@ -1340,7 +1340,7 @@ public class UiReactiveTests
     [Test]
     public void CustomWidget_Enclosing_FindsTheInnermost()
     {
-        List<Node> tabs = new List<Node>();
+        List<UiNode> tabs = new List<UiNode>();
         using RxRig rig = new RxRig((ui, rig) =>
         {
             tabs.Clear();
@@ -1393,7 +1393,7 @@ public class UiReactiveTests
     public void Composite_PutsWhatsBuiltInsideInItsBody_AndTakesModifiersOnItsNode()
     {
         RxModel model = new RxModel { Flag = true };
-        Node? frame = null;
+        UiNode? frame = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -1410,9 +1410,9 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node title = frame!.Children[0];
-        Node body = frame.Children[1];
-        Node a = body.Children[0];
+        UiNode title = frame!.Children[0];
+        UiNode body = frame.Children[1];
+        UiNode a = body.Children[0];
         Assert.That(frame.Children, Has.Count.EqualTo(3));
         Assert.That(TextOf(title), Is.EqualTo("title"));
         Assert.That(Labels(body), Is.EqualTo(new[] { "a", "b" }));
@@ -1428,7 +1428,7 @@ public class UiReactiveTests
     public void Composite_TwoSlots_FillEach_AndWhatARunDoesntOpenGoes()
     {
         RxModel model = new RxModel { Count = 2 };
-        Node? split = null;
+        UiNode? split = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -1458,7 +1458,7 @@ public class UiReactiveTests
         rig.Frame();
         Assert.That(split!.ChildrenIn(RxSplitLayout.Start).Select(TextOf), Is.EqualTo(new[] { "start" }));
         Assert.That(split.ChildrenIn(RxSplitLayout.End).Select(TextOf), Is.EqualTo(new[] { "end" }));
-        Node start = split.Children[0];
+        UiNode start = split.Children[0];
         model.Count = 1;
         rig.Rerun();
         Assert.That(split.Children, Is.EqualTo(new[] { start }));
@@ -1507,7 +1507,7 @@ public class UiReactiveTests
     public void Composite_OpeningAnotherNodeInARun_TakesTheOldContentDown()
     {
         RxModel model = new RxModel();
-        Node? frame = null;
+        UiNode? frame = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -1520,8 +1520,8 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node body = frame!.Children[1];
-        Node aside = frame.Children[2];
+        UiNode body = frame!.Children[1];
+        UiNode aside = frame.Children[2];
         Assert.That(Labels(body), Is.EqualTo(new[] { "a" }));
         model.Flag = true;
         rig.Rerun();
@@ -1533,7 +1533,7 @@ public class UiReactiveTests
     public void Composite_InAFailingComponent_KeepsContentItDidntReopen()
     {
         RxModel model = new RxModel();
-        Node split;
+        UiNode split;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -1558,8 +1558,8 @@ public class UiReactiveTests
         });
         rig.Frame();
         split = rig.Main.Root.Children[0];
-        Node start = split.ChildrenIn(RxSplitLayout.Start)[0];
-        Node end = split.ChildrenIn(RxSplitLayout.End)[0];
+        UiNode start = split.ChildrenIn(RxSplitLayout.Start)[0];
+        UiNode end = split.ChildrenIn(RxSplitLayout.End)[0];
         model.Throw = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
         rig.Rerun();
@@ -1570,7 +1570,7 @@ public class UiReactiveTests
     public void SingleSlot_HeldByANodeTheLayerDidntMake_IsReported_AndTheRunGoesOn()
     {
         RxModel model = new RxModel();
-        Node? box = null;
+        UiNode? box = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -1587,7 +1587,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node foreign = Widgets.Label("foreign");
+        UiNode foreign = Widgets.Label("foreign");
         box!.Add(foreign);
         model.Flag = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {foreign.Id}") && record.Message.Contains("didn't make it"));
@@ -1615,7 +1615,7 @@ public class UiReactiveTests
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("left out") && record.Message.Contains(nameof(ParamsGrid)));
         rig.Frame();
         rig.Rerun();
-        Node stack = rig.Main.Root.Children[0];
+        UiNode stack = rig.Main.Root.Children[0];
         Assert.That(Labels(stack), Is.EqualTo(new[] { "kept" }));
         Assert.That(Labels(rig.Main.Root), Is.EqualTo(new[] { "after" }));
     }
@@ -1638,7 +1638,7 @@ public class UiReactiveTests
     public void CustomWidget_ADifferentCreate_ReplacesTheNode()
     {
         RxModel model = new RxModel();
-        Node? made = null;
+        UiNode? made = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -1647,7 +1647,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node label = made!;
+        UiNode label = made!;
         model.Flag = true;
         rig.Rerun();
         Assert.That(made, Is.Not.SameAs(label));
@@ -1670,7 +1670,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node kept = rig.Main.Root.Children.Single();
+        UiNode kept = rig.Main.Root.Children.Single();
         model.Flag = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("broken create"));
         rig.Rerun();
@@ -1922,7 +1922,7 @@ public class UiReactiveTests
     public void Widget_SameStateADifferentCreate_ReplacesTheNode()
     {
         RxModel model = new RxModel();
-        Node? made = null;
+        UiNode? made = null;
         using RxRig rig = new RxRig((ui, rig) =>
         {
             using (ui.Layer(rig.Main))
@@ -1934,7 +1934,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node stack = made!;
+        UiNode stack = made!;
         model.Flag = true;
         rig.Rerun();
         Assert.That(made, Is.Not.SameAs(stack));
@@ -1969,8 +1969,8 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Node widget = rig.Main.Root.Children.Single();
-        Node inside = widget.Children.Single();
+        UiNode widget = rig.Main.Root.Children.Single();
+        UiNode inside = widget.Children.Single();
         model.Flag = false;
         rig.Rerun();
         Assert.That(widget.Children, Is.Empty);

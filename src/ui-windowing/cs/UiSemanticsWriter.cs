@@ -18,11 +18,11 @@ internal sealed class UiSemanticsWriter
     private readonly UiSurface surface;
     private readonly Window window;
     // Ids are minted per writer, once per node, and never reused by it, so a request in flight never lands on another node. A writer leaves the window an empty tree when it goes (Clear), so the next one's ids can't collide with nodes still shown.
-    private readonly ConditionalWeakTable<Node, IdBox> ids = new ConditionalWeakTable<Node, IdBox>();
+    private readonly ConditionalWeakTable<UiNode, IdBox> ids = new ConditionalWeakTable<UiNode, IdBox>();
     private ulong nextId = RootId + 1;
     // What the platform holds: each node's last pushed record, and the nodes requests may name.
     private Dictionary<ulong, NodeRecord> pushed = new Dictionary<ulong, NodeRecord>();
-    private Dictionary<ulong, Node> nodes = new Dictionary<ulong, Node>();
+    private Dictionary<ulong, UiNode> nodes = new Dictionary<ulong, UiNode>();
     private (ulong Focus, bool First, bool Last)? pushedFocus;
 
     public UiSemanticsWriter(UiInput input, UiSurface surface, Window window)
@@ -41,7 +41,7 @@ internal sealed class UiSemanticsWriter
     public void Restarted()
     {
         pushed = new Dictionary<ulong, NodeRecord>();
-        nodes = new Dictionary<ulong, Node>();
+        nodes = new Dictionary<ulong, UiNode>();
         pushedFocus = null;
     }
 
@@ -55,7 +55,7 @@ internal sealed class UiSemanticsWriter
         Dictionary<ulong, NodeRecord> records = new Dictionary<ulong, NodeRecord>();
         // Tree order, so what crosses the wire never depends on a dictionary's.
         List<ulong> order = new List<ulong>();
-        Dictionary<ulong, Node> named = new Dictionary<ulong, Node>();
+        Dictionary<ulong, UiNode> named = new Dictionary<ulong, UiNode>();
         Record(tree.Root, RootId, Vector2F.Zero, records, order, named);
         List<SemanticNodeDesc> changed = new List<SemanticNodeDesc>();
         foreach (ulong id in order)
@@ -66,7 +66,7 @@ internal sealed class UiSemanticsWriter
                 changed.Add(record.ToDesc(id));
             }
         }
-        ulong focus = tree.Focus?.Node is Node focused ? IdOf(focused) : RootId;
+        ulong focus = tree.Focus?.Node is UiNode focused ? IdOf(focused) : RootId;
         (ulong, bool, bool) focusState = (focus, tree.FocusFirst, tree.FocusLast);
         pushed = records;
         nodes = named;
@@ -88,7 +88,7 @@ internal sealed class UiSemanticsWriter
     // A request names a node by the id it was last pushed with; one that has left the tree since, or whose root has left this surface, was in flight when it did, and is dropped.
     public void Act(SemanticActionEventData action)
     {
-        if (!nodes.TryGetValue(action.Node, out Node? node) || input.SurfaceOf(node.Root!) != surface)
+        if (!nodes.TryGetValue(action.Node, out UiNode? node) || input.SurfaceOf(node.Root!) != surface)
         {
             return;
         }
@@ -113,14 +113,14 @@ internal sealed class UiSemanticsWriter
         Restarted();
     }
 
-    private ulong IdOf(Node node)
+    private ulong IdOf(UiNode node)
     {
         IdBox box = ids.GetValue(node, _ => new IdBox { Id = nextId++ });
         return box.Id;
     }
 
     // Bounds go relative to the parent's, so a scroll or a move changes one record, not every one beneath it.
-    private void Record(SemanticNode node, ulong id, Vector2F parentOrigin, Dictionary<ulong, NodeRecord> records, List<ulong> order, Dictionary<ulong, Node> named)
+    private void Record(SemanticNode node, ulong id, Vector2F parentOrigin, Dictionary<ulong, NodeRecord> records, List<ulong> order, Dictionary<ulong, UiNode> named)
     {
         order.Add(id);
         List<ulong> children = new List<ulong>(node.Children.Count);

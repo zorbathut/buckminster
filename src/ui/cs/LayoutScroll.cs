@@ -76,7 +76,7 @@ public sealed class LayoutScroll : Layout
     {
         get
         {
-            Node node = Owner ?? throw new InvalidOperationException("UI scroll view: measured or painted with no node.");
+            UiNode node = Owner ?? throw new InvalidOperationException("UI scroll view: measured or painted with no node.");
             return style ?? node.Root!.Theme.ScrollBar;
         }
     }
@@ -262,7 +262,7 @@ public sealed class LayoutScroll : Layout
             return;
         }
         StyleScrollBar look = EffectiveStyle;
-        Node node = context.Node;
+        UiNode node = context.Node;
         BarGeometry bar = Bar(node);
         BoxState state = node.IsEnabled ? BoxState.Normal : BoxState.Disabled;
         WidgetParts.Paint(context, bar.Track, look.Track, state);
@@ -272,13 +272,13 @@ public sealed class LayoutScroll : Layout
     /// <inheritdoc/>
     public override bool HitsContent(Vector2F point)
     {
-        return BarShown && Owner is Node node && Inside(Bar(node).Track, point);
+        return BarShown && Owner is UiNode node && Inside(Bar(node).Track, point);
     }
 
     // The bar as last arranged, in paint coordinates: its track at the inline end, and the thumb along it.
     private readonly record struct BarGeometry(Rect2F Track, Rect2F Thumb, float Travel);
 
-    private BarGeometry Bar(Node node)
+    private BarGeometry Bar(UiNode node)
     {
         float thickness = Math.Min(EffectiveBarThickness, viewportWidth);
         bool rtl = node.EffectiveDirection == Direction.Rtl;
@@ -413,7 +413,7 @@ public sealed class LayoutScroll : Layout
 
         public override void Left(Pointer pointer)
         {
-            if (scroll.Owner is Node node)
+            if (scroll.Owner is UiNode node)
             {
                 Rehover(node, () => Hover.Left(pointer));
             }
@@ -454,7 +454,7 @@ public sealed class LayoutScroll : Layout
         }
 
         // Runs a hover change, repainting if it moved the thumb in or out of hover.
-        private void Rehover(Node node, Action change)
+        private void Rehover(UiNode node, Action change)
         {
             if (!scroll.BarShown)
             {

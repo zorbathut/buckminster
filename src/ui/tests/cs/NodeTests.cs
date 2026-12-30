@@ -24,7 +24,7 @@ public class UiNodeValueTests
     public void Bounds_RefuseBadValuesAndMinAboveMax()
     {
         UiRoot root = UiTest.Root(100, 100);
-        Node node = new Node();
+        UiNode node = new UiNode();
         Assert.Throws<ArgumentOutOfRangeException>(() => node.MinWidth = -1);
         Assert.Throws<ArgumentOutOfRangeException>(() => node.MinWidth = float.PositiveInfinity);
         Assert.Throws<ArgumentOutOfRangeException>(() => node.MaxHeight = float.NaN);
@@ -39,9 +39,9 @@ public class UiNodeValueTests
     public void SettingEqualValues_InvalidatesNothing()
     {
         UiRoot root = UiTest.Root(100, 100);
-        Node page = UiTest.Layer(root, Axis.Vertical);
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
         UiBox box = new UiBox(0, 10, 0, 10);
-        Node node = UiTest.Add(page, box);
+        UiNode node = UiTest.Add(page, box);
         node.Width = SizeSpec.Grow(1);
         root.UpdateLayout();
         int calls = box.Calls;
@@ -63,7 +63,7 @@ public class UiNodeValueTests
     {
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(100, 100);
-        Node page = UiTest.Layer(root, Axis.Vertical);
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
         UiTest.Add(page, new UiBox(50, 10, 0, 10));
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("returned Min 50, Natural 10"));
         root.UpdateLayout();
@@ -77,10 +77,10 @@ public class UiTreeTests
     public void InsertMoveAndRemove_ReorderLayout()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Node row = UiTest.Layer(root, Axis.Horizontal);
-        Node a = UiTest.Add(row, new UiBox(0, 10, 0, 10));
-        Node b = UiTest.Add(row, new UiBox(0, 20, 0, 10));
-        Node c = UiTest.Leaf(root, new UiBox(0, 30, 0, 10));
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode a = UiTest.Add(row, new UiBox(0, 10, 0, 10));
+        UiNode b = UiTest.Add(row, new UiBox(0, 20, 0, 10));
+        UiNode c = UiTest.Leaf(root, new UiBox(0, 30, 0, 10));
         row.Insert(Slot.Children, 0, c);
         root.UpdateLayout();
         Assert.That(a.Bounds.Min.X, Is.EqualTo(30));
@@ -98,11 +98,11 @@ public class UiTreeTests
     public void Reparenting_LaysOutUnderTheNewParent()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Node row = UiTest.Layer(root, Axis.Horizontal);
-        Node first = UiTest.Add(row, new LayoutStack(Axis.Vertical));
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode first = UiTest.Add(row, new LayoutStack(Axis.Vertical));
         UiTest.Add(row, new UiBox(0, 50, 0, 10));
-        Node second = UiTest.Add(row, new LayoutStack(Axis.Vertical));
-        Node moving = UiTest.Add(first, new UiBox(0, 40, 0, 10));
+        UiNode second = UiTest.Add(row, new LayoutStack(Axis.Vertical));
+        UiNode moving = UiTest.Add(first, new UiBox(0, 40, 0, 10));
         root.UpdateLayout();
         first.Remove(moving);
         second.Add(moving);
@@ -115,18 +115,18 @@ public class UiTreeTests
     public void BadAttachments_AreRefused()
     {
         UiRoot root = UiTest.Root(100, 100);
-        Node page = UiTest.Layer(root, Axis.Vertical);
-        Node child = UiTest.Add(page, new LayoutStack(Axis.Vertical));
-        Node grandchild = UiTest.Add(child, null);
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
+        UiNode child = UiTest.Add(page, new LayoutStack(Axis.Vertical));
+        UiNode grandchild = UiTest.Add(child, null);
         // Already parented, an ancestor under its descendant, a node of another root, and a layer root.
         Assert.Throws<InvalidOperationException>(() => page.Add(grandchild));
         child.Remove(grandchild);
         Assert.Throws<InvalidOperationException>(() => grandchild.Add(grandchild));
-        Node detached = new Node();
+        UiNode detached = new UiNode();
         detached.Layout = new LayoutStack(Axis.Vertical);
         detached.Add(grandchild);
         Assert.Throws<InvalidOperationException>(() => grandchild.Add(detached));
-        Node foreign = new Node();
+        UiNode foreign = new UiNode();
         UiTest.Root(10, 10).Join(foreign);
         Assert.Throws<InvalidOperationException>(() => page.Add(foreign));
         Assert.Throws<InvalidOperationException>(() => child.Add(page));
@@ -137,10 +137,10 @@ public class UiTreeTests
     public void NodeIds_AreNeverReused()
     {
         UiRoot root = UiTest.Root(100, 100);
-        Node page = UiTest.Layer(root, Axis.Vertical);
-        Node first = UiTest.Add(page, null);
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
+        UiNode first = UiTest.Add(page, null);
         page.Remove(first);
-        Node second = new Node();
+        UiNode second = new UiNode();
         root.Join(second);
         Assert.That(second.Id, Is.Not.EqualTo(first.Id));
         Assert.That(second.Id.Value, Is.GreaterThan(first.Id.Value));
@@ -154,13 +154,13 @@ public class UiJoinTests
     [Test]
     public void ANodeWithNoRoot_TakesItsSettingsAndChildren_AndKeepsThemAsItJoins()
     {
-        Node box = new Node();
+        UiNode box = new UiNode();
         box.Layout = new LayoutStack(Axis.Vertical);
         box.StyleSlot = StyleSlot.Panel;
         box.Direction = Direction.Rtl;
         box.Enabled = false;
         box.Padding = new Thickness(1, 2, 3, 4);
-        Node child = new Node { Width = SizeSpec.Fixed(20), Height = SizeSpec.Fixed(10) };
+        UiNode child = new UiNode { Width = SizeSpec.Fixed(20), Height = SizeSpec.Fixed(10) };
         box.Add(child);
         Assert.That((box.Root, child.Root, box.EffectiveStyle, child.EffectiveDirection, child.IsEnabled), Is.EqualTo(((UiRoot?)null, (UiRoot?)null, (StyleBox?)null, Direction.Rtl, false)));
         UiRoot root = UiTest.Root(100, 100);
@@ -175,7 +175,7 @@ public class UiJoinTests
     [Test]
     public void WhatNeedsARoot_IsRefusedWithoutOne()
     {
-        Node node = new Node();
+        UiNode node = new UiNode();
         Assert.That(() => node.SnappedRect, Throws.InvalidOperationException.With.Message.Contains("no UiRoot"));
         Assert.That(() => node.InheritedTextStyle, Throws.InvalidOperationException.With.Message.Contains("no UiRoot"));
         Assert.That(() => node.Style = new StyleBox { Padding = new Thickness(-1, 0, 0, 0) }, Throws.ArgumentException, "a style wrong for any root is refused as it's set");
@@ -187,15 +187,15 @@ public class UiJoinTests
         using FontLibrary fonts = new FontLibrary();
         UiRoot root = UiTest.Root(100, 100);
         root.Fonts = fonts;
-        Node page = UiTest.Layer(root, Axis.Vertical);
-        Node box = new Node { Layout = new LayoutStack(Axis.Vertical) };
-        Node sound = new Node();
-        Node bad = new Node { TextStyle = new StyleText { Family = "Nowhere Sans" } };
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
+        UiNode box = new UiNode { Layout = new LayoutStack(Axis.Vertical) };
+        UiNode sound = new UiNode();
+        UiNode bad = new UiNode { TextStyle = new StyleText { Family = "Nowhere Sans" } };
         box.Add(sound);
         box.Add(bad);
         Assert.That(() => page.Add(box), Throws.ArgumentException.With.Message.Contains("Nowhere Sans"));
         Assert.That(() => root.Join(box), Throws.ArgumentException.With.Message.Contains("Nowhere Sans"));
-        Assert.That((box.Parent, box.Root, sound.Root, page.Children.Count), Is.EqualTo(((Node?)null, (UiRoot?)null, (UiRoot?)null, 0)));
+        Assert.That((box.Parent, box.Root, sound.Root, page.Children.Count), Is.EqualTo(((UiNode?)null, (UiRoot?)null, (UiRoot?)null, 0)));
         bad.TextStyle = null;
         page.Add(box);
         Assert.That(sound.Root, Is.SameAs(root));
@@ -206,12 +206,12 @@ public class UiJoinTests
     {
         UiRoot root = UiTest.Root(100, 100);
         UiRoot other = UiTest.Root(100, 100);
-        Node node = new Node();
+        UiNode node = new UiNode();
         root.Join(node);
         NodeId id = node.Id;
         root.Join(node);
         Assert.That(node.Id, Is.EqualTo(id), "joining its own root again does nothing");
-        Node holder = new Node { Layout = new LayoutStack(Axis.Vertical) };
+        UiNode holder = new UiNode { Layout = new LayoutStack(Axis.Vertical) };
         holder.Add(node);
         Assert.That(() => other.Join(holder), Throws.InvalidOperationException.With.Message.Contains("another UiRoot"));
         Assert.That(holder.Root, Is.SameAs(root), "taking in a node of a root joins the whole subtree to it");
@@ -224,8 +224,8 @@ public class UiJoinTests
     public void AChildRefusedForAnotherReason_JoinsNothing()
     {
         UiRoot root = UiTest.Root(100, 100);
-        Node page = UiTest.Layer(root, Axis.Vertical);
-        Node child = new Node { LayoutParams = new ParamsPin([], []) };
+        UiNode page = UiTest.Layer(root, Axis.Vertical);
+        UiNode child = new UiNode { LayoutParams = new ParamsPin([], []) };
         Assert.That(() => page.Add(child), Throws.InvalidOperationException);
         Assert.That(child.Root, Is.Null);
     }

@@ -153,7 +153,7 @@ public sealed class LayoutSlider : Layout
     public override void Paint(PaintContext context, Vector2F size)
     {
         StyleSlider look = EffectiveStyle;
-        Node node = context.Node;
+        UiNode node = context.Node;
         bool rtl = node.EffectiveDirection == Direction.Rtl;
         BoxState state = node.State;
         Geometry geometry = Measure(look, size, rtl);
@@ -175,7 +175,7 @@ public sealed class LayoutSlider : Layout
     {
         get
         {
-            Node node = Owner ?? throw new InvalidOperationException("UI slider: measured or painted with no node.");
+            UiNode node = Owner ?? throw new InvalidOperationException("UI slider: measured or painted with no node.");
             return style ?? node.Root!.Theme.SliderParts;
         }
     }
@@ -345,7 +345,7 @@ public sealed class LayoutSlider : Layout
 
         public override void Left(Pointer pointer)
         {
-            if (slider.Owner is Node node)
+            if (slider.Owner is UiNode node)
             {
                 Rehover(node, () => Hover.Left(pointer));
             }
@@ -408,7 +408,7 @@ public sealed class LayoutSlider : Layout
         }
 
         // Where on the thumb a press at `at` took it, from its centre; null off the thumb.
-        private float? Grab(Node node, Vector2F at)
+        private float? Grab(UiNode node, Vector2F at)
         {
             Rect2F thumb = slider.Measure(slider.EffectiveStyle, slider.arranged, Rtl(node)).Thumb;
             if (at.X < thumb.Min.X || at.X >= thumb.Max.X || at.Y < thumb.Min.Y || at.Y >= thumb.Max.Y)
@@ -420,7 +420,7 @@ public sealed class LayoutSlider : Layout
         }
 
         // A drag begins: the thumb keeps where it was taken, or jumps to a press on the track.
-        private void Start(Pointer pointer, Node node, Vector2F at, float? onThumb)
+        private void Start(Pointer pointer, UiNode node, Vector2F at, float? onThumb)
         {
             dragger = pointer;
             grab = onThumb ?? 0;
@@ -447,7 +447,7 @@ public sealed class LayoutSlider : Layout
         }
 
         // Runs a hover change, repainting if it moved the thumb in or out of hover.
-        private void Rehover(Node node, Action change)
+        private void Rehover(UiNode node, Action change)
         {
             Rect2F thumb = slider.Measure(slider.EffectiveStyle, slider.arranged, Rtl(node)).Thumb;
             bool before = Hover.Over(thumb);
@@ -458,7 +458,7 @@ public sealed class LayoutSlider : Layout
             }
         }
 
-        private static bool Rtl(Node node)
+        private static bool Rtl(UiNode node)
         {
             return node.EffectiveDirection == Direction.Rtl;
         }

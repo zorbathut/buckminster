@@ -13,11 +13,11 @@ public class TextLayoutTests
 {
     private const string Paragraph = "The quick brown fox jumps over the lazy dog, and then it naps in the warm afternoon sun while the dog watches.";
 
-    private static (Node Node, LayoutText Text) Text(UiRoot root, FontLibrary fonts, string text)
+    private static (UiNode Node, LayoutText Text) Text(UiRoot root, FontLibrary fonts, string text)
     {
-        Node column = UiTest.Layer(root, Axis.Vertical);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
         LayoutText layout = new LayoutText(text) { Families = [fonts.Default] };
-        Node node = UiTest.Add(column, layout);
+        UiNode node = UiTest.Add(column, layout);
         return (node, layout);
     }
 
@@ -27,7 +27,7 @@ public class TextLayoutTests
         using EngineScope scope = new EngineScope();
         using FontLibrary fonts = new FontLibrary();
         UiRoot root = UiTest.Root(2000, 400);
-        (Node node, LayoutText text) = Text(root, fonts, Paragraph);
+        (UiNode node, LayoutText text) = Text(root, fonts, Paragraph);
         (float min, float max) = fonts.Measure(Paragraph, [fonts.Default], new TextStyle(16, 400));
         root.UpdateLayout();
         Assert.That(node.MeasureWidthOuter(), Is.EqualTo(new Extent(min, 35 * 16)), "a paragraph longer than 35 ems asks for 35");
@@ -45,7 +45,7 @@ public class TextLayoutTests
         using EngineScope scope = new EngineScope();
         using FontLibrary fonts = new FontLibrary();
         UiRoot root = UiTest.Root(2000, 400);
-        (Node node, _) = Text(root, fonts, Paragraph);
+        (UiNode node, _) = Text(root, fonts, Paragraph);
         root.UpdateLayout();
         ExtentHeight wide = node.MeasureHeightOuter(2000);
         ExtentHeight narrow = node.MeasureHeightOuter(200);
@@ -61,7 +61,7 @@ public class TextLayoutTests
         using EngineScope scope = new EngineScope();
         using FontLibrary fonts = new FontLibrary();
         UiRoot root = UiTest.Root(300, 400);
-        (Node node, _) = Text(root, fonts, Paragraph);
+        (UiNode node, _) = Text(root, fonts, Paragraph);
         root.UpdateLayout();
         Rect2F atOne = node.Bounds;
         root.Scale = 1.25f;
@@ -76,7 +76,7 @@ public class TextLayoutTests
         using FontLibrary fonts = new FontLibrary();
         FontFamily hebrew = fonts.Register(TestFonts.Hebrew);
         UiRoot root = UiTest.Root(300, 400);
-        (Node node, LayoutText text) = Text(root, fonts, Paragraph);
+        (UiNode node, LayoutText text) = Text(root, fonts, Paragraph);
         root.Paint();
         text.Color = Color.White;
         text.Align = TextAlign.Center;
@@ -104,7 +104,7 @@ public class TextLayoutTests
             {
                 float padding = step * 0.37f;
                 UiRoot root = UiTest.Root(2000, 400);
-                (Node node, LayoutText text) = Text(root, fonts, words);
+                (UiNode node, LayoutText text) = Text(root, fonts, words);
                 text.WrapWidth = null;
                 node.Padding = new Thickness(padding, 0, padding, 0);
                 root.UpdateLayout();
@@ -125,7 +125,7 @@ public class TextLayoutTests
         using FontLibrary fonts = new FontLibrary();
         FontFamily hebrew = fonts.Register(TestFonts.Hebrew);
         UiRoot root = UiTest.Root(300, 100);
-        (Node node, LayoutText text) = Text(root, fonts, "שלום");
+        (UiNode node, LayoutText text) = Text(root, fonts, "שלום");
         text.Families = [hebrew];
         node.Width = SizeSpec.Fixed(200);
         node.Padding = new Thickness(10, 5, 10, 5);
@@ -146,7 +146,7 @@ public class TextLayoutTests
         using FontLibrary fonts = new FontLibrary();
         UiRoot root = UiTest.Root(300, 100);
         root.Scale = 1.25f;
-        (Node node, _) = Text(root, fonts, "HHH");
+        (UiNode node, _) = Text(root, fonts, "HHH");
         node.Padding = new Thickness(0.3f, 0.3f, 0, 0);
         root.Paint();
         List<VertexUi> vertices = Quads(root);
@@ -194,7 +194,7 @@ public class TextLayoutTests
         using EngineScope scope = new EngineScope();
         using FontLibrary fonts = new FontLibrary();
         UiRoot root = UiTest.Root(300, 100);
-        (Node node, _) = Text(root, fonts, "H");
+        (UiNode node, _) = Text(root, fonts, "H");
         node.Padding = new Thickness(10.5f, 0, 0, 0);
         root.Paint();
         TextGlyph h = fonts.Glyphs("H", [fonts.Default], new TextStyle(16, 400), 100, TextAlign.Start, false)[0];

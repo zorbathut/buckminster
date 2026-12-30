@@ -136,7 +136,7 @@ public sealed class LayoutProgress : Layout
     {
         get
         {
-            Node node = Owner ?? throw new InvalidOperationException("UI progress bar: measured or painted with no node.");
+            UiNode node = Owner ?? throw new InvalidOperationException("UI progress bar: measured or painted with no node.");
             return style ?? node.Root!.Theme.Progress;
         }
     }

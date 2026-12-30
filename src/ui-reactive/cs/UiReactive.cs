@@ -18,16 +18,16 @@ public sealed class UiReactive : IDisposable
     private readonly UiBuilder builder;
     private readonly UiGroup top = new UiGroup();
     // The nodes this layer made and hasn't taken down, telling them from children someone else added.
-    private readonly HashSet<Node> made = new HashSet<Node>();
+    private readonly HashSet<UiNode> made = new HashSet<UiNode>();
     // Frames by parent node, and in the order runs first opened them; ones a run didn't open are dropped after it.
-    private readonly Dictionary<(Node, Slot), UiFrame> frames = new Dictionary<(Node, Slot), UiFrame>();
+    private readonly Dictionary<(UiNode, Slot), UiFrame> frames = new Dictionary<(UiNode, Slot), UiFrame>();
     private readonly List<UiFrame> frameOrder = new List<UiFrame>();
     // The popups this run built, in the order it built them, opened or moved once it is done.
     private readonly List<UiPopupGroup> popupsBuilt = new List<UiPopupGroup>();
     // Widget states that left the build, disposed once the run is done, outside the layer's bookkeeping.
     private readonly List<IDisposable> retired = new List<IDisposable>();
     // Nodes reported as added by someone else, so each is reported once.
-    private readonly HashSet<Node> reportedForeign = new HashSet<Node>();
+    private readonly HashSet<UiNode> reportedForeign = new HashSet<UiNode>();
     private bool disposed;
 
     /// <summary>Takes over <paramref name="root"/>'s rebuild (<see cref="UiRoot.Rebuild"/>, which must be free), running <paramref name="body"/> to build its UI, first at the next <see cref="UiRoot.Update"/>. The body starts outside every layer: open one with <see cref="UiBuilder.Layer"/> to put nodes in it.</summary>
@@ -99,24 +99,24 @@ public sealed class UiReactive : IDisposable
         }
     }
 
-    internal void Made(Node node)
+    internal void Made(UiNode node)
     {
         made.Add(node);
     }
 
-    internal bool IsMade(Node node)
+    internal bool IsMade(UiNode node)
     {
         return made.Contains(node);
     }
 
-    internal void Forget(Node node)
+    internal void Forget(UiNode node)
     {
         made.Remove(node);
         reportedForeign.Remove(node);
     }
 
     // This run's frame for parent's slot (as parent's layout declares it), cleared on the run's first visit.
-    internal UiFrame FrameFor(Node parent, Slot slot)
+    internal UiFrame FrameFor(UiNode parent, Slot slot)
     {
         if (!frames.TryGetValue((parent, slot), out UiFrame? frame))
         {
@@ -297,11 +297,11 @@ public sealed class UiReactive : IDisposable
 
     private void Reconcile(UiFrame frame)
     {
-        Node parent = frame.Parent;
+        UiNode parent = frame.Parent;
         Slot slot = frame.Slot;
-        IReadOnlyList<Node> current = parent.ChildrenIn(slot);
+        IReadOnlyList<UiNode> current = parent.ChildrenIn(slot);
         int at = 0;
-        foreach (Node child in frame.Children)
+        foreach (UiNode child in frame.Children)
         {
             if (at < current.Count && current[at] == child)
             {
@@ -340,7 +340,7 @@ public sealed class UiReactive : IDisposable
         }
     }
 
-    private void ReportForeign(Node other, Node parent, Slot slot)
+    private void ReportForeign(UiNode other, UiNode parent, Slot slot)
     {
         if (!made.Contains(other) && !other.IsRealized && reportedForeign.Add(other))
         {

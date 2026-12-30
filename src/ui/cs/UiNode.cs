@@ -14,12 +14,12 @@ public readonly record struct NodeId(int Value)
     }
 }
 
-/// <summary>A node's size as last delivered to its observer (<see cref="Node.SizeChanged"/>), null on the first delivery, and its size now; both in the node's own logical units, before its <see cref="Node.Zoom"/>.</summary>
+/// <summary>A node's size as last delivered to its observer (<see cref="UiNode.SizeChanged"/>), null on the first delivery, and its size now; both in the node's own logical units, before its <see cref="UiNode.Zoom"/>.</summary>
 public readonly record struct SizeChange(Vector2F? Previous, Vector2F Current);
 
 /// <summary>An element of the retained UI tree. There is one node type: behaviour attaches as a <see cref="Ui.Layout"/> strategy, and widgets are compositions of nodes. A new node is in no tree: it joins a <see cref="UiRoot"/> (<see cref="Root"/>) as it first goes into one, and belongs to it for life.</summary>
 /// <remarks>Sizes are in logical units: a node's own, which its <see cref="Zoom"/> and its ancestors' scale to the root's. A node's size on each axis follows its <see cref="Width"/>/<see cref="Height"/> rule, clamped by its min and max: an authored max beats a measured minimum, and a container never gives a child less than its minimum (content overflows instead). Setting a property to its current value does nothing.</remarks>
-public sealed class Node
+public sealed class UiNode
 {
     private const int HeightCacheSize = 4;
 
@@ -27,14 +27,14 @@ public sealed class Node
 
     private UiRoot? root;
     // Every slot's children, slot after slot: derived from slots on each change, and what the tree's walks read.
-    private readonly List<Node> children = new List<Node>();
-    private readonly System.Collections.ObjectModel.ReadOnlyCollection<Node> childrenView;
+    private readonly List<UiNode> children = new List<UiNode>();
+    private readonly System.Collections.ObjectModel.ReadOnlyCollection<UiNode> childrenView;
     // The layout's slots in its order, as read when it was set.
     private ChildSlot[] slots = Array.Empty<ChildSlot>();
     private IReadOnlyList<Slot> slotList = Array.Empty<Slot>();
     private Slot? parentSlot;
-    private Node? parent;
-    private Node? realizedBy;
+    private UiNode? parent;
+    private UiNode? realizedBy;
     private Layout? layout;
     private ILayoutParams? layoutParams;
     private SizeSpec width;
@@ -64,7 +64,7 @@ public sealed class Node
     private Focusable focusable;
     private bool focusScope;
     private NavEdge navEdge;
-    private Node? defaultFocus;
+    private UiNode? defaultFocus;
     private Dictionary<NavAction, NavNeighbor>? neighbors;
 
     // Measure caches, cleared by any measure-class change; results of a failing layout fall back to its last good content size.
@@ -99,7 +99,7 @@ public sealed class Node
     private bool paintedFailed;
 
     /// <summary>A node in no tree yet, with every property at its default.</summary>
-    public Node()
+    public UiNode()
     {
         childrenView = children.AsReadOnly();
     }
@@ -117,7 +117,7 @@ public sealed class Node
     }
 
     /// <summary>The parent, or null for a detached node, a layer root, or a popup's content.</summary>
-    public Node? Parent
+    public UiNode? Parent
     {
         get
         {
@@ -126,7 +126,7 @@ public sealed class Node
     }
 
     /// <summary>Every child, including any the layout realized: each of the layout's slots in its order (<see cref="Layout.Slots"/>), and each slot's children in theirs. Children paint in this order and are hit in reverse.</summary>
-    public IReadOnlyList<Node> Children
+    public IReadOnlyList<UiNode> Children
     {
         get
         {
@@ -144,7 +144,7 @@ public sealed class Node
     }
 
     /// <summary>The children in <paramref name="slot"/>, one of this node's layout's slots.</summary>
-    public IReadOnlyList<Node> ChildrenIn(Slot slot)
+    public IReadOnlyList<UiNode> ChildrenIn(Slot slot)
     {
         return SlotFor(slot).View;
     }
@@ -158,7 +158,7 @@ public sealed class Node
         }
     }
 
-    internal List<Node> ChildList(Slot slot)
+    internal List<UiNode> ChildList(Slot slot)
     {
         return SlotFor(slot).Nodes;
     }
@@ -200,7 +200,7 @@ public sealed class Node
         {
             throw new InvalidOperationException($"UI tree: node {Id} belongs to another UiRoot.");
         }
-        foreach (Node child in children)
+        foreach (UiNode child in children)
         {
             child.CheckJoin(joining);
         }
@@ -213,7 +213,7 @@ public sealed class Node
             root = joining;
             Id = joining.NextNodeId();
         }
-        foreach (Node child in children)
+        foreach (UiNode child in children)
         {
             child.Join(joining);
         }
@@ -241,7 +241,7 @@ public sealed class Node
             }
             ChildSlot[] next = SlotsFor(value);
             // Children the old layout realized are its own, so they go with it.
-            foreach (Node child in children.ToArray())
+            foreach (UiNode child in children.ToArray())
             {
                 if (child.realizedBy != null)
                 {
@@ -256,7 +256,7 @@ public sealed class Node
             slots = next;
             foreach (ChildSlot slot in next)
             {
-                foreach (Node child in slot.Nodes)
+                foreach (UiNode child in slot.Nodes)
                 {
                     child.parentSlot = slot.Slot;
                 }
@@ -578,7 +578,7 @@ public sealed class Node
     {
         get
         {
-            for (Node? walk = this; walk != null; walk = walk.parent)
+            for (UiNode? walk = this; walk != null; walk = walk.parent)
             {
                 if (walk.LocalText is StyleText text)
                 {
@@ -594,7 +594,7 @@ public sealed class Node
     {
         get
         {
-            for (Node? walk = this; walk != null; walk = walk.parent)
+            for (UiNode? walk = this; walk != null; walk = walk.parent)
             {
                 if (walk.EffectiveStyle is StyleBox look && look.HasInk)
                 {
@@ -642,11 +642,11 @@ public sealed class Node
     }
 
     // Text and ink below `node` may have changed: every descendant (popups aside, which don't inherit them) that doesn't set its own remeasures and repaints.
-    private static void TextChanged(Node node)
+    private static void TextChanged(UiNode node)
     {
         node.paintDirty = true;
         node.SizingChanged();
-        foreach (Node child in node.children)
+        foreach (UiNode child in node.children)
         {
             if (child.LocalText == null || !(child.EffectiveStyle?.HasInk ?? false))
             {
@@ -656,9 +656,9 @@ public sealed class Node
     }
 
     // `node`'s state changed, and its look gives ink: the descendants that take it repaint.
-    private static void InkChanged(Node node)
+    private static void InkChanged(UiNode node)
     {
-        foreach (Node child in node.children)
+        foreach (UiNode child in node.children)
         {
             if (child.EffectiveStyle?.HasInk ?? false)
             {
@@ -674,7 +674,7 @@ public sealed class Node
     {
         ClearMeasure();
         paintDirty = true;
-        foreach (Node child in children)
+        foreach (UiNode child in children)
         {
             child.ThemeChanged();
         }
@@ -737,7 +737,7 @@ public sealed class Node
     }
 
     // Calls this subtree's size observers whose size changed since they last heard, in tree order; returns whether any was called. Unplaced nodes are skipped with their subtrees: they have no current size. `scale` is this node's effective scale.
-    internal bool DeliverSizes(float scale, List<Node> called)
+    internal bool DeliverSizes(float scale, List<UiNode> called)
     {
         if (!placed)
         {
@@ -884,7 +884,7 @@ public sealed class Node
     /// <summary>This node's value of <paramref name="property"/>: its own, the nearest ancestor's, or the default.</summary>
     public T GetInherited<T>(InheritedProperty<T> property)
     {
-        for (Node? walk = this; walk != null; walk = walk.InheritsFrom)
+        for (UiNode? walk = this; walk != null; walk = walk.InheritsFrom)
         {
             if (walk.inheritedLocal != null && walk.inheritedLocal.TryGetValue(property, out object? value))
             {
@@ -895,7 +895,7 @@ public sealed class Node
     }
 
     // The node this one inherits from: its parent, or for popup content, the popup's owner.
-    private Node? InheritsFrom
+    private UiNode? InheritsFrom
     {
         get
         {
@@ -924,9 +924,9 @@ public sealed class Node
     }
 
     // Whether `from` takes `property` from this node: this node is on its inheritance path, with no node in between setting its own value.
-    private bool InheritsThrough(Node from, object property)
+    private bool InheritsThrough(UiNode from, object property)
     {
-        for (Node? walk = from; walk != null; walk = walk.InheritsFrom)
+        for (UiNode? walk = from; walk != null; walk = walk.InheritsFrom)
         {
             if (walk == this)
             {
@@ -940,12 +940,12 @@ public sealed class Node
         return false;
     }
 
-    private static bool SetsLocally(Node node, object property)
+    private static bool SetsLocally(UiNode node, object property)
     {
         return node.inheritedLocal != null && node.inheritedLocal.ContainsKey(property);
     }
 
-    private static void InheritedChanged(Node node, Invalidation invalidation, object property)
+    private static void InheritedChanged(UiNode node, Invalidation invalidation, object property)
     {
         // An inherited value may be read by the node's own paint, whatever its class.
         if (invalidation != Invalidation.None)
@@ -960,7 +960,7 @@ public sealed class Node
         {
             node.MarkArrangeDirty();
         }
-        foreach (Node child in node.children)
+        foreach (UiNode child in node.children)
         {
             if (child.inheritedLocal == null || !child.inheritedLocal.ContainsKey(property))
             {
@@ -971,8 +971,8 @@ public sealed class Node
 
     // ---------- Tree
 
-    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree or of none yet, to the one slot this node's layout has. Refused if it has none or several: name the slot with <see cref="Add(Slot, Node)"/> then.</summary>
-    public void Add(Node child)
+    /// <summary>Appends <paramref name="child"/>, a detached node of the same tree or of none yet, to the one slot this node's layout has. Refused if it has none or several: name the slot with <see cref="Add(Slot, UiNode)"/> then.</summary>
+    public void Add(UiNode child)
     {
         if (slots.Length != 1)
         {
@@ -982,14 +982,14 @@ public sealed class Node
     }
 
     /// <summary>Appends <paramref name="child"/>, a detached node of the same tree or of none yet, to <paramref name="slot"/>, one of this node's layout's slots.</summary>
-    public void Add(Slot slot, Node child)
+    public void Add(Slot slot, UiNode child)
     {
         ArgumentNullException.ThrowIfNull(slot);
         Insert(slot, SlotFor(slot).Nodes.Count, child);
     }
 
     /// <summary>Inserts <paramref name="child"/>, a detached node of the same tree or of none yet, at <paramref name="index"/> among the children in <paramref name="slot"/>, one of this node's layout's slots. A slot that holds one child refuses a second.</summary>
-    public void Insert(Slot slot, int index, Node child)
+    public void Insert(Slot slot, int index, UiNode child)
     {
         ArgumentNullException.ThrowIfNull(slot);
         root?.CheckMutation(this, Invalidation.Measure, "Add");
@@ -1011,7 +1011,7 @@ public sealed class Node
     }
 
     /// <summary>Removes <paramref name="child"/>, which becomes detached and is out of layout at once. A child the layout realized can only be released by it.</summary>
-    public void Remove(Node child)
+    public void Remove(UiNode child)
     {
         root?.CheckMutation(this, Invalidation.Measure, "Remove");
         if (child.parent != this)
@@ -1027,7 +1027,7 @@ public sealed class Node
     }
 
     /// <summary>Moves <paramref name="child"/> to <paramref name="index"/> among the children in its slot.</summary>
-    public void Move(Node child, int index)
+    public void Move(UiNode child, int index)
     {
         root?.CheckMutation(this, Invalidation.Measure, "Move");
         if (child.parent != this)
@@ -1035,7 +1035,7 @@ public sealed class Node
             throw new InvalidOperationException($"UI tree: node {child.Id} isn't a child of node {Id}.");
         }
         ChildSlot slot = SlotFor(child.parentSlot!);
-        List<Node> siblings = slot.Nodes;
+        List<UiNode> siblings = slot.Nodes;
         if (index < 0 || index >= siblings.Count)
         {
             throw new ArgumentOutOfRangeException(nameof(index), index, $"Node {Id}'s {child.parentSlot!.Name} slot has {siblings.Count} children.");
@@ -1059,7 +1059,7 @@ public sealed class Node
         paintDirty = true;
     }
 
-    internal void AttachRealized(Slot slot, Node child)
+    internal void AttachRealized(Slot slot, UiNode child)
     {
         CheckAttachable(child);
         ChildSlot target = SlotFor(slot);
@@ -1077,7 +1077,7 @@ public sealed class Node
         child.MarkSubtreeDirty();
     }
 
-    internal void DetachRealized(Node child)
+    internal void DetachRealized(UiNode child)
     {
         if (child.parent != this || child.realizedBy != this)
         {
@@ -1087,7 +1087,7 @@ public sealed class Node
         child.realizedBy = null;
     }
 
-    private void Detach(Node child)
+    private void Detach(UiNode child)
     {
         ChildSlot slot = SlotFor(child.parentSlot!);
         int index = slot.Nodes.IndexOf(child);
@@ -1098,7 +1098,7 @@ public sealed class Node
         child.placed = false;
     }
 
-    private void CheckRoom(ChildSlot target, Node child)
+    private void CheckRoom(ChildSlot target, UiNode child)
     {
         if (!target.Slot.IsMany && target.Nodes.Count > 0)
         {
@@ -1107,7 +1107,7 @@ public sealed class Node
     }
 
     // Refuses a child about to be attached whose parameters this node's layout doesn't read or refuses; its parent is set while the layout looks, as it will be.
-    private void CheckAttachedParams(Node child)
+    private void CheckAttachedParams(UiNode child)
     {
         if (child.layoutParams == null)
         {
@@ -1125,7 +1125,7 @@ public sealed class Node
     }
 
     // Refuses parameters `layout` (this node's, or one it's about to take) doesn't read, or refuses itself.
-    private void CheckParams(Layout layout, Node child, ILayoutParams parameters)
+    private void CheckParams(Layout layout, UiNode child, ILayoutParams parameters)
     {
         Type? expected = layout.ParamsType;
         if (expected == null || !expected.IsInstanceOfType(parameters))
@@ -1205,7 +1205,7 @@ public sealed class Node
         }
         if (next != null)
         {
-            foreach (Node child in children)
+            foreach (UiNode child in children)
             {
                 if (child.layoutParams != null && child.realizedBy == null)
                 {
@@ -1220,7 +1220,7 @@ public sealed class Node
     private static int Authored(ChildSlot slot)
     {
         int count = 0;
-        foreach (Node child in slot.Nodes)
+        foreach (UiNode child in slot.Nodes)
         {
             if (child.realizedBy == null)
             {
@@ -1260,7 +1260,7 @@ public sealed class Node
         public ChildSlot(Slot slot)
         {
             Slot = slot;
-            Nodes = new List<Node>();
+            Nodes = new List<UiNode>();
             View = Nodes.AsReadOnly();
         }
 
@@ -1274,9 +1274,9 @@ public sealed class Node
         // The new layout's slot of this name, holding these children.
         public Slot Slot { get; }
 
-        public List<Node> Nodes { get; }
+        public List<UiNode> Nodes { get; }
 
-        public System.Collections.ObjectModel.ReadOnlyCollection<Node> View { get; }
+        public System.Collections.ObjectModel.ReadOnlyCollection<UiNode> View { get; }
 
         // This slot's children, under the slot of the same name a new layout declares.
         public ChildSlot Declared(Slot slot)
@@ -1286,7 +1286,7 @@ public sealed class Node
     }
 
     // Brings this node's subtree and the child's into one root, if either has one, refusing it before anything changes if they can't be. The last check before linking, so a child refused for anything else has joined nothing.
-    private void JoinWith(Node child)
+    private void JoinWith(UiNode child)
     {
         if (root != null)
         {
@@ -1298,7 +1298,7 @@ public sealed class Node
         }
     }
 
-    private void CheckAttachable(Node child)
+    private void CheckAttachable(UiNode child)
     {
         if (child.parent != null)
         {
@@ -1308,7 +1308,7 @@ public sealed class Node
         {
             throw new InvalidOperationException($"UI tree: node {child.Id} is a layer root or popup content and can't be a child.");
         }
-        for (Node? walk = this; walk != null; walk = walk.parent)
+        for (UiNode? walk = this; walk != null; walk = walk.parent)
         {
             if (walk == child)
             {
@@ -1366,7 +1366,7 @@ public sealed class Node
     {
         get
         {
-            for (Node? walk = this; walk != null; walk = walk.InheritsFrom)
+            for (UiNode? walk = this; walk != null; walk = walk.InheritsFrom)
             {
                 if (!walk.enabled)
                 {
@@ -1488,7 +1488,7 @@ public sealed class Node
     }
 
     /// <summary>Where focus goes when it enters this scope (by navigation, or coming back to it) with nothing remembered: a descendant, or null (the default) for the first focusable in tree order. One that isn't a descendant is reported and ignored.</summary>
-    public Node? DefaultFocus
+    public UiNode? DefaultFocus
     {
         get
         {
@@ -1530,7 +1530,7 @@ public sealed class Node
     /// <summary>Whether <paramref name="user"/>'s focus is on this node or inside it (through popup owners).</summary>
     public bool IsFocusWithin(UiUser user)
     {
-        for (Node? walk = user.Focused; walk != null; walk = walk.InputParent)
+        for (UiNode? walk = user.Focused; walk != null; walk = walk.InputParent)
         {
             if (walk == this)
             {
@@ -1554,7 +1554,7 @@ public sealed class Node
     internal int PressCount { get; set; }
 
     // The node input bubbles to after this one: its parent, or for popup content, the popup's owner.
-    internal Node? InputParent
+    internal UiNode? InputParent
     {
         get
         {
@@ -1635,7 +1635,7 @@ public sealed class Node
     {
         get
         {
-            for (Node walk = this; ; walk = walk.parent)
+            for (UiNode walk = this; ; walk = walk.parent)
             {
                 if (!walk.placed)
                 {
@@ -1681,9 +1681,9 @@ public sealed class Node
         return Frame().Position;
     }
 
-    internal Node Top()
+    internal UiNode Top()
     {
-        Node walk = this;
+        UiNode walk = this;
         while (walk.parent != null)
         {
             walk = walk.parent;
@@ -1760,9 +1760,9 @@ public sealed class Node
     }
 
     // Something under start changed its measure: clear caches upward until a node whose size can't depend on its children, then mark the path to the root for arrange. A change inside a subtree realized during the current arrange stops at the realizing node, whose measure doesn't depend on what it realizes and whose arrange places the subtree next.
-    private static void MeasureChanged(Node start, Node? stop)
+    private static void MeasureChanged(UiNode start, UiNode? stop)
     {
-        Node walk = start;
+        UiNode walk = start;
         while (true)
         {
             if (walk == stop)
@@ -1785,9 +1785,9 @@ public sealed class Node
         MarkSpine(parent);
     }
 
-    private static void MarkSpine(Node? from)
+    private static void MarkSpine(UiNode? from)
     {
-        for (Node? walk = from; walk != null && !walk.spine; walk = walk.parent)
+        for (UiNode? walk = from; walk != null && !walk.spine; walk = walk.parent)
         {
             walk.spine = true;
         }
@@ -1816,7 +1816,7 @@ public sealed class Node
         ClearMeasure();
         // Painted while detached, perhaps under another theme.
         paintDirty = true;
-        foreach (Node child in children)
+        foreach (UiNode child in children)
         {
             child.MarkSubtreeDirty();
         }
@@ -2036,7 +2036,7 @@ public sealed class Node
             if (spine)
             {
                 spine = false;
-                foreach (Node child in children.ToArray())
+                foreach (UiNode child in children.ToArray())
                 {
                     if (child.placed && (child.arrangeDirty || child.spine))
                     {
@@ -2055,7 +2055,7 @@ public sealed class Node
     {
         if (layout == null || failed)
         {
-            foreach (Node child in children)
+            foreach (UiNode child in children)
             {
                 child.placed = false;
             }
@@ -2070,7 +2070,7 @@ public sealed class Node
             layout.Arrange(context, content);
             // Changes the layout made to its children's placement inputs take effect below, in this pass.
             arrangeDirty = false;
-            foreach (Node child in children)
+            foreach (UiNode child in children)
             {
                 context.DecisionFor(child);
             }
@@ -2087,7 +2087,7 @@ public sealed class Node
         }
         if (!ok)
         {
-            foreach (Node child in children)
+            foreach (UiNode child in children)
             {
                 child.placed = false;
             }
@@ -2096,7 +2096,7 @@ public sealed class Node
 
         bool rtl = EffectiveDirection == Direction.Rtl;
         float physicalStart = rtl ? EffectivePadding.End : EffectivePadding.Start;
-        foreach (Node child in children.ToArray())
+        foreach (UiNode child in children.ToArray())
         {
             ArrangeContext.ChildRect? decision = context.DecisionFor(child);
             if (decision is not ArrangeContext.ChildRect given)
@@ -2187,7 +2187,7 @@ public sealed class Node
     }
 
     // The children in the order they paint, back to front.
-    internal IReadOnlyList<Node> ChildrenInPaintOrder
+    internal IReadOnlyList<UiNode> ChildrenInPaintOrder
     {
         get
         {
@@ -2203,7 +2203,7 @@ public sealed class Node
             return;
         }
         PaintIfStale(scale);
-        foreach (Node child in ChildrenInPaintOrder)
+        foreach (UiNode child in ChildrenInPaintOrder)
         {
             child.PaintSubtree(scale * child.zoom);
         }
@@ -2357,7 +2357,7 @@ public sealed class Node
     {
         builder.Append(' ', depth * 2);
         builder.Append($"{Id} {LayoutTypeName} w={width} h={height} at {position} size {size}{(placed ? "" : " (unplaced)")}{(IsRealized ? " (realized)" : "")}\n");
-        foreach (Node child in children)
+        foreach (UiNode child in children)
         {
             child.Dump(builder, depth + 1);
         }

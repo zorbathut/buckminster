@@ -6,9 +6,9 @@ namespace Buckminster.Ui;
 /// <summary>What a layout sees while measuring: its node's children, as measure-only proxies, and the node's inherited values.</summary>
 public readonly struct MeasureContext
 {
-    private readonly Node node;
+    private readonly UiNode node;
 
-    internal MeasureContext(Node node)
+    internal MeasureContext(UiNode node)
     {
         this.node = node;
     }
@@ -51,14 +51,14 @@ public readonly struct MeasureContext
 /// <summary>What a layout works with while arranging: its children, which it must each place or skip exactly once, and the means to realize and release children of its own.</summary>
 public sealed class ArrangeContext
 {
-    private readonly Node node;
-    private readonly Dictionary<Node, ChildRect?> decisions = new Dictionary<Node, ChildRect?>();
-    private readonly HashSet<Node> fresh = new HashSet<Node>();
+    private readonly UiNode node;
+    private readonly Dictionary<UiNode, ChildRect?> decisions = new Dictionary<UiNode, ChildRect?>();
+    private readonly HashSet<UiNode> fresh = new HashSet<UiNode>();
     private bool closed;
 
     internal readonly record struct ChildRect(float InlineStart, float BlockStart, float Width, float Height, bool Exact);
 
-    internal ArrangeContext(Node node)
+    internal ArrangeContext(UiNode node)
     {
         this.node = node;
     }
@@ -72,7 +72,7 @@ public sealed class ArrangeContext
         }
     }
 
-    internal Node Node
+    internal UiNode Node
     {
         get
         {
@@ -102,7 +102,7 @@ public sealed class ArrangeContext
     }
 
     /// <summary>Adds <paramref name="child"/>, a detached node of the same tree or of none yet, to <paramref name="slot"/>, one of the layout's own slots that holds a list, as a child owned by this layout, and returns its proxy. It and its subtree may be configured freely until this arrange ends, and it must be placed or skipped like any child. Realizing doesn't change the arranging node's measured size, so a layout that realizes children must measure independently of them.</summary>
-    public LayoutChild Realize(Slot slot, Node child)
+    public LayoutChild Realize(Slot slot, UiNode child)
     {
         CheckOpen();
         node.AttachRealized(slot, child);
@@ -118,7 +118,7 @@ public sealed class ArrangeContext
     }
 
     /// <summary>Removes a child this layout realized. Children added through the tree API can't be released.</summary>
-    public void Release(Node child)
+    public void Release(UiNode child)
     {
         CheckOpen();
         node.DetachRealized(child);
@@ -139,7 +139,7 @@ public sealed class ArrangeContext
         }
     }
 
-    internal void Decide(Node child, ChildRect? placement)
+    internal void Decide(UiNode child, ChildRect? placement)
     {
         CheckOpen();
         if (child.Parent != node)
@@ -152,7 +152,7 @@ public sealed class ArrangeContext
         }
     }
 
-    internal ChildRect? DecisionFor(Node child)
+    internal ChildRect? DecisionFor(UiNode child)
     {
         if (!decisions.TryGetValue(child, out ChildRect? placement))
         {
@@ -161,9 +161,9 @@ public sealed class ArrangeContext
         return placement;
     }
 
-    internal bool IsFresh(Node target)
+    internal bool IsFresh(UiNode target)
     {
-        for (Node? walk = target; walk != null && walk != node; walk = walk.Parent)
+        for (UiNode? walk = target; walk != null && walk != node; walk = walk.Parent)
         {
             if (fresh.Contains(walk))
             {
@@ -177,10 +177,10 @@ public sealed class ArrangeContext
 /// <summary>The children in one of a layout's slots, in order, as the layout's proxies.</summary>
 public readonly struct LayoutChildren
 {
-    private readonly List<Node> nodes;
+    private readonly List<UiNode> nodes;
     private readonly ArrangeContext? arrange;
 
-    internal LayoutChildren(List<Node> nodes, ArrangeContext? arrange)
+    internal LayoutChildren(List<UiNode> nodes, ArrangeContext? arrange)
     {
         this.nodes = nodes;
         this.arrange = arrange;
@@ -208,10 +208,10 @@ public readonly struct LayoutChildren
 /// <summary>A layout's handle on one child: its layout parameters, its measurements, and, while arranging, where it goes.</summary>
 public readonly struct LayoutChild
 {
-    private readonly Node node;
+    private readonly UiNode node;
     private readonly ArrangeContext? arrange;
 
-    internal LayoutChild(Node node, ArrangeContext? arrange)
+    internal LayoutChild(UiNode node, ArrangeContext? arrange)
     {
         this.node = node;
         this.arrange = arrange;
@@ -227,12 +227,12 @@ public readonly struct LayoutChild
     }
 
     /// <summary>Whether this proxy is for <paramref name="other"/>, for layouts whose per-child parameters refer to sibling nodes.</summary>
-    public bool Is(Node other)
+    public bool Is(UiNode other)
     {
         return node == other;
     }
 
-    /// <summary>The child's parameters (<see cref="Node.LayoutParams"/>), which must be a <typeparamref name="T"/>.</summary>
+    /// <summary>The child's parameters (<see cref="UiNode.LayoutParams"/>), which must be a <typeparamref name="T"/>.</summary>
     public T Params<T>() where T : class, ILayoutParams
     {
         if (node.LayoutParams is T parameters)
@@ -252,7 +252,7 @@ public readonly struct LayoutChild
         return Params<T>();
     }
 
-    /// <summary>The child's width rule, in the child's own units: a fixed value is scaled by its <see cref="Node.Zoom"/> in what the measures return.</summary>
+    /// <summary>The child's width rule, in the child's own units: a fixed value is scaled by its <see cref="UiNode.Zoom"/> in what the measures return.</summary>
     public SizeSpec Width
     {
         get
@@ -261,7 +261,7 @@ public readonly struct LayoutChild
         }
     }
 
-    /// <summary>The child's height rule, in the child's own units: a fixed value is scaled by its <see cref="Node.Zoom"/> in what the measures return.</summary>
+    /// <summary>The child's height rule, in the child's own units: a fixed value is scaled by its <see cref="UiNode.Zoom"/> in what the measures return.</summary>
     public SizeSpec Height
     {
         get

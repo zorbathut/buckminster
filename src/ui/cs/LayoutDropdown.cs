@@ -20,7 +20,7 @@ public sealed class LayoutDropdown<T> : Layout
     private Popup? popup;
     // The input whose updates check the open list still belongs.
     private UiInput? watched;
-    private readonly List<(Node Item, T Value)> items = new List<(Node, T)>();
+    private readonly List<(UiNode Item, T Value)> items = new List<(UiNode, T)>();
 
     /// <summary>A dropdown choosing <paramref name="initial"/>, with no options yet.</summary>
     public LayoutDropdown(T initial)
@@ -261,7 +261,7 @@ public sealed class LayoutDropdown<T> : Layout
         {
             return;
         }
-        Node owner = popup.Owner;
+        UiNode owner = popup.Owner;
         if (!popup.Layer.PopupList.Contains(popup))
         {
             Forget();
@@ -276,7 +276,7 @@ public sealed class LayoutDropdown<T> : Layout
     {
         get
         {
-            Node node = Owner ?? throw new InvalidOperationException("UI dropdown: measured or painted with no node.");
+            UiNode node = Owner ?? throw new InvalidOperationException("UI dropdown: measured or painted with no node.");
             return style ?? node.Root!.Theme.DropdownParts;
         }
     }
@@ -290,7 +290,7 @@ public sealed class LayoutDropdown<T> : Layout
     {
         get
         {
-            Node node = Owner ?? throw new InvalidOperationException("UI dropdown: measured or painted with no node.");
+            UiNode node = Owner ?? throw new InvalidOperationException("UI dropdown: measured or painted with no node.");
             return TextSetting.Resolve(node, null, null, null, null);
         }
     }
@@ -315,12 +315,12 @@ public sealed class LayoutDropdown<T> : Layout
         {
             Forget();
         }
-        if (popup != null || Owner is not Node node || node.Top().RootInfo is not RootInfo placed)
+        if (popup != null || Owner is not UiNode node || node.Top().RootInfo is not RootInfo placed)
         {
             // Expected: an activation arriving as the list opened, or after the dropdown left the tree.
             return;
         }
-        Node list = new Node();
+        UiNode list = new UiNode();
         list.StyleSlot = StyleSlot.DropdownList;
         list.Layout = new LayoutStack(Axis.Vertical);
         list.Semantics = new Semantics { Role = SemanticRole.List };
@@ -345,18 +345,18 @@ public sealed class LayoutDropdown<T> : Layout
         }
     }
 
-    private void BuildItems(Node list)
+    private void BuildItems(UiNode list)
     {
         while (list.Children.Count > 0)
         {
             list.Remove(list.Children[^1]);
         }
         items.Clear();
-        Node? chosen = null;
+        UiNode? chosen = null;
         foreach (DropdownOption<T> option in options)
         {
             T value = option.Value;
-            Node item = Widgets.Button(new InputButton { Activated = user => Choose(value) });
+            UiNode item = Widgets.Button(new InputButton { Activated = user => Choose(value) });
             item.StyleSlot = StyleSlot.DropdownItem;
             item.Width = SizeSpec.Grow(1);
             item.Layout = new LayoutStack(Axis.Vertical);
@@ -375,7 +375,7 @@ public sealed class LayoutDropdown<T> : Layout
     // Which item is the chosen one, for assistive tech.
     private void MarkItems()
     {
-        foreach ((Node item, T value) in items)
+        foreach ((UiNode item, T value) in items)
         {
             item.Semantics = new Semantics { Role = SemanticRole.ListItem, Selected = EqualityComparer<T>.Default.Equals(value, Value.Value) };
         }

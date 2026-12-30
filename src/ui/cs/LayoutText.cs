@@ -40,7 +40,7 @@ public sealed class LayoutText : Layout
         }
     }
 
-    /// <summary>The text's own style, or null (the default) for the one its node inherits (<see cref="Node.InheritedTextStyle"/>). The properties below override single fields of whichever applies.</summary>
+    /// <summary>The text's own style, or null (the default) for the one its node inherits (<see cref="UiNode.InheritedTextStyle"/>). The properties below override single fields of whichever applies.</summary>
     public StyleText? Style
     {
         get
@@ -155,7 +155,7 @@ public sealed class LayoutText : Layout
         }
     }
 
-    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="Style"/>'s colour, else the ink its node inherits (<see cref="Node.InheritedInk"/>, such as its button's in the button's state), else its inherited style's colour.</summary>
+    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="Style"/>'s colour, else the ink its node inherits (<see cref="UiNode.InheritedInk"/>, such as its button's in the button's state), else its inherited style's colour.</summary>
     public Color? Color
     {
         get
@@ -228,7 +228,7 @@ public sealed class LayoutText : Layout
     {
         get
         {
-            Node node = Owner ?? throw new InvalidOperationException("UI text: measured or painted with no node.");
+            UiNode node = Owner ?? throw new InvalidOperationException("UI text: measured or painted with no node.");
             return TextSetting.Resolve(node, style, families, size, weight);
         }
     }

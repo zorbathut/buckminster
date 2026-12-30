@@ -54,13 +54,13 @@ public enum NavEdge
 /// <summary>An authored override of where navigation in one direction goes from a node: <see cref="Auto"/> (the default, a spatial search), <see cref="To"/> a node, or <see cref="Block"/>.</summary>
 public readonly record struct NavNeighbor
 {
-    private NavNeighbor(Node? target, bool blocked)
+    private NavNeighbor(UiNode? target, bool blocked)
     {
         Target = target;
         Blocked = blocked;
     }
 
-    public Node? Target { get; }
+    public UiNode? Target { get; }
 
     public bool Blocked { get; }
 
@@ -80,7 +80,7 @@ public readonly record struct NavNeighbor
         }
     }
 
-    public static NavNeighbor To(Node target)
+    public static NavNeighbor To(UiNode target)
     {
         ArgumentNullException.ThrowIfNull(target);
         return new NavNeighbor(target, false);
@@ -130,7 +130,7 @@ public sealed class KeyBindings
 /// <summary>A key, routed from the focused node up, preview first from the outermost node in.</summary>
 public sealed class KeyInput
 {
-    internal KeyInput(UiUser user, KeyEventData key, Node node)
+    internal KeyInput(UiUser user, KeyEventData key, UiNode node)
     {
         User = user;
         Key = key;
@@ -142,7 +142,7 @@ public sealed class KeyInput
     public KeyEventData Key { get; }
 
     /// <summary>The node whose behaviour this is for.</summary>
-    public Node Node { get; internal set; }
+    public UiNode Node { get; internal set; }
 
     public bool IsUsed { get; private set; }
 
@@ -156,7 +156,7 @@ public sealed class KeyInput
 /// <summary>A navigation action, routed from the focused node up like a key. A behaviour that uses its press hears its repeats and release; Accept and Back activate on a release that isn't cancelled.</summary>
 public sealed class NavInput
 {
-    internal NavInput(UiUser user, NavAction action, NavPhase phase, bool cancelled, Node node)
+    internal NavInput(UiUser user, NavAction action, NavPhase phase, bool cancelled, UiNode node)
     {
         User = user;
         Action = action;
@@ -175,7 +175,7 @@ public sealed class NavInput
     public bool Cancelled { get; }
 
     /// <summary>The node whose behaviour this is for.</summary>
-    public Node Node { get; internal set; }
+    public UiNode Node { get; internal set; }
 
     public bool IsUsed { get; private set; }
 
@@ -189,7 +189,7 @@ public sealed class NavInput
 /// <summary>Navigation that found nowhere to go: nothing in <see cref="Action"/>'s direction inside <see cref="Scope"/>, whose edge rule kept focus where it was.</summary>
 public sealed class NavFailure
 {
-    internal NavFailure(UiUser user, NavAction action, Node scope)
+    internal NavFailure(UiUser user, NavAction action, UiNode scope)
     {
         User = user;
         Action = action;
@@ -201,7 +201,7 @@ public sealed class NavFailure
     public NavAction Action { get; }
 
     /// <summary>The innermost scope the move started in, which hears the failure.</summary>
-    public Node Scope { get; }
+    public UiNode Scope { get; }
 }
 
 /// <summary>What moved a user's focus.</summary>
@@ -224,7 +224,7 @@ public enum FocusCause
 /// <summary>A node gaining or losing a user's focus.</summary>
 public sealed class FocusChange
 {
-    internal FocusChange(UiUser user, Node node, bool gained, FocusCause cause)
+    internal FocusChange(UiUser user, UiNode node, bool gained, FocusCause cause)
     {
         User = user;
         Node = node;
@@ -237,7 +237,7 @@ public sealed class FocusChange
 
     public UiUser User { get; }
 
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     public bool Gained { get; }
 }

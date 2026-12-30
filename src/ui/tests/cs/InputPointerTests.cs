@@ -24,7 +24,7 @@ internal sealed class UiInputRig
 
     public Layer Layer { get; }
 
-    public Node Page { get; }
+    public UiNode Page { get; }
 
     public UiInput Input { get; }
 
@@ -33,9 +33,9 @@ internal sealed class UiInputRig
     public List<string> Log { get; } = new List<string>();
 
     // A node at (x, y, width, height) in its parent's content box; a hit target unless told otherwise.
-    public Node Box(Node parent, float x, float y, float width, float height, HitMode hit = HitMode.Self)
+    public UiNode Box(UiNode parent, float x, float y, float width, float height, HitMode hit = HitMode.Self)
     {
-        Node node = new Node();
+        UiNode node = new UiNode();
         node.Layout = new UiPlaceLayout();
         node.LayoutParams = new UiPlaceParams(UiTest.R(x, y, width, height));
         node.Hit = hit;
@@ -43,7 +43,7 @@ internal sealed class UiInputRig
         return node;
     }
 
-    public UiInputRecorder Record(Node node, string name, UiInputRecorder.Join join = UiInputRecorder.Join.None)
+    public UiInputRecorder Record(UiNode node, string name, UiInputRecorder.Join join = UiInputRecorder.Join.None)
     {
         UiInputRecorder recorder = new UiInputRecorder(name, Log, join);
         node.Behaviors.Add(recorder);
@@ -182,7 +182,7 @@ public class UiInputHitTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Box(rig.Page, 10, 10, 50, 50);
-        Node container = rig.Box(rig.Page, 0, 100, 200, 100, HitMode.Children);
+        UiNode container = rig.Box(rig.Page, 0, 100, 200, 100, HitMode.Children);
         container.Enabled = false;
         rig.Layout();
         // A target with no behaviour at all still takes the press: the game mustn't fire through a panel.
@@ -200,18 +200,18 @@ public class UiInputHitTests : UiInputFixture
     public void HitOrder_IsPaintOrderReversed_AcrossSiblingsPopupsAndRoots()
     {
         UiInputRig rig = new UiInputRig();
-        Node under = rig.Box(rig.Page, 0, 0, 100, 100);
-        Node over = rig.Box(rig.Page, 50, 50, 100, 100);
-        Node popup = new Node();
+        UiNode under = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode over = rig.Box(rig.Page, 50, 50, 100, 100);
+        UiNode popup = new UiNode();
         popup.Width = SizeSpec.Fixed(20);
         popup.Height = SizeSpec.Fixed(20);
         popup.Hit = HitMode.Self;
         rig.Layer.Open(popup, under, new Placement(under, PlacementSide.Bottom, Align.Start, new Vector2F(0, -30), false, false));
         // A second root attached later is above the first.
         UiRoot hud = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        Node hudPage = hud.AddLayer("hud").Root;
+        UiNode hudPage = hud.AddLayer("hud").Root;
         hudPage.Layout = new UiPlaceLayout();
-        Node badge = new Node();
+        UiNode badge = new UiNode();
         badge.Layout = new UiPlaceLayout();
         badge.LayoutParams = new UiPlaceParams(UiTest.R(140, 140, 20, 20));
         badge.Hit = HitMode.Self;
@@ -230,10 +230,10 @@ public class UiInputHitTests : UiInputFixture
     public void HitTesting_SkipsNoneSubtreesAndHonoursClips()
     {
         UiInputRig rig = new UiInputRig();
-        Node clipper = rig.Box(rig.Page, 0, 0, 50, 50, HitMode.Children);
+        UiNode clipper = rig.Box(rig.Page, 0, 0, 50, 50, HitMode.Children);
         clipper.ClipChildren = true;
-        Node spill = rig.Box(clipper, 30, 30, 50, 50);
-        Node skipped = rig.Box(rig.Page, 100, 0, 50, 50, HitMode.None);
+        UiNode spill = rig.Box(clipper, 30, 30, 50, 50);
+        UiNode skipped = rig.Box(rig.Page, 100, 0, 50, 50, HitMode.None);
         rig.Box(skipped, 0, 0, 50, 50);
         rig.Layout();
         Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(40, 40)).Target, Is.SameAs(spill));
@@ -246,7 +246,7 @@ public class UiInputHitTests : UiInputFixture
     public void HitTesting_StopsAtTheRootsRect()
     {
         UiInputRig rig = new UiInputRig();
-        Node spill = rig.Box(rig.Page, 150, 150, 100, 100);
+        UiNode spill = rig.Box(rig.Page, 150, 150, 100, 100);
         rig.Layout();
         Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(190, 190)).Target, Is.SameAs(spill));
         Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(210, 210)).Result, Is.EqualTo(InputResult.Unused), "drawn clipped away, so not hit");
@@ -257,8 +257,8 @@ public class UiInputHitTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Root.Origin = new Vector2I(50, 30);
-        Node box = rig.Box(rig.Page, 0, 0, 20, 20);
-        Node dialog = rig.Box(rig.Page, 100, 100, 50, 50);
+        UiNode box = rig.Box(rig.Page, 0, 0, 20, 20);
+        UiNode dialog = rig.Box(rig.Page, 100, 100, 50, 50);
         rig.Layout();
         Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(55, 35)).Target, Is.SameAs(box));
         Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(10, 10)).Result, Is.EqualTo(InputResult.Unused), "the bars left of and above the root");
@@ -273,14 +273,14 @@ public class UiInputHitTests : UiInputFixture
     public void HitTesting_FollowsTheScrollOffset()
     {
         UiInputRig rig = new UiInputRig();
-        Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
+        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll scroll = new LayoutScroll();
         viewport.Layout = scroll;
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
-        Node row = rig.Box(content, 0, 200, 100, 20);
+        UiNode row = rig.Box(content, 0, 200, 100, 20);
         scroll.Offset.Value = 150;
         rig.Layout();
         Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(10, 55)).Target, Is.SameAs(row));
@@ -292,8 +292,8 @@ public class UiInputHitTests : UiInputFixture
     public void HitTesting_UsesTheSnappedEdgesDrawingUses()
     {
         UiInputRig rig = new UiInputRig(1.25f);
-        Node left = rig.Box(rig.Page, 0, 0, 10.2f, 10);
-        Node right = rig.Box(rig.Page, 10.2f, 0, 10, 10);
+        UiNode left = rig.Box(rig.Page, 0, 0, 10.2f, 10);
+        UiNode right = rig.Box(rig.Page, 10.2f, 0, 10, 10);
         rig.Layout();
         float edge = right.SnappedRect.Min.X * 1.25f;
         Assert.That(edge, Is.EqualTo(13).Within(0.001f));
@@ -305,8 +305,8 @@ public class UiInputHitTests : UiInputFixture
     public void PopupInput_BubblesThroughItsOwner()
     {
         UiInputRig rig = new UiInputRig();
-        Node button = rig.Box(rig.Page, 0, 0, 50, 20);
-        Node menu = new Node();
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 20);
+        UiNode menu = new UiNode();
         menu.Width = SizeSpec.Fixed(50);
         menu.Height = SizeSpec.Fixed(50);
         menu.Hit = HitMode.Self;
@@ -347,9 +347,9 @@ public class UiInputHitTests : UiInputFixture
     public void Modal_BlocksWhatIsBeneathAndOutside()
     {
         UiInputRig rig = new UiInputRig();
-        Node beneath = rig.Box(rig.Page, 0, 0, 200, 200);
-        Node dialog = rig.Box(rig.Page, 50, 50, 100, 100, HitMode.Children);
-        Node ok = rig.Box(dialog, 10, 10, 30, 20);
+        UiNode beneath = rig.Box(rig.Page, 0, 0, 200, 200);
+        UiNode dialog = rig.Box(rig.Page, 50, 50, 100, 100, HitMode.Children);
+        UiNode ok = rig.Box(dialog, 10, 10, 30, 20);
         dialog.Modal = true;
         rig.Layout();
         Assert.That(rig.Input.HitTest(rig.Surface, new Vector2F(65, 65)).Target, Is.SameAs(ok));
@@ -365,9 +365,9 @@ public class UiInputHitTests : UiInputFixture
     public void OutsidePress_HearsPressesElsewhereFirst_AndCanTakeThem()
     {
         UiInputRig rig = new UiInputRig();
-        Node button = rig.Box(rig.Page, 0, 0, 50, 20);
-        Node other = rig.Box(rig.Page, 100, 100, 50, 50);
-        Node menu = new Node();
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 20);
+        UiNode other = rig.Box(rig.Page, 100, 100, 50, 50);
+        UiNode menu = new UiNode();
         menu.Width = SizeSpec.Fixed(50);
         menu.Height = SizeSpec.Fixed(50);
         menu.Hit = HitMode.Self;
@@ -401,7 +401,7 @@ public class UiInputSequenceTests : UiInputFixture
     public void ReleaseOutside_EndsTheWinnerNotInside()
     {
         UiInputRig rig = new UiInputRig();
-        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 50);
         rig.Record(button, "button", UiInputRecorder.Join.Track);
         rig.Layout();
         rig.Press(10, 10);
@@ -418,8 +418,8 @@ public class UiInputSequenceTests : UiInputFixture
     public void UnclaimedRelease_GoesToTheTrackerNearestTheTarget()
     {
         UiInputRig rig = new UiInputRig();
-        Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
-        Node inner = rig.Box(outer, 10, 10, 50, 50);
+        UiNode outer = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode inner = rig.Box(outer, 10, 10, 50, 50);
         rig.Record(outer, "outer", UiInputRecorder.Join.Track);
         rig.Record(inner, "inner", UiInputRecorder.Join.Track);
         rig.Layout();
@@ -432,9 +432,9 @@ public class UiInputSequenceTests : UiInputFixture
     public void Claim_EndsTheOthersAndStopsThePress()
     {
         UiInputRig rig = new UiInputRig();
-        Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
-        Node slider = rig.Box(outer, 10, 10, 50, 50);
-        Node thumb = rig.Box(slider, 0, 0, 10, 10);
+        UiNode outer = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode slider = rig.Box(outer, 10, 10, 50, 50);
+        UiNode thumb = rig.Box(slider, 0, 0, 10, 10);
         rig.Record(thumb, "thumb", UiInputRecorder.Join.Track);
         rig.Record(slider, "slider", UiInputRecorder.Join.Claim);
         rig.Record(outer, "outer", UiInputRecorder.Join.Track);
@@ -450,8 +450,8 @@ public class UiInputSequenceTests : UiInputFixture
     public void ClaimInPreview_TakesThePressBeforeDescendants()
     {
         UiInputRig rig = new UiInputRig();
-        Node list = rig.Box(rig.Page, 0, 0, 100, 100);
-        Node row = rig.Box(list, 0, 0, 100, 20);
+        UiNode list = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode row = rig.Box(list, 0, 0, 100, 20);
         rig.Record(list, "list", UiInputRecorder.Join.ClaimInPreview).LogPreview = true;
         rig.Record(row, "row", UiInputRecorder.Join.Track);
         rig.Layout();
@@ -464,14 +464,14 @@ public class UiInputSequenceTests : UiInputFixture
     public void TouchDragInAScroll_CancelsTheButton_ButAMouseDragNeverScrolls()
     {
         UiInputRig rig = new UiInputRig();
-        Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
+        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll scroll = new LayoutScroll();
         viewport.Layout = scroll;
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
-        Node button = rig.Box(content, 0, 0, 100, 50);
+        UiNode button = rig.Box(content, 0, 0, 100, 50);
         rig.Record(button, "button", UiInputRecorder.Join.Track);
         rig.Layout();
         rig.Press(10, 40);
@@ -494,7 +494,7 @@ public class UiInputSequenceTests : UiInputFixture
     public void ASecondButton_JoinsTheInteraction()
     {
         UiInputRig rig = new UiInputRig();
-        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 50);
         rig.Record(button, "button", UiInputRecorder.Join.Track);
         rig.Layout();
         rig.Press(10, 10);
@@ -511,8 +511,8 @@ public class UiInputSequenceTests : UiInputFixture
         foreach (string way in new[] { "removed", "disabled", "modal", "cancelled" })
         {
             UiInputRig rig = new UiInputRig();
-            Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
-            Node inner = rig.Box(outer, 0, 0, 50, 50);
+            UiNode outer = rig.Box(rig.Page, 0, 0, 100, 100);
+            UiNode inner = rig.Box(outer, 0, 0, 50, 50);
             rig.Record(outer, "outer", UiInputRecorder.Join.Track);
             rig.Record(inner, "inner", UiInputRecorder.Join.Track);
             rig.Layout();
@@ -526,7 +526,7 @@ public class UiInputSequenceTests : UiInputFixture
                     outer.Enabled = false;
                     break;
                 case "modal":
-                    Node dialog = rig.Box(rig.Page, 150, 150, 40, 40);
+                    UiNode dialog = rig.Box(rig.Page, 150, 150, 40, 40);
                     dialog.Modal = true;
                     break;
             }
@@ -549,7 +549,7 @@ public class UiInputSequenceTests : UiInputFixture
     public void ACaptureThatOutlivesItsNode_KeepsDelivering()
     {
         UiInputRig rig = new UiInputRig();
-        Node slot = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode slot = rig.Box(rig.Page, 0, 0, 50, 50);
         UiInputRecorder recorder = rig.Record(slot, "slot", UiInputRecorder.Join.Claim);
         rig.Layout();
         rig.Press(10, 10);
@@ -574,7 +574,7 @@ public class UiInputSequenceTests : UiInputFixture
     public void CaptureEvents_ReachTheBehavioursCurrentDelegates()
     {
         UiInputRig rig = new UiInputRig();
-        Node node = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode node = rig.Box(rig.Page, 0, 0, 50, 50);
         InputSlots slots = new InputSlots { Pressed = press => press.Claim(), Ending = end => rig.Log.Add("first") };
         node.Behaviors.Add(slots);
         rig.Layout();
@@ -589,8 +589,8 @@ public class UiInputSequenceTests : UiInputFixture
     public void ClickCount_GrowsOnTheSameTarget_AndRestartsElsewhere()
     {
         UiInputRig rig = new UiInputRig();
-        Node a = rig.Box(rig.Page, 0, 0, 50, 50);
-        Node b = rig.Box(rig.Page, 50, 0, 50, 50);
+        UiNode a = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode b = rig.Box(rig.Page, 50, 0, 50, 50);
         rig.Record(a, "a");
         rig.Record(b, "b");
         rig.Layout();
@@ -616,8 +616,8 @@ public class UiInputSequenceTests : UiInputFixture
     {
         Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("threw handling a press"));
         UiInputRig rig = new UiInputRig();
-        Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
-        Node inner = rig.Box(outer, 0, 0, 50, 50);
+        UiNode outer = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode inner = rig.Box(outer, 0, 0, 50, 50);
         inner.Behaviors.Add(new InputSlots { Pressed = press => throw new InvalidOperationException("boom") });
         rig.Record(outer, "outer", UiInputRecorder.Join.Track);
         rig.Layout();
@@ -656,7 +656,7 @@ public class UiInputOwnershipTests : UiInputFixture
     public void APressTheGameOwns_StaysTheGamesOverUi()
     {
         UiInputRig rig = new UiInputRig();
-        Node panel = rig.Box(rig.Page, 100, 100, 100, 100);
+        UiNode panel = rig.Box(rig.Page, 100, 100, 100, 100);
         UiInputRecorder recorder = rig.Record(panel, "panel", UiInputRecorder.Join.Track);
         recorder.LogHover = true;
         recorder.LogMoves = true;
@@ -675,7 +675,7 @@ public class UiInputOwnershipTests : UiInputFixture
     public void APressTheUiOwns_StaysTheUisOverTheWorld()
     {
         UiInputRig rig = new UiInputRig();
-        Node panel = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode panel = rig.Box(rig.Page, 0, 0, 50, 50);
         rig.Layout();
         Assert.That(rig.Press(10, 10), Is.EqualTo(InputResult.Used));
         Assert.That(rig.Move(150, 150), Is.EqualTo(InputResult.Used));
@@ -691,8 +691,8 @@ public class UiInputHoverTests : UiInputFixture
     public void Hover_FollowsTheSceneUnderAStillPointer_AtUpdate()
     {
         UiInputRig rig = new UiInputRig();
-        Node a = rig.Box(rig.Page, 0, 0, 50, 50);
-        Node b = rig.Box(rig.Page, 100, 0, 50, 50);
+        UiNode a = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode b = rig.Box(rig.Page, 100, 0, 50, 50);
         rig.Record(a, "a").LogHover = true;
         rig.Record(b, "b").LogHover = true;
         rig.Layout();
@@ -714,8 +714,8 @@ public class UiInputHoverTests : UiInputFixture
     public void EnterAndLeave_GoToEachNodeOnThePath()
     {
         UiInputRig rig = new UiInputRig();
-        Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
-        Node inner = rig.Box(outer, 0, 0, 50, 50);
+        UiNode outer = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode inner = rig.Box(outer, 0, 0, 50, 50);
         rig.Record(outer, "outer").LogHover = true;
         rig.Record(inner, "inner").LogHover = true;
         rig.Layout();
@@ -729,8 +729,8 @@ public class UiInputHoverTests : UiInputFixture
     public void DuringAnInteraction_OnlyWhatThePressHitIsHovered()
     {
         UiInputRig rig = new UiInputRig();
-        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
-        Node other = rig.Box(rig.Page, 100, 0, 50, 50);
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode other = rig.Box(rig.Page, 100, 0, 50, 50);
         rig.Record(button, "button", UiInputRecorder.Join.Track);
         rig.Layout();
         rig.Press(10, 10);
@@ -748,11 +748,11 @@ public class UiInputHoverTests : UiInputFixture
     public void APointerMovingAcrossRoots_LeavesOneAndEntersTheOther()
     {
         UiInputRig rig = new UiInputRig();
-        Node low = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode low = rig.Box(rig.Page, 0, 0, 100, 100);
         UiRoot hud = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        Node hudPage = hud.AddLayer("hud").Root;
+        UiNode hudPage = hud.AddLayer("hud").Root;
         hudPage.Layout = new UiPlaceLayout();
-        Node high = new Node();
+        UiNode high = new UiNode();
         high.Layout = new UiPlaceLayout();
         high.LayoutParams = new UiPlaceParams(UiTest.R(50, 50, 50, 50));
         high.Hit = HitMode.Self;
@@ -777,20 +777,20 @@ public class UiInputWheelTests : UiInputFixture
     public void Wheel_ScrollsTheNearestScroll_ThenChainsOutward()
     {
         UiInputRig rig = new UiInputRig();
-        Node outerViewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
+        UiNode outerViewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll outer = new LayoutScroll();
         outerViewport.Layout = outer;
-        Node outerContent = new Node();
+        UiNode outerContent = new UiNode();
         outerContent.Layout = new UiPlaceLayout();
         outerContent.Height = SizeSpec.Fixed(200);
         outerViewport.Add(outerContent);
         // A target under everything, so the outermost edge still lands on UI.
         rig.Box(outerContent, 0, 0, 100, 200);
-        Node innerViewport = rig.Box(outerContent, 0, 0, 100, 50, HitMode.Children);
+        UiNode innerViewport = rig.Box(outerContent, 0, 0, 100, 50, HitMode.Children);
         LayoutScroll inner = new LayoutScroll();
         inner.WheelStep = 10;
         innerViewport.Layout = inner;
-        Node innerContent = new Node();
+        UiNode innerContent = new UiNode();
         innerContent.Layout = new UiPlaceLayout();
         innerContent.Height = SizeSpec.Fixed(65);
         innerViewport.Add(innerContent);
@@ -820,12 +820,12 @@ public class UiInputWheelTests : UiInputFixture
     public void WheelNotchesOnAControlledScroll_BuildOnThePendingValue()
     {
         UiInputRig rig = new UiInputRig();
-        Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
+        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll scroll = new LayoutScroll();
         scroll.WheelStep = 10;
         scroll.Offset.Controlled = true;
         viewport.Layout = scroll;
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
@@ -846,11 +846,11 @@ public class UiInputWheelTests : UiInputFixture
     public void UserScrolling_StartsFromTheShownOffset()
     {
         UiInputRig rig = new UiInputRig();
-        Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
+        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll scroll = new LayoutScroll();
         scroll.WheelStep = 10;
         viewport.Layout = scroll;
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
@@ -866,9 +866,9 @@ public class UiInputWheelTests : UiInputFixture
 [TestFixture]
 public class UiInputEdgeTests : UiInputFixture
 {
-    private static Node ModalPopup(UiInputRig rig, Node owner)
+    private static UiNode ModalPopup(UiInputRig rig, UiNode owner)
     {
-        Node dialog = new Node();
+        UiNode dialog = new UiNode();
         dialog.Width = SizeSpec.Fixed(60);
         dialog.Height = SizeSpec.Fixed(60);
         dialog.Hit = HitMode.Self;
@@ -881,8 +881,8 @@ public class UiInputEdgeTests : UiInputFixture
     public void AModalPopup_KeepsItsInertOwnerChainOutOfItsInput()
     {
         UiInputRig rig = new UiInputRig();
-        Node owner = rig.Box(rig.Page, 0, 0, 50, 20);
-        Node dialog = ModalPopup(rig, owner);
+        UiNode owner = rig.Box(rig.Page, 0, 0, 50, 20);
+        UiNode dialog = ModalPopup(rig, owner);
         rig.Record(rig.Page, "page", UiInputRecorder.Join.ClaimInPreview).LogPreview = true;
         rig.Record(owner, "owner", UiInputRecorder.Join.Track);
         rig.Record(dialog, "dialog", UiInputRecorder.Join.Track);
@@ -897,8 +897,8 @@ public class UiInputEdgeTests : UiInputFixture
     public void OutsidePress_HearsPressesOnTheGameAndOnABackdrop_AndTakingOneMakesItTheUis()
     {
         UiInputRig rig = new UiInputRig();
-        Node owner = rig.Box(rig.Page, 0, 0, 50, 20);
-        Node menu = new Node();
+        UiNode owner = rig.Box(rig.Page, 0, 0, 50, 20);
+        UiNode menu = new UiNode();
         menu.Width = SizeSpec.Fixed(50);
         menu.Height = SizeSpec.Fixed(50);
         menu.Hit = HitMode.Self;
@@ -915,7 +915,7 @@ public class UiInputEdgeTests : UiInputFixture
         Assert.That(rig.Log, Is.EqualTo(new[] { "outside" }));
         rig.Log.Clear();
         // A modal in the layer below the popup: the backdrop press reaches the popup, which paints above the modal.
-        Node dialog = rig.Box(rig.Page, 100, 100, 50, 50);
+        UiNode dialog = rig.Box(rig.Page, 100, 100, 50, 50);
         dialog.Modal = true;
         popup.OutsidePress = pointer =>
         {
@@ -938,10 +938,10 @@ public class UiInputEdgeTests : UiInputFixture
     public void TwoTouchesOnOneScroll_EachDragOnItsOwn()
     {
         UiInputRig rig = new UiInputRig();
-        Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
+        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         LayoutScroll scroll = new LayoutScroll();
         viewport.Layout = scroll;
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
@@ -964,7 +964,7 @@ public class UiInputEdgeTests : UiInputFixture
     {
         Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("threw handling a move"));
         UiInputRig rig = new UiInputRig();
-        Node node = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode node = rig.Box(rig.Page, 0, 0, 50, 50);
         rig.Record(node, "steady", UiInputRecorder.Join.Track);
         node.Behaviors.Add(new InputSlots { Pressed = press => press.Track(), Moving = motion => throw new InvalidOperationException("boom"), Ending = end => rig.Log.Add("thrower end") });
         rig.Layout();
@@ -979,8 +979,8 @@ public class UiInputEdgeTests : UiInputFixture
     public void ANodeTakenOutOfReachMidPress_HearsNoMore()
     {
         UiInputRig rig = new UiInputRig();
-        Node outer = rig.Box(rig.Page, 0, 0, 100, 100);
-        Node inner = rig.Box(outer, 0, 0, 50, 50);
+        UiNode outer = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode inner = rig.Box(outer, 0, 0, 50, 50);
         rig.Record(outer, "outer", UiInputRecorder.Join.Track);
         inner.Behaviors.Add(new InputSlots { Pressed = press => rig.Page.Remove(outer) });
         rig.Layout();
@@ -994,8 +994,8 @@ public class UiInputEdgeTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Box(rig.Page, 0, 0, 200, 200);
-        Node hidden = rig.Box(rig.Page, 150, 150, 50, 50, HitMode.None);
-        Node dialog = rig.Box(hidden, 0, 0, 50, 50);
+        UiNode hidden = rig.Box(rig.Page, 150, 150, 50, 50, HitMode.None);
+        UiNode dialog = rig.Box(hidden, 0, 0, 50, 50);
         dialog.Modal = true;
         rig.Layout();
         Assert.That(rig.Press(10, 10), Is.EqualTo(InputResult.Blocked));
@@ -1005,7 +1005,7 @@ public class UiInputEdgeTests : UiInputFixture
     public void APress_CantBeJoinedAfterItsDispatch()
     {
         UiInputRig rig = new UiInputRig();
-        Node node = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode node = rig.Box(rig.Page, 0, 0, 50, 50);
         UiInputRecorder recorder = rig.Record(node, "node");
         rig.Layout();
         rig.Press(10, 10);
@@ -1017,13 +1017,13 @@ public class UiInputEdgeTests : UiInputFixture
     public void PressedClears_WhenAMoveClaims()
     {
         UiInputRig rig = new UiInputRig();
-        Node viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
+        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
         viewport.Layout = new LayoutScroll();
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
         viewport.Add(content);
-        Node button = rig.Box(content, 0, 0, 100, 100);
+        UiNode button = rig.Box(content, 0, 0, 100, 100);
         rig.Record(button, "button", UiInputRecorder.Join.Track);
         rig.Layout();
         Pointer finger = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
@@ -1037,7 +1037,7 @@ public class UiInputEdgeTests : UiInputFixture
     public void ClickCount_NeedsTheSlopAndTheTime()
     {
         UiInputRig rig = new UiInputRig();
-        Node node = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode node = rig.Box(rig.Page, 0, 0, 100, 100);
         rig.Record(node, "n");
         rig.Layout();
         rig.Input.Update(5);
@@ -1057,7 +1057,7 @@ public class UiInputEdgeTests : UiInputFixture
     public void EnterAndLeave_PairWhenTheNodeIsDisabledBetween()
     {
         UiInputRig rig = new UiInputRig();
-        Node node = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode node = rig.Box(rig.Page, 0, 0, 50, 50);
         rig.Record(node, "node").LogHover = true;
         rig.Layout();
         rig.Move(10, 10);
@@ -1070,7 +1070,7 @@ public class UiInputEdgeTests : UiInputFixture
     public void ARemovedBehaviour_LeavesItsInteraction()
     {
         UiInputRig rig = new UiInputRig();
-        Node node = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode node = rig.Box(rig.Page, 0, 0, 50, 50);
         UiInputRecorder recorder = rig.Record(node, "node", UiInputRecorder.Join.Track);
         rig.Layout();
         rig.Press(10, 10);
@@ -1084,7 +1084,7 @@ public class UiInputEdgeTests : UiInputFixture
     public void Detaching_EndsHover_AndARootIsInOneContext()
     {
         UiInputRig rig = new UiInputRig();
-        Node node = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode node = rig.Box(rig.Page, 0, 0, 50, 50);
         rig.Layout();
         rig.Move(10, 10);
         Assert.That(node.IsHovered, Is.True);
@@ -1099,7 +1099,7 @@ public class UiInputEdgeTests : UiInputFixture
     public void LocalPositions_StartAtTheSnappedEdge()
     {
         UiInputRig rig = new UiInputRig(1.25f);
-        Node node = rig.Box(rig.Page, 10.2f, 0, 10, 10);
+        UiNode node = rig.Box(rig.Page, 10.2f, 0, 10, 10);
         UiInputRecorder recorder = rig.Record(node, "node");
         rig.Layout();
         rig.Press(13, 5);

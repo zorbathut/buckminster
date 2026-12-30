@@ -120,7 +120,7 @@ public sealed class LayoutTextField : Layout
         }
     }
 
-    /// <summary>The field's own text style, or null (the default) for the one its node inherits (<see cref="Node.InheritedTextStyle"/>). The properties below override single fields of whichever applies.</summary>
+    /// <summary>The field's own text style, or null (the default) for the one its node inherits (<see cref="UiNode.InheritedTextStyle"/>). The properties below override single fields of whichever applies.</summary>
     public StyleText? Style
     {
         get
@@ -202,7 +202,7 @@ public sealed class LayoutTextField : Layout
         }
     }
 
-    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="Style"/>'s colour, else the ink its node inherits (<see cref="Node.InheritedInk"/>), else its inherited style's colour.</summary>
+    /// <summary>The text's colour (straight alpha), over everything else; null (the default) for its own <see cref="Style"/>'s colour, else the ink its node inherits (<see cref="UiNode.InheritedInk"/>), else its inherited style's colour.</summary>
     public Color? Color
     {
         get
@@ -431,7 +431,7 @@ public sealed class LayoutTextField : Layout
     {
         get
         {
-            Node node = Owner ?? throw new InvalidOperationException("UI text field: laid out with no node.");
+            UiNode node = Owner ?? throw new InvalidOperationException("UI text field: laid out with no node.");
             return TextSetting.Resolve(node, style, families, size, weight);
         }
     }
@@ -564,7 +564,7 @@ public sealed class LayoutTextField : Layout
     // From a point in the node (logical, from its top-left) to the laid-out text's coordinates.
     private Vector2F ToText(Vector2F local)
     {
-        Node node = Owner!;
+        UiNode node = Owner!;
         float left = Rtl ? node.EffectivePadding.End : node.EffectivePadding.Start;
         string display = Display;
         return new Vector2F(local.X - left + ShownScroll(display, viewWidth) + Slack(Rtl), local.Y - node.EffectivePadding.Top);
@@ -574,7 +574,7 @@ public sealed class LayoutTextField : Layout
     {
         get
         {
-            Node node = Owner!;
+            UiNode node = Owner!;
             return new Vector2F(Rtl ? node.EffectivePadding.End : node.EffectivePadding.Start, node.EffectivePadding.Top);
         }
     }
@@ -588,7 +588,7 @@ public sealed class LayoutTextField : Layout
         {
             return true;
         }
-        Node node = Owner!;
+        UiNode node = Owner!;
         if (node.Root?.Input is not UiInput input || !input.TryBeginEditing(user, node, out _))
         {
             return false;
@@ -800,7 +800,7 @@ public sealed class LayoutTextField : Layout
     // After the caret or text changed: a line scrolls to keep the caret in view, a paragraph asks the layouts around it to.
     private void CaretMoved(Invalidation invalidation)
     {
-        Node? node = Owner;
+        UiNode? node = Owner;
         if (node == null || !node.IsPlaced)
         {
             Repaint(invalidation);

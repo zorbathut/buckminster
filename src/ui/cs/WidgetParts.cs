@@ -17,7 +17,7 @@ internal static class WidgetParts
     }
 
     // The state of a part with its own hover and drag (a thumb): the node's disabled first, then dragged, then hovered.
-    public static BoxState PartState(Node node, bool dragged, bool hovered)
+    public static BoxState PartState(UiNode node, bool dragged, bool hovered)
     {
         if (!node.IsEnabled)
         {
@@ -130,7 +130,7 @@ internal static class IndicatorRow
     // The indicator, and its mark while checked, in the node's state.
     public static void Paint(PaintContext context, Vector2F size, StyleIndicator style, bool on)
     {
-        Node node = context.Node;
+        UiNode node = context.Node;
         bool rtl = node.EffectiveDirection == Direction.Rtl;
         BoxState state = node.State;
         float side = Math.Min(style.Size, size.Y);

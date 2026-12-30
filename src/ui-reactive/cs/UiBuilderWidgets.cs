@@ -10,18 +10,18 @@ public sealed partial class UiBuilder
     // A widget's part (its layout, or a radio group) and its controlled value.
     private sealed record Valued<TPart, TValue>(TPart Part, UiValue<TValue> Value) where TPart : class;
 
-    private static readonly UiCreate<Func<Node>, Node> CreateIsland = static (UiWidgetContext context, in Func<Node> create) =>
+    private static readonly UiCreate<Func<UiNode>, UiNode> CreateIsland = static (UiWidgetContext context, in Func<UiNode> create) =>
     {
-        Node node = create();
+        UiNode node = create();
         return (node, node);
     };
 
     /// <summary>A label showing <paramref name="text"/> in the text style it inherits.</summary>
-    public UiNode Label(string text, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiLeaf Label(string text, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiWidget<LayoutText> label = Widget(text, static (UiWidgetContext context, in string text) =>
         {
-            Node node = Widgets.Label(text);
+            UiNode node = Widgets.Label(text);
             return (node, (LayoutText)node.Layout!);
         }, file, line);
         label.State.Text = text;
@@ -34,7 +34,7 @@ public sealed partial class UiBuilder
         UiWidget<LayoutStack> stack = Widget(axis, static (UiWidgetContext context, in Axis axis) =>
         {
             LayoutStack layout = new LayoutStack(axis);
-            Node node = new Node();
+            UiNode node = new UiNode();
             node.Layout = layout;
             return (node, layout);
         }, file, line);
@@ -49,7 +49,7 @@ public sealed partial class UiBuilder
         UiWidget<LayoutStack> panel = Widget(axis, static (UiWidgetContext context, in Axis axis) =>
         {
             LayoutStack layout = new LayoutStack(axis);
-            Node node = Widgets.Panel();
+            UiNode node = Widgets.Panel();
             node.Layout = layout;
             return (node, layout);
         }, file, line);
@@ -64,7 +64,7 @@ public sealed partial class UiBuilder
         UiWidget<LayoutScroll> scroll = Widget(static (UiWidgetContext context) =>
         {
             LayoutScroll layout = new LayoutScroll();
-            Node node = new Node();
+            UiNode node = new UiNode();
             node.Layout = layout;
             return (node, layout);
         }, file, line);
@@ -79,7 +79,7 @@ public sealed partial class UiBuilder
             UiHandler handler = context.Handler();
             InputButton input = new InputButton();
             input.Activated = user => handler.Invoke();
-            Node node = Widgets.Button(input);
+            UiNode node = Widgets.Button(input);
             node.Layout = new LayoutStack(Axis.Horizontal);
             return (node, handler);
         }, file, line);
@@ -105,7 +105,7 @@ public sealed partial class UiBuilder
         UiWidget<Valued<RadioGroup<T>, T>> radios = Widget((value, axis), static (UiWidgetContext context, in (T Value, Axis Axis) args) =>
         {
             RadioGroup<T> group = new RadioGroup<T>(args.Value);
-            Node node = Widgets.RadioGroup(group);
+            UiNode node = Widgets.RadioGroup(group);
             node.Layout = new LayoutStack(args.Axis);
             return (node, new Valued<RadioGroup<T>, T>(group, context.Value(group.Value)));
         }, file, line);
@@ -131,7 +131,7 @@ public sealed partial class UiBuilder
     }
 
     /// <summary>A slider over <paramref name="range"/> showing <paramref name="value"/>, controlled as <see cref="CheckBox"/> is: <paramref name="changed"/> hears every step of a drag.</summary>
-    public UiNode Slider(double value, SliderRange range, Action<double> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiLeaf Slider(double value, SliderRange range, Action<double> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiWidget<Valued<LayoutSlider, double>> slider = Widget(static (UiWidgetContext context) =>
         {
@@ -144,7 +144,7 @@ public sealed partial class UiBuilder
     }
 
     /// <summary>A progress bar showing <paramref name="value"/> between <paramref name="min"/> and <paramref name="max"/>.</summary>
-    public UiNode Progress(double value, double min, double max, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiLeaf Progress(double value, double min, double max, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiWidget<LayoutProgress> progress = Widget(static (UiWidgetContext context) =>
         {
@@ -158,7 +158,7 @@ public sealed partial class UiBuilder
     }
 
     /// <summary>A dropdown choosing among <paramref name="options"/>, showing <paramref name="value"/>, controlled as <see cref="CheckBox"/> is. An equal options list each run costs nothing.</summary>
-    public UiNode Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiLeaf Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiWidget<Valued<LayoutDropdown<T>, T>> dropdown = Widget(value, static (UiWidgetContext context, in T value) =>
         {
@@ -171,12 +171,12 @@ public sealed partial class UiBuilder
     }
 
     /// <summary>A text field showing <paramref name="text"/>, controlled as <see cref="CheckBox"/> is: <paramref name="changed"/> hears the text when an edit is committed.</summary>
-    public UiNode TextField(string text, Action<string> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiLeaf TextField(string text, Action<string> changed, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         UiWidget<UiValue<string>> field = Widget(text, static (UiWidgetContext context, in string text) =>
         {
             LayoutTextField layout = new LayoutTextField(text);
-            Node node = new Node();
+            UiNode node = new UiNode();
             node.Layout = layout;
             node.Hit = HitMode.Self;
             node.Focusable = Focusable.NavigationAndPress;
@@ -187,13 +187,13 @@ public sealed partial class UiBuilder
     }
 
     /// <summary>An island: a node <paramref name="create"/> makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A property the build code sets on it through a modifier (<see cref="UiModifiers"/>) <paramref name="create"/> must leave unset: a run that stops setting it puts it back to unset. A different <paramref name="create"/> method at the same place makes a new node; a capturing lambda stays the same method each run.</summary>
-    public UiNode Island(Func<Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiLeaf Island(Func<UiNode> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         return MakeWidget(create.Method, in create, CreateIsland, null, new UiSite(file, line)).Leaf();
     }
 
     /// <summary>A container <paramref name="create"/> makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for <see cref="Stack"/>. As for an island, a property set through a modifier <paramref name="create"/> must leave unset.</summary>
-    public UiScope Container(Func<Node> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    public UiScope Container(Func<UiNode> create, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         return MakeWidget(create.Method, in create, CreateIsland, null, new UiSite(file, line)).Open(null);
     }

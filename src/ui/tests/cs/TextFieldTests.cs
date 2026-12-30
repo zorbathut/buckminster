@@ -27,7 +27,7 @@ internal sealed class UiFieldRig : IDisposable
 
     public UiInputRig Rig { get; }
 
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     public LayoutTextField Field { get; }
 
@@ -150,7 +150,7 @@ public class UiTextFieldTests : UiInputFixture
     public void TabIntoAField_Edits_AndTypingStraightAfterLosesNothing()
     {
         using UiFieldRig rig = new UiFieldRig(navigation: true);
-        Node before = rig.Rig.Button(rig.Rig.Page, "before", 0, 100);
+        UiNode before = rig.Rig.Button(rig.Rig.Page, "before", 0, 100);
         rig.Rig.Layout();
         rig.User.Focus(before);
         rig.Input.Update(0);
@@ -244,7 +244,7 @@ public class UiTextFieldTests : UiInputFixture
     public void FocusLeaving_CommitsTheComposition_AndRemovalOrDisablingEndsTheSession()
     {
         using UiFieldRig rig = new UiFieldRig();
-        Node other = rig.Rig.Button(rig.Rig.Page, "other", 0, 100);
+        UiNode other = rig.Rig.Button(rig.Rig.Page, "other", 0, 100);
         rig.Rig.Layout();
         rig.Click();
         rig.Compose("한");
@@ -449,7 +449,7 @@ public class UiTextFieldTests : UiInputFixture
         Layer menu = rig.Rig.Root.AddLayer("menu");
         menu.Navigation = true;
         menu.Root.Layout = new UiPlaceLayout();
-        Node item = new Node();
+        UiNode item = new UiNode();
         item.Layout = new UiPlaceLayout();
         item.LayoutParams = new UiPlaceParams(UiTest.R(0, 100, 40, 20));
         item.Focusable = Focusable.Navigation;

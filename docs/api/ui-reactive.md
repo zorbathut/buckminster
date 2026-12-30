@@ -12,7 +12,7 @@ Signatures with first doc lines only: bodies, private items, and remaining doc t
 /// A component's body: builds its part of the UI with ui from args and whatever model it reads. It must be a static lambda or a static method, so the layer can run it again on its own; give it what it needs through args.
 public delegate void ComponentBody<TArgs>(UiBuilder ui, in TArgs args);
 
-/// What a builder call returns that takes modifiers (UiModifiers): a leaf's UiNode, and a container's or popup's UiScope. Only this package implements it.
+/// What a builder call returns that takes modifiers (UiModifiers): a leaf's UiLeaf, and a container's or popup's UiScope. Only this package implements it.
 public interface IUiModifiable
 {
 }
@@ -33,22 +33,22 @@ public sealed class UiBuilder
     public void Component<TArgs>(in TArgs args, ComponentBody<TArgs> body, string file = "", int line = 0);
 
     /// A container create makes once (a grid, a flow, a node with a custom layout), whose children are what's built inside, as for Stack. As for an island, a property set through a modifier create must leave unset.
-    public UiScope Container(Func<Node> create, string file = "", int line = 0);
+    public UiScope Container(Func<UiNode> create, string file = "", int line = 0);
 
     /// A dropdown choosing among options, showing value, controlled as CheckBox is. An equal options list each run costs nothing.
-    public UiNode Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, string file = "", int line = 0);
+    public UiLeaf Dropdown<T>(T value, IReadOnlyList<DropdownOption<T>> options, Action<T> changed, string file = "", int line = 0);
 
     /// The innermost widget object of type T that encloses this call, given by a widget's Open (a radio button's group, say); refused if none does.
     public T Enclosing<T>() where T : class;
 
     /// An island: a node create makes once, whose children (and everything else) the app manages itself, for UI the builder has no call for. A property the build code sets on it through a modifier (UiModifiers) create must leave unset: a run that stops setting it puts it back to unset. A different create method at the same place makes a new node; a capturing lambda stays the same method each run.
-    public UiNode Island(Func<Node> create, string file = "", int line = 0);
+    public UiLeaf Island(Func<UiNode> create, string file = "", int line = 0);
 
     /// A scope keyed by key: calls inside it are matched by the key rather than by how often this call ran, so a list's rows keep their nodes and state as the list changes. Keys at one place must differ within one run.
     public UiKeyScope Key<TKey>(TKey key, string file = "", int line = 0) where TKey : IEquatable;
 
     /// A label showing text in the text style it inherits.
-    public UiNode Label(string text, string file = "", int line = 0);
+    public UiLeaf Label(string text, string file = "", int line = 0);
 
     /// Builds into layer's root, whose children the layer then owns; the root's layout is the app's, and must have one slot.
     public UiLayerScope Layer(Layer layer, string file = "", int line = 0);
@@ -57,10 +57,10 @@ public sealed class UiBuilder
     public UiScope Panel(Axis axis, float gap = 0, string file = "", int line = 0);
 
     /// A popup in layer, belonging to owner and placed by placement: open while this call keeps happening, closed when it stops. Its content (a panel stacking what's built inside) is made with it. It opens, and takes a new placement, once the run is done, so its owner and target may be built in the same run. outsidePress hears presses outside it (OutsidePress), where an app usually closes it by no longer building it.
-    public UiScope Popup(Layer layer, Node owner, Placement placement, Func<Pointer, bool>? outsidePress = null, string file = "", int line = 0);
+    public UiScope Popup(Layer layer, UiNode owner, Placement placement, Func<Pointer, bool>? outsidePress = null, string file = "", int line = 0);
 
     /// A progress bar showing value between min and max.
-    public UiNode Progress(double value, double min, double max, string file = "", int line = 0);
+    public UiLeaf Progress(double value, double min, double max, string file = "", int line = 0);
 
     /// A radio button choosing value in the innermost enclosing RadioGroup of the same type. What's built inside is its label.
     public UiScope Radio<T>(T value, string file = "", int line = 0);
@@ -72,7 +72,7 @@ public sealed class UiBuilder
     public UiScope Scroll(string file = "", int line = 0);
 
     /// A slider over range showing value, controlled as CheckBox is: changed hears every step of a drag.
-    public UiNode Slider(double value, SliderRange range, Action<double> changed, string file = "", int line = 0);
+    public UiLeaf Slider(double value, SliderRange range, Action<double> changed, string file = "", int line = 0);
 
     /// A stack of what's built inside, along axis with gap between items.
     public UiScope Stack(Axis axis, float gap = 0, string file = "", int line = 0);
@@ -81,7 +81,7 @@ public sealed class UiBuilder
     public UiState<T> State<T>(T initial, string file = "", int line = 0);
 
     /// A text field showing text, controlled as CheckBox is: changed hears the text when an edit is committed.
-    public UiNode TextField(string text, Action<string> changed, string file = "", int line = 0);
+    public UiLeaf TextField(string text, Action<string> changed, string file = "", int line = 0);
 
     /// A widget: the node create makes from args the first time this call happens, found again by later runs, with the state kept beside it, for the widget's own code to set this run's values on through the handle it returns. This is what every widget call is built on, the builder's own included: a custom widget is an extension method on UiBuilder that calls this, forwarding its own caller's file and line (a widget's place is where it is called), sets everything it takes on the state each run, defaults included, and returns Leaf or a scope from Open (or, for a composite, Open); it builds nothing else, and UI made of several builder calls is a component. A different create at the same place makes a new node. If the state is IDisposable, it is disposed when the node leaves the build.
     public UiWidget<TState> Widget<TArgs, TState>(in TArgs args, UiCreate<TArgs, TState> create, string file, int line) where TState : class;
@@ -91,10 +91,10 @@ public sealed class UiBuilder
 }
 
 /// Makes a widget's node and the state kept beside it (Widget), once, from the call's args; it makes the widget's handler and value cells through context. The node must be new and detached; the layer joins it to its root as the function returns. Properties modifiers set (UiModifiers) it must leave unset. It must be a static lambda or method (checked), so calling the widget allocates nothing; its method is the widget's kind, so two widgets sharing one create function are one kind.
-public delegate (Node, TState) UiCreate<TArgs, TState>(UiWidgetContext context, in TArgs args);
+public delegate (UiNode, TState) UiCreate<TArgs, TState>(UiWidgetContext context, in TArgs args);
 
 /// Makes a widget's node and the state kept beside it (Widget), once; as UiCreate, without arguments.
-public delegate (Node, TState) UiCreate<TState>(UiWidgetContext context);
+public delegate (UiNode, TState) UiCreate<TState>(UiWidgetContext context);
 
 /// A widget's handler taking nothing (Handler): give Invoke to what calls it, once, and the app's handler to Set, each run. Once a run stops setting it, it fires nothing.
 public sealed class UiHandler
@@ -139,10 +139,18 @@ public readonly struct UiKeyScope
 public readonly struct UiLayerScope
 {
     /// The layer's root, whose layout is the app's.
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// Closes the scope.
     public void Dispose();
+}
+
+/// A leaf the builder made this run (a label, a slider): takes modifiers (UiModifiers), and gives its node for reading. It lasts only for the run.
+[Obsolete("Types with embedded references are not supported in this version of your compiler.")]
+public readonly struct UiLeaf : IUiModifiable
+{
+    /// The node, for reading, and for naming it to a later call (a popup's owner). Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.
+    public UiNode Node { get; }
 }
 
 /// The node properties build code sets on what a builder call returns, beyond what the call takes: ui.Label(text).Width(SizeSpec.Fill), or using (ui.Stack(Axis.Vertical).Padding(new Thickness(8))). Like the call's own arguments, a modifier holds for the run that says it: one a run stops setting (under an if that turned false, say) goes back to unset when the run ends, and setting one to its current value costs nothing. Set these properties only through modifiers on nodes the layer builds: a direct write to the node sticks, and the next modifier or reset overwrites it.
@@ -203,14 +211,6 @@ public static class UiModifiers
     public static T Zoom<T>(this T target, float zoom) where T : IUiModifiable;
 }
 
-/// A leaf the builder made this run (a label, a slider): takes modifiers (UiModifiers), and gives its node for reading. It lasts only for the run.
-[Obsolete("Types with embedded references are not supported in this version of your compiler.")]
-public readonly struct UiNode : IUiModifiable
-{
-    /// The node, for reading, and for naming it to a later call (a popup's owner). Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.
-    public Node Node { get; }
-}
-
 /// The reactive layer for one UiRoot: it runs the app's build code and keeps the tree in step with what that code says, so the app describes its UI as plain C# (if, foreach, reads of its own model) instead of changing nodes. Each run executes the whole build again; every builder call (UiBuilder) finds the node it made last run at the same place in the code, and sets its properties, which costs nothing where they're unchanged, and what a run no longer builds goes.
 public sealed class UiReactive : IDisposable
 {
@@ -230,12 +230,12 @@ public sealed class UiReactive : IDisposable
     public void Request();
 }
 
-/// An open container's content, or a popup's: the calls made before it is disposed go inside Node. Open it with using. It takes modifiers (UiModifiers) for the container's node.
+/// An open container's content, or a popup's: the calls made before it is disposed go inside UiNode. Open it with using. It takes modifiers (UiModifiers) for the container's node.
 [Obsolete("Types with embedded references are not supported in this version of your compiler.")]
 public readonly struct UiScope : IUiModifiable
 {
     /// The node of the widget that opened the scope, for reading; a composite's content may go into a node beneath it. Set the properties modifiers cover through modifiers, never on it; a property they don't cover, written here, stays as written.
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// Closes the scope.
     public void Dispose();
@@ -260,19 +260,19 @@ public sealed class UiValue<T>
 public readonly struct UiWidget<TState> : IUiModifiable
 {
     /// The widget's node.
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// The state the create function made, for this run's writes.
     public TState State { get; }
 
     /// The handle a leaf widget returns to the app. Content the node had (from an earlier run's Open) goes.
-    public UiNode Leaf();
+    public UiLeaf Leaf();
 
     /// Opens the node's content, what's built inside the scope it returns, in the one slot its layout has, which a container widget returns to the app. Calls inside find enclosing (unless something nearer of its type is) through Enclosing.
     public UiScope Open(object? enclosing);
 
     /// Opens content built into slot of into, the widget's node or a node beneath it that its create function made (refused for one the layer built): how a composite widget puts what's built inside where it belongs (a frame's body, not beside its title). The scope's modifiers still go to the widget's node. Each node and slot opens at most once a run, and content a run doesn't open goes, as Leaf takes it all. Calls inside find enclosing as with Open.
-    public UiScope Open(object? enclosing, Node into, Slot slot);
+    public UiScope Open(object? enclosing, UiNode into, Slot slot);
 }
 
 /// What a widget's create function (UiCreate) makes its widget with: the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.

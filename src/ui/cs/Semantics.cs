@@ -6,7 +6,7 @@ using Buckminster.Input;
 
 namespace Buckminster.Ui;
 
-/// <summary>What a node is to assistive tech and to tests that find nodes by role and name: set on <see cref="Node.Semantics"/>, over what the node's layout says of itself (<see cref="Layout.Describe"/>), field by field. Null fields are unset, so the layout's show through. Immutable and comparable by value, so one instance can be shared.</summary>
+/// <summary>What a node is to assistive tech and to tests that find nodes by role and name: set on <see cref="UiNode.Semantics"/>, over what the node's layout says of itself (<see cref="Layout.Describe"/>), field by field. Null fields are unset, so the layout's show through. Immutable and comparable by value, so one instance can be shared.</summary>
 public sealed record Semantics
 {
     /// <summary>The node's role; unset, the layout's, else <see cref="SemanticRole.Group"/>.</summary>
@@ -89,7 +89,7 @@ public readonly record struct SemanticSelection(int Anchor, int Focus);
 /// <summary>An action assistive tech asked of a node, for its behaviours (<see cref="InputBehavior.Assist"/>): SetValue, Increment, Decrement, Expand or Collapse. Focus, ScrollIntoView and Click never arrive here; the input does the first two itself, and Click arrives as Accept.</summary>
 public sealed class SemanticRequest
 {
-    internal SemanticRequest(UiUser user, Node node, SemanticAction action, double number, string text)
+    internal SemanticRequest(UiUser user, UiNode node, SemanticAction action, double number, string text)
     {
         User = user;
         Node = node;
@@ -101,7 +101,7 @@ public sealed class SemanticRequest
     /// <summary>The user assistive tech acts as: <see cref="UiInput.PrimaryUser"/>.</summary>
     public UiUser User { get; }
 
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     public SemanticAction Action { get; }
 
@@ -125,14 +125,14 @@ public sealed class SemanticNode
 {
     private readonly List<SemanticNode> children = new List<SemanticNode>();
 
-    internal SemanticNode(Node? node, SemanticNode? parent)
+    internal SemanticNode(UiNode? node, SemanticNode? parent)
     {
         Node = node;
         Parent = parent;
     }
 
     /// <summary>The UI node, or null for the tree's root, which stands for the surface.</summary>
-    public Node? Node { get; }
+    public UiNode? Node { get; }
 
     public SemanticNode? Parent { get; }
 

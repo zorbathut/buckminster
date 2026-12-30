@@ -12,12 +12,12 @@ namespace Buckminster.Tests;
 [TestFixture]
 public class UiWidgetTests : UiInputFixture
 {
-    private static (UiInputRig Rig, Node Button, List<UiUser> Activations) Button(bool navigation = false)
+    private static (UiInputRig Rig, UiNode Button, List<UiUser> Activations) Button(bool navigation = false)
     {
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = navigation;
         List<UiUser> activations = new List<UiUser>();
-        Node button = Widgets.Button(new InputButton { Activated = activations.Add });
+        UiNode button = Widgets.Button(new InputButton { Activated = activations.Add });
         button.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 50, 50));
         rig.Page.Add(button);
         rig.Layout();
@@ -28,7 +28,7 @@ public class UiWidgetTests : UiInputFixture
     [Test]
     public void Button_ActivatesOnAReleaseOverIt_NotOneDraggedOff()
     {
-        (UiInputRig rig, Node _, List<UiUser> activations) = Button();
+        (UiInputRig rig, UiNode _, List<UiUser> activations) = Button();
         rig.Press(10, 10);
         Assert.That(activations, Is.Empty, "a press alone does nothing");
         rig.Release(10, 10);
@@ -45,7 +45,7 @@ public class UiWidgetTests : UiInputFixture
     [Test]
     public void Button_ActivatesOnAccept_AndNeverDisabled()
     {
-        (UiInputRig rig, Node button, List<UiUser> activations) = Button(navigation: true);
+        (UiInputRig rig, UiNode button, List<UiUser> activations) = Button(navigation: true);
         Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(button));
         rig.Tap(KeyCode.Enter);
         Assert.That(activations, Has.Count.EqualTo(1));
@@ -62,7 +62,7 @@ public class UiWidgetTests : UiInputFixture
     [Test]
     public void Button_ActivatesForTheUserWhoseAcceptItWas()
     {
-        (UiInputRig rig, Node button, List<UiUser> activations) = Button(navigation: true);
+        (UiInputRig rig, UiNode button, List<UiUser> activations) = Button(navigation: true);
         UiUser second = rig.Input.AddUser();
         rig.Input.Update(0);
         Assert.That(second.Focused, Is.SameAs(button));
@@ -75,7 +75,7 @@ public class UiWidgetTests : UiInputFixture
     public void Button_IsAButtonNamedFromItsContent_InTheThemesLook()
     {
         using FontLibrary fonts = new FontLibrary();
-        (UiInputRig rig, Node button, List<UiUser> _) = Button();
+        (UiInputRig rig, UiNode button, List<UiUser> _) = Button();
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
         button.Layout = new LayoutStack(Axis.Vertical);
@@ -86,7 +86,7 @@ public class UiWidgetTests : UiInputFixture
         Assert.That(found.Node, Is.SameAs(button));
         Assert.That(button.EffectiveStyle, Is.SameAs(rig.Root.Theme.Button));
         Assert.That((button.Hit, button.Focusable), Is.EqualTo((HitMode.Self, Focusable.Navigation)));
-        Node panel = Widgets.Panel();
+        UiNode panel = Widgets.Panel();
         rig.Root.Join(panel);
         Assert.That(panel.EffectiveStyle, Is.SameAs(rig.Root.Theme.Panel));
     }
@@ -110,14 +110,14 @@ public class UiTooltipTests : UiInputFixture
         fonts.Dispose();
     }
 
-    private (UiInputRig Rig, Node Near, Node Far) Rig()
+    private (UiInputRig Rig, UiNode Near, UiNode Far) Rig()
     {
         UiInputRig rig = new UiInputRig();
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
-        Node near = rig.Box(rig.Page, 0, 0, 40, 40);
+        UiNode near = rig.Box(rig.Page, 0, 0, 40, 40);
         near.Tooltip = new Tooltip("Near");
-        Node far = rig.Box(rig.Page, 50, 0, 40, 40);
+        UiNode far = rig.Box(rig.Page, 50, 0, 40, 40);
         far.Tooltip = new Tooltip("Far");
         rig.Layout();
         rig.Input.Update(0);
@@ -132,7 +132,7 @@ public class UiTooltipTests : UiInputFixture
     [Test]
     public void Tooltip_ShowsAfterTheDelay_BelowItsNode()
     {
-        (UiInputRig rig, Node near, Node _) = Rig();
+        (UiInputRig rig, UiNode near, UiNode _) = Rig();
         rig.Move(10, 10);
         rig.Input.Update(0.4);
         Assert.That(Shown(rig), Is.Null);
@@ -149,7 +149,7 @@ public class UiTooltipTests : UiInputFixture
     [Test]
     public void Tooltip_GoesOnLeaving_AndTheNextShowsAtOnce()
     {
-        (UiInputRig rig, Node _, Node far) = Rig();
+        (UiInputRig rig, UiNode _, UiNode far) = Rig();
         rig.Move(10, 10);
         rig.Input.Update(1);
         Assert.That(Shown(rig), Is.Not.Null);
@@ -167,7 +167,7 @@ public class UiTooltipTests : UiInputFixture
     [Test]
     public void Tooltip_GoesOnAPressOrEscape_UntilThePointerMovesOn()
     {
-        (UiInputRig rig, Node _, Node _) = Rig();
+        (UiInputRig rig, UiNode _, UiNode _) = Rig();
         rig.Move(10, 10);
         rig.Input.Update(1);
         rig.Press(10, 10);
@@ -192,8 +192,8 @@ public class UiTooltipTests : UiInputFixture
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
         Layer top = rig.Root.AddLayer("top");
-        Node near = rig.Box(rig.Page, 0, 0, 40, 40);
-        near.Tooltip = new Tooltip(() => new Node());
+        UiNode near = rig.Box(rig.Page, 0, 0, 40, 40);
+        near.Tooltip = new Tooltip(() => new UiNode());
         rig.Layout();
         Pointer finger = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
         rig.Move(10, 10, finger);
@@ -209,7 +209,7 @@ public class UiTooltipTests : UiInputFixture
     [Test]
     public void Tooltip_TextIsTheNodesDescription_UnlessItHasOne()
     {
-        (UiInputRig rig, Node near, Node far) = Rig();
+        (UiInputRig rig, UiNode near, UiNode far) = Rig();
         near.Semantics = new Semantics { Role = SemanticRole.Button };
         far.Semantics = new Semantics { Role = SemanticRole.Button, Description = "Own" };
         rig.Move(10, 10);
@@ -229,11 +229,11 @@ public class UiTooltipTests : UiInputFixture
         rig.Root.Theme = Theme.CreateDefault();
         rig.Layer.Navigation = true;
         List<UiUser> activations = new List<UiUser>();
-        Node button = rig.Box(rig.Page, 0, 0, 40, 40);
+        UiNode button = rig.Box(rig.Page, 0, 0, 40, 40);
         button.Behaviors.Add(new InputButton { Activated = activations.Add });
         button.Tooltip = new Tooltip(() =>
         {
-            Node focusable = new Node();
+            UiNode focusable = new UiNode();
             focusable.Focusable = Focusable.Navigation;
             return focusable;
         });
@@ -253,9 +253,9 @@ public class UiTooltipTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Root.Fonts = fonts;
-        Node near = rig.Box(rig.Page, 0, 0, 40, 40);
+        UiNode near = rig.Box(rig.Page, 0, 0, 40, 40);
         near.Tooltip = new Tooltip(() => throw new InvalidOperationException("no"));
-        Node far = rig.Box(rig.Page, 50, 0, 40, 40);
+        UiNode far = rig.Box(rig.Page, 50, 0, 40, 40);
         far.Tooltip = new Tooltip(() => near);
         rig.Layout();
         Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("tooltip content"));
@@ -273,11 +273,11 @@ public class UiTooltipTests : UiInputFixture
     [Test]
     public void Tooltip_ContentRebuiltEachFrame_StillShows()
     {
-        (UiInputRig rig, Node near, Node _) = Rig();
+        (UiInputRig rig, UiNode near, UiNode _) = Rig();
         rig.Move(10, 10);
         for (int frame = 1; frame <= 10; frame++)
         {
-            near.Tooltip = new Tooltip(() => new Node());
+            near.Tooltip = new Tooltip(() => new UiNode());
             rig.Input.Update(frame * 0.1);
         }
         Assert.That(Shown(rig), Is.Not.Null, "a fresh closure every frame, as a reactive layer sets it, doesn't restart the delay");
@@ -286,7 +286,7 @@ public class UiTooltipTests : UiInputFixture
     [Test]
     public void Tooltip_ClosedByTheApp_WaitsForThePointerToMoveOn()
     {
-        (UiInputRig rig, Node _, Node _) = Rig();
+        (UiInputRig rig, UiNode _, UiNode _) = Rig();
         rig.Move(10, 10);
         rig.Input.Update(1);
         Popup popup = Shown(rig)!;
@@ -298,7 +298,7 @@ public class UiTooltipTests : UiInputFixture
     [Test]
     public void Tooltip_BackPutsAwayOnlyThatUsersTooltips()
     {
-        (UiInputRig rig, Node _, Node _) = Rig();
+        (UiInputRig rig, UiNode _, UiNode _) = Rig();
         UiUser second = rig.Input.AddUser();
         rig.Move(10, 10);
         rig.Input.Update(1);

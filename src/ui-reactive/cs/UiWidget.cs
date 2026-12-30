@@ -4,10 +4,10 @@ using System.Collections.Generic;
 namespace Buckminster.Ui;
 
 /// <summary>Makes a widget's node and the state kept beside it (<see cref="UiBuilder.Widget{TState}"/>), once; as <see cref="UiCreate{TArgs, TState}"/>, without arguments.</summary>
-public delegate (Node Node, TState State) UiCreate<TState>(UiWidgetContext context) where TState : class;
+public delegate (UiNode Node, TState State) UiCreate<TState>(UiWidgetContext context) where TState : class;
 
 /// <summary>Makes a widget's node and the state kept beside it (<see cref="UiBuilder.Widget{TArgs, TState}"/>), once, from the call's <paramref name="args"/>; it makes the widget's handler and value cells through <paramref name="context"/>. The node must be new and detached; the layer joins it to its root as the function returns. Properties modifiers set (<see cref="UiModifiers"/>) it must leave unset. It must be a static lambda or method (checked), so calling the widget allocates nothing; its method is the widget's kind, so two widgets sharing one create function are one kind.</summary>
-public delegate (Node Node, TState State) UiCreate<TArgs, TState>(UiWidgetContext context, in TArgs args) where TState : class;
+public delegate (UiNode Node, TState State) UiCreate<TArgs, TState>(UiWidgetContext context, in TArgs args) where TState : class;
 
 /// <summary>What a widget's create function (<see cref="UiCreate{TArgs, TState}"/>) makes its widget with: the cells through which each run hands the widget the app's handlers and values. Cells are made only while the widget is created.</summary>
 public sealed class UiWidgetContext
@@ -302,7 +302,7 @@ public sealed class UiValue<T> : IUiCell
     }
 }
 
-/// <summary>A widget's handle during the run that built it, for the widget's own code (an extension method on <see cref="UiBuilder"/>), never returned to the app itself (a composite with several slots wraps it in a handle of its own that opens each, and content none opens in a run goes): a leaf widget returns <see cref="Leaf"/>, a container a scope from <see cref="Open(object?)"/>, or from <see cref="Open(object?, Node, Slot)"/> for its content in a node beneath it. It takes modifiers (<see cref="UiModifiers"/>), as the widget's caller does.</summary>
+/// <summary>A widget's handle during the run that built it, for the widget's own code (an extension method on <see cref="UiBuilder"/>), never returned to the app itself (a composite with several slots wraps it in a handle of its own that opens each, and content none opens in a run goes): a leaf widget returns <see cref="Leaf"/>, a container a scope from <see cref="Open(object?)"/>, or from <see cref="Open(object?, UiNode, Slot)"/> for its content in a node beneath it. It takes modifiers (<see cref="UiModifiers"/>), as the widget's caller does.</summary>
 public readonly ref struct UiWidget<TState> : IUiModifiable where TState : class
 {
     private readonly UiBuilder builder;
@@ -324,7 +324,7 @@ public readonly ref struct UiWidget<TState> : IUiModifiable where TState : class
     }
 
     /// <summary>The widget's node.</summary>
-    public Node Node
+    public UiNode Node
     {
         get
         {
@@ -333,7 +333,7 @@ public readonly ref struct UiWidget<TState> : IUiModifiable where TState : class
     }
 
     /// <summary>The handle a leaf widget returns to the app. Content the node had (from an earlier run's <see cref="Open(object?)"/>) goes.</summary>
-    public UiNode Leaf()
+    public UiLeaf Leaf()
     {
         return builder.LeafOf(entry);
     }
@@ -345,7 +345,7 @@ public readonly ref struct UiWidget<TState> : IUiModifiable where TState : class
     }
 
     /// <summary>Opens content built into <paramref name="slot"/> of <paramref name="into"/>, the widget's node or a node beneath it that its create function made (refused for one the layer built): how a composite widget puts what's built inside where it belongs (a frame's body, not beside its title). The scope's modifiers still go to the widget's node. Each node and slot opens at most once a run, and content a run doesn't open goes, as <see cref="Leaf"/> takes it all. Calls inside find <paramref name="enclosing"/> as with <see cref="Open(object?)"/>.</summary>
-    public UiScope Open(object? enclosing, Node into, Slot slot)
+    public UiScope Open(object? enclosing, UiNode into, Slot slot)
     {
         return builder.OpenContent(entry, enclosing, into, slot);
     }

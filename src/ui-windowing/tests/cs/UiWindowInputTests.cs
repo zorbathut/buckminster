@@ -20,9 +20,9 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        Node page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
-        Node panel = new Node();
+        UiNode panel = new UiNode();
         panel.Height = SizeSpec.Fixed(50);
         panel.Width = SizeSpec.Grow(1);
         panel.Hit = HitMode.Self;
@@ -78,13 +78,13 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        Node page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         List<string> log = new List<string>();
         List<Pointer> pointers = new List<Pointer>();
-        Node Button(string name)
+        UiNode Button(string name)
         {
-            Node button = new Node();
+            UiNode button = new UiNode();
             button.Height = SizeSpec.Fixed(50);
             button.Width = SizeSpec.Grow(1);
             button.Hit = HitMode.Self;
@@ -92,8 +92,8 @@ public class UiWindowInputTests
             page.Add(button);
             return button;
         }
-        Node stick = Button("stick");
-        Node fire = Button("fire");
+        UiNode stick = Button("stick");
+        UiNode fire = Button("fire");
         root.UpdateLayout();
         UiInput input = new UiInput();
         UiSurface surface = input.AddSurface();
@@ -145,7 +145,7 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        Node page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         List<string> log = new List<string>();
         List<Pointer> pointers = new List<Pointer>();
@@ -153,9 +153,9 @@ public class UiWindowInputTests
         UiSurface surface = input.AddSurface();
         input.Attach(surface, root);
         UiWindowInput? bridge = new UiWindowInput(input, surface, window);
-        Node Button(string name, Action? ended = null)
+        UiNode Button(string name, Action? ended = null)
         {
-            Node button = new Node();
+            UiNode button = new UiNode();
             button.Height = SizeSpec.Fixed(50);
             button.Width = SizeSpec.Grow(1);
             button.Hit = HitMode.Self;
@@ -163,7 +163,7 @@ public class UiWindowInputTests
             page.Add(button);
             return button;
         }
-        Node stick = Button("stick");
+        UiNode stick = Button("stick");
         Button("close", () => bridge?.Dispose());
         root.UpdateLayout();
         harness.PushTouch(window, new TouchEventData(1, TouchPhase.Down, false, new Vector2F(10, 10)));
@@ -197,21 +197,21 @@ public class UiWindowInputTests
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         Layer layer = root.AddLayer("main");
         layer.Navigation = true;
-        Node page = layer.Root;
+        UiNode page = layer.Root;
         page.Layout = new LayoutStack(Axis.Vertical);
-        Node dialog = new Node();
+        UiNode dialog = new UiNode();
         dialog.Height = SizeSpec.Fixed(50);
         dialog.Width = SizeSpec.Fixed(50);
         dialog.Modal = true;
         dialog.Layout = new LayoutStack(Axis.Vertical);
         Popup? popup = null;
         dialog.Behaviors.Add(new CloseOnBack(() => layer.Close(popup!)));
-        Node ok = new Node();
+        UiNode ok = new UiNode();
         ok.Width = SizeSpec.Fixed(20);
         ok.Height = SizeSpec.Fixed(20);
         ok.Focusable = Focusable.Navigation;
         dialog.Add(ok);
-        Node opener = new Node();
+        UiNode opener = new UiNode();
         page.Add(opener);
         popup = layer.Open(dialog, opener, new Placement(opener, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
@@ -308,9 +308,9 @@ public class UiWindowInputTests
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
         Layer layer = root.AddLayer("main");
         layer.Navigation = true;
-        Node page = layer.Root;
+        UiNode page = layer.Root;
         page.Layout = new LayoutStack(Axis.Vertical);
-        Node panel = new Node();
+        UiNode panel = new UiNode();
         panel.Height = SizeSpec.Fixed(50);
         panel.Width = SizeSpec.Grow(1);
         panel.Hit = HitMode.Self;
@@ -443,9 +443,9 @@ public class UiWindowInputTests
         using FontLibrary fonts = new FontLibrary();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        Node page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
-        Node node = new Node();
+        UiNode node = new UiNode();
         node.Width = SizeSpec.Grow(1);
         node.Hit = HitMode.Self;
         node.Focusable = Focusable.NavigationAndPress;
@@ -509,19 +509,19 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        Node page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main").Root;
         page.Layout = new LayoutStack(Axis.Vertical);
-        Node spacer = new Node();
+        UiNode spacer = new UiNode();
         spacer.Height = SizeSpec.Fixed(10);
         page.Add(spacer);
-        Node group = new Node();
+        UiNode group = new UiNode();
         group.Layout = new LayoutStack(Axis.Vertical);
         group.Semantics = new Semantics { Role = SemanticRole.Group, Label = "options" };
         page.Add(group);
         List<string> log = new List<string>();
-        Node Button(string name)
+        UiNode Button(string name)
         {
-            Node button = new Node();
+            UiNode button = new UiNode();
             button.Height = SizeSpec.Fixed(20);
             button.Focusable = Focusable.Navigation;
             button.Semantics = new Semantics { Role = SemanticRole.Button, Label = name };
@@ -539,8 +539,8 @@ public class UiWindowInputTests
             group.Add(button);
             return button;
         }
-        Node ok = Button("OK");
-        Node cancel = Button("Cancel");
+        UiNode ok = Button("OK");
+        UiNode cancel = Button("Cancel");
         root.UpdateLayout();
         UiInput input = new UiInput();
         UiSurface surface = input.AddSurface();

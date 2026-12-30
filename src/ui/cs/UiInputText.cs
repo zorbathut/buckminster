@@ -53,7 +53,7 @@ public sealed partial class UiInput
     public TextInputState? TextInputOf(UiUser user)
     {
         CheckUser(user);
-        if (user.Editing is not Node node || !node.IsPlaced)
+        if (user.Editing is not UiNode node || !node.IsPlaced)
         {
             return null;
         }
@@ -77,7 +77,7 @@ public sealed partial class UiInput
         {
             return InputResult.Used;
         }
-        if (user.Editing is not Node node)
+        if (user.Editing is not UiNode node)
         {
             return AnyModal() ? InputResult.Blocked : InputResult.Unused;
         }
@@ -95,7 +95,7 @@ public sealed partial class UiInput
     }
 
     // Checked at the start of editing: the user can type, and the node can take focus and isn't someone else's. Refused with an exception, for code that asked for the impossible.
-    internal void BeginEditing(UiUser user, Node node)
+    internal void BeginEditing(UiUser user, UiNode node)
     {
         if (!TryBeginEditing(user, node, out string? why))
         {
@@ -104,7 +104,7 @@ public sealed partial class UiInput
     }
 
     // A field starting its own editing (a press, Accept, Tab, typing): false, quietly, when it can't now, as a press can't focus a node beneath a menu holding focus. Expected; the field just doesn't edit.
-    internal bool TryBeginEditing(UiUser user, Node node, out string? why)
+    internal bool TryBeginEditing(UiUser user, UiNode node, out string? why)
     {
         CheckUser(user);
         if (!user.TypesText)
@@ -130,7 +130,7 @@ public sealed partial class UiInput
         return why == null;
     }
 
-    private string? StartEditing(UiUser user, Node node)
+    private string? StartEditing(UiUser user, UiNode node)
     {
         if (user.Editing == node)
         {
@@ -147,7 +147,7 @@ public sealed partial class UiInput
         {
             return $"UI input: node {node.Id} can't be edited now: it isn't in an attached tree, enabled and clear of any modal.";
         }
-        Node? top = TopNavigationScope(AllTops());
+        UiNode? top = TopNavigationScope(AllTops());
         if (top != null && Below(node, top))
         {
             return $"UI input: node {node.Id} can't be edited now: it is under navigation scope node {top.Id}, which holds focus.";
@@ -185,7 +185,7 @@ public sealed partial class UiInput
     // Ends the user's editing, committing or cancelling it; its behaviours hear it once the step is done.
     private void EndEditing(UiUser user, bool commit)
     {
-        if (user.Editing is not Node node)
+        if (user.Editing is not UiNode node)
         {
             return;
         }
@@ -210,7 +210,7 @@ public sealed partial class UiInput
     {
         foreach (UiUser user in users)
         {
-            if (user.Editing is Node node && (user.Focused != node || !CanFocus(node)))
+            if (user.Editing is UiNode node && (user.Focused != node || !CanFocus(node)))
             {
                 EndEditing(user, commit: true);
             }
@@ -258,13 +258,13 @@ public sealed class TextEntry
     public TextDeleteEventData Delete { get; }
 
     /// <summary>The node being edited.</summary>
-    public Node Node { get; internal set; }
+    public UiNode Node { get; internal set; }
 }
 
 /// <summary>A user starting or ending editing on a node.</summary>
 public sealed class EditingChange
 {
-    internal EditingChange(UiUser user, Node node, bool started, bool commit)
+    internal EditingChange(UiUser user, UiNode node, bool started, bool commit)
     {
         User = user;
         Node = node;
@@ -274,7 +274,7 @@ public sealed class EditingChange
 
     public UiUser User { get; }
 
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     public bool Started { get; }
 

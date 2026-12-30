@@ -18,16 +18,16 @@ public class UiSemanticsTests : UiInputFixture
         return rig.Input.SemanticsOf(rig.Surface);
     }
 
-    private static Node Labelled(UiInputRig rig, Node parent, SemanticRole role, string label, float x, float y)
+    private static UiNode Labelled(UiInputRig rig, UiNode parent, SemanticRole role, string label, float x, float y)
     {
-        Node node = rig.Box(parent, x, y, 40, 20);
+        UiNode node = rig.Box(parent, x, y, 40, 20);
         node.Semantics = new Semantics { Role = role, Label = label };
         return node;
     }
 
-    private static Node Text(UiInputRig rig, Node parent, FontLibrary fonts, string text, float x, float y)
+    private static UiNode Text(UiInputRig rig, UiNode parent, FontLibrary fonts, string text, float x, float y)
     {
-        Node node = rig.Box(parent, x, y, 40, 20);
+        UiNode node = rig.Box(parent, x, y, 40, 20);
         node.Layout = new LayoutText(text) { Families = [fonts.Default] };
         return node;
     }
@@ -36,8 +36,8 @@ public class UiSemanticsTests : UiInputFixture
     public void Tree_NodesWithoutSemantics_AreHoisted_AndTheirClipCarried()
     {
         UiInputRig rig = new UiInputRig();
-        Node panel = rig.Box(rig.Page, 0, 0, 100, 100);
-        Node clip = rig.Box(panel, 0, 0, 100, 100);
+        UiNode panel = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode clip = rig.Box(panel, 0, 0, 100, 100);
         clip.ClipChildren = true;
         Labelled(rig, clip, SemanticRole.Button, "OK", 0, 0);
         SemanticTree tree = Tree(rig);
@@ -53,7 +53,7 @@ public class UiSemanticsTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         Labelled(rig, rig.Page, SemanticRole.Button, "behind", 0, 0);
-        Node dialog = Labelled(rig, rig.Page, SemanticRole.Dialog, "dialog", 0, 50);
+        UiNode dialog = Labelled(rig, rig.Page, SemanticRole.Dialog, "dialog", 0, 50);
         dialog.Modal = true;
         Labelled(rig, dialog, SemanticRole.Button, "inside", 0, 0);
         SemanticTree tree = Tree(rig);
@@ -67,8 +67,8 @@ public class UiSemanticsTests : UiInputFixture
     public void Tree_APopupSitsRightAfterItsOwner()
     {
         UiInputRig rig = new UiInputRig();
-        Node opener = Labelled(rig, rig.Page, SemanticRole.Button, "opener", 0, 0);
-        Node menu = new Node();
+        UiNode opener = Labelled(rig, rig.Page, SemanticRole.Button, "opener", 0, 0);
+        UiNode menu = new UiNode();
         menu.Layout = new UiPlaceLayout();
         menu.Width = SizeSpec.Fixed(60);
         menu.Height = SizeSpec.Fixed(60);
@@ -86,13 +86,13 @@ public class UiSemanticsTests : UiInputFixture
     {
         using FontLibrary fonts = new FontLibrary();
         UiInputRig rig = new UiInputRig();
-        Node save = rig.Box(rig.Page, 0, 0, 80, 20);
+        UiNode save = rig.Box(rig.Page, 0, 0, 80, 20);
         save.Semantics = new Semantics { Role = SemanticRole.Button };
         Text(rig, save, fonts, "Save", 0, 0);
         Text(rig, save, fonts, "now", 40, 0);
-        Node close = Labelled(rig, rig.Page, SemanticRole.Button, "Close", 0, 30);
+        UiNode close = Labelled(rig, rig.Page, SemanticRole.Button, "Close", 0, 30);
         Text(rig, close, fonts, "X", 0, 0);
-        Node group = rig.Box(rig.Page, 0, 60, 80, 20);
+        UiNode group = rig.Box(rig.Page, 0, 60, 80, 20);
         group.Semantics = new Semantics { Role = SemanticRole.Group };
         Text(rig, group, fonts, "Volume", 0, 0);
         SemanticTree tree = Tree(rig);
@@ -108,10 +108,10 @@ public class UiSemanticsTests : UiInputFixture
     {
         using FontLibrary fonts = new FontLibrary();
         UiInputRig rig = new UiInputRig();
-        Node tab = rig.Box(rig.Page, 0, 0, 100, 20);
+        UiNode tab = rig.Box(rig.Page, 0, 0, 100, 20);
         tab.Semantics = new Semantics { Role = SemanticRole.Tab };
         Text(rig, tab, fonts, "Inventory", 0, 0);
-        Node closeTab = Labelled(rig, tab, SemanticRole.Button, "Close tab", 60, 0);
+        UiNode closeTab = Labelled(rig, tab, SemanticRole.Button, "Close tab", 60, 0);
         closeTab.Focusable = Focusable.Navigation;
         SemanticTree tree = Tree(rig);
         SemanticNode inventory = tree.Get(SemanticRole.Tab);
@@ -124,7 +124,7 @@ public class UiSemanticsTests : UiInputFixture
     {
         using FontLibrary fonts = new FontLibrary();
         UiInputRig rig = new UiInputRig();
-        Node card = rig.Box(rig.Page, 0, 0, 100, 20);
+        UiNode card = rig.Box(rig.Page, 0, 0, 100, 20);
         card.Focusable = Focusable.Navigation;
         Text(rig, card, fonts, "Quest log", 0, 0);
         SemanticTree tree = Tree(rig);
@@ -136,7 +136,7 @@ public class UiSemanticsTests : UiInputFixture
     {
         using UiFieldRig field = new UiFieldRig();
         field.Node.Semantics = new Semantics { Label = "Name" };
-        Node scroll = field.Rig.Box(field.Rig.Page, 0, 50, 100, 100);
+        UiNode scroll = field.Rig.Box(field.Rig.Page, 0, 50, 100, 100);
         scroll.Layout = new LayoutScroll();
         SemanticTree tree = Tree(field.Rig);
         SemanticNode input = tree.Get(SemanticRole.TextInput, "Name");
@@ -155,13 +155,13 @@ public class UiSemanticsTests : UiInputFixture
     public void Actions_FollowRoleAndState()
     {
         UiInputRig rig = new UiInputRig();
-        Node button = Labelled(rig, rig.Page, SemanticRole.Button, "go", 0, 0);
+        UiNode button = Labelled(rig, rig.Page, SemanticRole.Button, "go", 0, 0);
         button.Focusable = Focusable.Navigation;
-        Node off = Labelled(rig, rig.Page, SemanticRole.Button, "off", 0, 30);
+        UiNode off = Labelled(rig, rig.Page, SemanticRole.Button, "off", 0, 30);
         off.Enabled = false;
-        Node slider = rig.Box(rig.Page, 0, 60, 80, 20);
+        UiNode slider = rig.Box(rig.Page, 0, 60, 80, 20);
         slider.Semantics = new Semantics { Role = SemanticRole.Slider, Range = new SemanticRange(5, 0, 10, 1), Expanded = false };
-        Node progress = rig.Box(rig.Page, 0, 90, 80, 20);
+        UiNode progress = rig.Box(rig.Page, 0, 90, 80, 20);
         progress.Semantics = new Semantics { Role = SemanticRole.ProgressIndicator, Range = new SemanticRange(5, 0, 10, 1) };
         SemanticTree tree = Tree(rig);
         Assert.That(tree.Get(name: "go").Actions, Is.EqualTo(new[] { SemanticAction.Focus, SemanticAction.Click, SemanticAction.ScrollIntoView }));
@@ -177,7 +177,7 @@ public class UiSemanticsTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         Labelled(rig, rig.Page, SemanticRole.Button, "same", 0, 0);
         Labelled(rig, rig.Page, SemanticRole.Button, "same", 0, 30);
-        Node tagged = Labelled(rig, rig.Page, SemanticRole.CheckBox, "tagged", 0, 60);
+        UiNode tagged = Labelled(rig, rig.Page, SemanticRole.CheckBox, "tagged", 0, 60);
         tagged.Semantics = tagged.Semantics! with { TestId = "music" };
         SemanticTree tree = Tree(rig);
         Assert.Throws<InvalidOperationException>(() => tree.Get(SemanticRole.Button, "same"));
@@ -193,8 +193,8 @@ public class UiSemanticsTests : UiInputFixture
     public void Click_ReachesAnAncestorsAcceptHandler_WithoutFocusingTheUnfocusable()
     {
         UiInputRig rig = new UiInputRig();
-        Node row = rig.Button(rig.Page, "row", 0, 0, 100, 20);
-        Node label = Labelled(rig, row, SemanticRole.Button, "inner", 0, 0);
+        UiNode row = rig.Button(rig.Page, "row", 0, 0, 100, 20);
+        UiNode label = Labelled(rig, row, SemanticRole.Button, "inner", 0, 0);
         Tree(rig);
         rig.Input.Perform(label, SemanticAction.Click);
         Assert.That(rig.Log, Is.EqualTo(new[] { "row accept" }));
@@ -206,8 +206,8 @@ public class UiSemanticsTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = true;
-        Node a = rig.Button(rig.Page, "a", 0, 0);
-        Node b = rig.Button(rig.Page, "b", 0, 30);
+        UiNode a = rig.Button(rig.Page, "a", 0, 0);
+        UiNode b = rig.Button(rig.Page, "b", 0, 30);
         Tree(rig);
         Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(a));
         rig.Down(KeyCode.Enter);
@@ -221,7 +221,7 @@ public class UiSemanticsTests : UiInputFixture
     public void Click_NothingTakes_Warns()
     {
         UiInputRig rig = new UiInputRig();
-        Node mute = Labelled(rig, rig.Page, SemanticRole.Button, "mute", 0, 0);
+        UiNode mute = Labelled(rig, rig.Page, SemanticRole.Button, "mute", 0, 0);
         Tree(rig);
         Scope.Expect(LogLevel.Warn, record => record.Category == "ui" && record.Message.Contains("nothing took Accept"));
         rig.Input.Perform(mute, SemanticAction.Click);
@@ -260,7 +260,7 @@ public class UiSemanticsTests : UiInputFixture
     {
         using FontLibrary fonts = new FontLibrary();
         UiInputRig rig = new UiInputRig();
-        Node go = Text(rig, rig.Page, fonts, "Go", 0, 0);
+        UiNode go = Text(rig, rig.Page, fonts, "Go", 0, 0);
         go.Semantics = new Semantics { Role = SemanticRole.Button };
         Assert.That(Tree(rig).Get(SemanticRole.Button).Name, Is.EqualTo("Go"));
     }
@@ -271,7 +271,7 @@ public class UiSemanticsTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         Labelled(rig, rig.Page, SemanticRole.Button, "behind", 0, 0);
         Assert.That(Tree(rig).Query(name: "behind"), Is.Not.Null);
-        Node dialog = Labelled(rig, rig.Page, SemanticRole.Dialog, "dialog", 0, 50);
+        UiNode dialog = Labelled(rig, rig.Page, SemanticRole.Dialog, "dialog", 0, 50);
         dialog.Modal = true;
         rig.Layout();
         Assert.That(rig.Input.SemanticsOf(rig.Surface).Query(name: "behind"), Is.Null);
@@ -287,7 +287,7 @@ public class UiSemanticsTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = true;
         rig.Button(rig.Page, "a", 0, 0);
-        Node b = rig.Button(rig.Page, "b", 0, 30);
+        UiNode b = rig.Button(rig.Page, "b", 0, 30);
         rig.Button(rig.Page, "c", 0, 60);
         SemanticTree first = Tree(rig);
         Assert.That((first.FocusFirst, first.FocusLast), Is.EqualTo((true, false)));
@@ -304,7 +304,7 @@ public class UiSemanticsTests : UiInputFixture
     public void Semantics_RefusesValuesNoPlatformCouldShow()
     {
         UiInputRig rig = new UiInputRig();
-        Node node = rig.Box(rig.Page, 0, 0, 10, 10);
+        UiNode node = rig.Box(rig.Page, 0, 0, 10, 10);
         Assert.Throws<ArgumentOutOfRangeException>(() => node.Semantics = new Semantics { Role = SemanticRole.Heading, Level = 0 });
         Assert.Throws<ArgumentOutOfRangeException>(() => node.Semantics = new Semantics { Range = new SemanticRange(1, 5, 0, 1) });
     }
@@ -313,7 +313,7 @@ public class UiSemanticsTests : UiInputFixture
     public void ARequestForANodeThatsGone_IsDroppedQuietly()
     {
         UiInputRig rig = new UiInputRig();
-        Node gone = rig.Button(rig.Page, "gone", 0, 0);
+        UiNode gone = rig.Button(rig.Page, "gone", 0, 0);
         Tree(rig);
         rig.Page.Remove(gone);
         rig.Input.Perform(gone, SemanticAction.Click);

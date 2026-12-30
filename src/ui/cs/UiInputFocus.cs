@@ -14,10 +14,10 @@ public sealed partial class UiInput
     private const int SettleRounds = 8;
 
     // Programmatic focus asked for during a step, applied when the step's dispatch is done.
-    private readonly List<(UiUser User, Node? Node)> focusRequests = new List<(UiUser, Node?)>();
-    // The nodes a held Accept presses (Node.IsPressed), as EnsureAcceptPressed last settled them.
-    private HashSet<Node> acceptPressed = new HashSet<Node>();
-    private HashSet<Node> acceptSpare = new HashSet<Node>();
+    private readonly List<(UiUser User, UiNode? Node)> focusRequests = new List<(UiUser, UiNode?)>();
+    // The nodes a held Accept presses (UiNode.IsPressed), as EnsureAcceptPressed last settled them.
+    private HashSet<UiNode> acceptPressed = new HashSet<UiNode>();
+    private HashSet<UiNode> acceptSpare = new HashSet<UiNode>();
 
     /// <summary>A key went down, repeated or came up for <paramref name="user"/>. A fresh press goes to the focused node's behaviours (preview from the outermost node in, then up from the focused node; with nothing focused, from the topmost navigation scope's root); unused, the user's <see cref="UiUser.Bindings"/> may turn it into a <see cref="NavAction"/>, routed the same way, whose default (directions, Next, Previous) moves focus. Whoever took the press takes its repeats and release, and a press the UI didn't use is the game's until its release, whatever opens meanwhile.</summary>
     public InputResult Key(UiUser user, KeyEventData key)
@@ -103,7 +103,7 @@ public sealed partial class UiInput
 
     private InputResult KeyDown(UiUser user, KeyEventData key)
     {
-        List<Node> path = FocusPath(user);
+        List<UiNode> path = FocusPath(user);
         if (path.Count > 0)
         {
             KeyInput input = new KeyInput(user, key, path[0]);
@@ -136,7 +136,7 @@ public sealed partial class UiInput
         return rest.Result;
     }
 
-    private bool OfferKey(UiUser user, Node node, KeyInput input, bool preview)
+    private bool OfferKey(UiUser user, UiNode node, KeyInput input, bool preview)
     {
         foreach (InputBehavior behavior in BehaviorsOf(node))
         {
@@ -172,7 +172,7 @@ public sealed partial class UiInput
         {
             return NavFollow(user, owner.Nav, key.Pressed ? NavPhase.Repeat : NavPhase.Released, key.Cancelled);
         }
-        if (owner.Behavior is InputBehavior behavior && owner.Node is Node node && Reachable(node))
+        if (owner.Behavior is InputBehavior behavior && owner.Node is UiNode node && Reachable(node))
         {
             KeyInput input = new KeyInput(user, key, node);
             Call(node, "key", () => behavior.Key(input));
@@ -185,7 +185,7 @@ public sealed partial class UiInput
 
     private NavOwner NavPress(UiUser user, NavAction action)
     {
-        List<Node> path = FocusPath(user);
+        List<UiNode> path = FocusPath(user);
         if (path.Count > 0)
         {
             NavInput input = new NavInput(user, action, NavPhase.Pressed, false, path[0]);
@@ -217,7 +217,7 @@ public sealed partial class UiInput
         return AnyModal() ? NavOwner.Blocked : NavOwner.Game;
     }
 
-    private NavOwner? OfferNav(Node node, NavInput input, bool preview)
+    private NavOwner? OfferNav(UiNode node, NavInput input, bool preview)
     {
         foreach (InputBehavior behavior in BehaviorsOf(node))
         {
@@ -247,7 +247,7 @@ public sealed partial class UiInput
 
     private InputResult NavFollow(UiUser user, NavOwner owner, NavPhase phase, bool cancelled)
     {
-        if (owner.Behavior is InputBehavior behavior && owner.Node is Node node && owner.Action is NavAction action)
+        if (owner.Behavior is InputBehavior behavior && owner.Node is UiNode node && owner.Action is NavAction action)
         {
             if (Reachable(node))
             {
@@ -268,11 +268,11 @@ public sealed partial class UiInput
     }
 
     // From the focused node up, through popup owners, stopping at anything a modal covers; with nothing focused, the topmost navigation scope's root, so Back still reaches a dialog with nothing focusable in it.
-    private List<Node> FocusPath(UiUser user)
+    private List<UiNode> FocusPath(UiUser user)
     {
-        List<Node> path = new List<Node>();
-        Node? start = user.Focused ?? TopNavigationRoot(AllTops());
-        for (Node? walk = start; walk != null && !IsInert(walk); walk = walk.InputParent)
+        List<UiNode> path = new List<UiNode>();
+        UiNode? start = user.Focused ?? TopNavigationRoot(AllTops());
+        for (UiNode? walk = start; walk != null && !IsInert(walk); walk = walk.InputParent)
         {
             path.Add(walk);
         }
@@ -282,7 +282,7 @@ public sealed partial class UiInput
     // Directional and sequential moves, inside the focused node's scope and out through edges that let it.
     private void MoveFocus(UiUser user, NavAction action)
     {
-        Node current = user.Focused!;
+        UiNode current = user.Focused!;
         bool sequential = action == NavAction.Next || action == NavAction.Previous;
         if (!sequential)
         {
@@ -292,7 +292,7 @@ public sealed partial class UiInput
                 FailNavigation(user, ScopeOf(current), action);
                 return;
             }
-            if (neighbor.Target is Node target)
+            if (neighbor.Target is UiNode target)
             {
                 if (CanFocus(target) && target.IsPlaced)
                 {
@@ -305,12 +305,12 @@ public sealed partial class UiInput
                 }
             }
         }
-        Node innermost = ScopeOf(current);
+        UiNode innermost = ScopeOf(current);
         Rect2F from = current.AbsoluteRect;
         float cross = CrossPosition(user, current, action);
-        for (Node? scope = innermost; scope != null; scope = EnclosingScope(scope))
+        for (UiNode? scope = innermost; scope != null; scope = EnclosingScope(scope))
         {
-            Node? found = Search(scope, current, from, cross, action, wrap: false);
+            UiNode? found = Search(scope, current, from, cross, action, wrap: false);
             if (found == null && scope.NavEdge == NavEdge.Wrap)
             {
                 found = Search(scope, current, from, cross, action, wrap: true);
@@ -333,15 +333,15 @@ public sealed partial class UiInput
     }
 
     // Focus arriving by navigation: entering a scope that remembers a focus, or has a default, goes there instead.
-    private void FocusMoved(UiUser user, Node from, Node target, bool keepCross, FocusCause cause)
+    private void FocusMoved(UiUser user, UiNode from, UiNode target, bool keepCross, FocusCause cause)
     {
-        Node landing = target;
-        Node? entered = null;
-        for (Node scope = ScopeOf(target); !Contains(scope, from) && scope.Parent != null; scope = ScopeOf(scope))
+        UiNode landing = target;
+        UiNode? entered = null;
+        for (UiNode scope = ScopeOf(target); !Contains(scope, from) && scope.Parent != null; scope = ScopeOf(scope))
         {
             entered = scope;
         }
-        if (entered != null && Restore(user, entered) is Node restored)
+        if (entered != null && Restore(user, entered) is UiNode restored)
         {
             landing = restored;
             keepCross = false;
@@ -349,9 +349,9 @@ public sealed partial class UiInput
         Focus(user, landing, reveal: true, keepCross, cause);
     }
 
-    private static bool Contains(Node ancestor, Node node)
+    private static bool Contains(UiNode ancestor, UiNode node)
     {
-        for (Node? walk = node; walk != null; walk = walk.Parent)
+        for (UiNode? walk = node; walk != null; walk = walk.Parent)
         {
             if (walk == ancestor)
             {
@@ -361,7 +361,7 @@ public sealed partial class UiInput
         return false;
     }
 
-    private void FailNavigation(UiUser user, Node scope, NavAction action)
+    private void FailNavigation(UiUser user, UiNode scope, NavAction action)
     {
         NavFailure failure = new NavFailure(user, action, scope);
         foreach (InputBehavior behavior in BehaviorsOf(scope))
@@ -371,7 +371,7 @@ public sealed partial class UiInput
     }
 
     // The position across the move's axis that a run of moves along one axis keeps (a caret's preferred column).
-    private static float CrossPosition(UiUser user, Node current, NavAction action)
+    private static float CrossPosition(UiUser user, UiNode current, NavAction action)
     {
         Rect2F rect = current.AbsoluteRect;
         bool vertical = action == NavAction.Up || action == NavAction.Down;
@@ -383,9 +383,9 @@ public sealed partial class UiInput
         return vertical ? (rect.Min.X + rect.Max.X) / 2 : (rect.Min.Y + rect.Max.Y) / 2;
     }
 
-    private Node? Search(Node scope, Node current, Rect2F from, float cross, NavAction action, bool wrap)
+    private UiNode? Search(UiNode scope, UiNode current, Rect2F from, float cross, NavAction action, bool wrap)
     {
-        List<Node> candidates = FocusablesIn(scope);
+        List<UiNode> candidates = FocusablesIn(scope);
         if (action == NavAction.Next || action == NavAction.Previous)
         {
             int index = candidates.IndexOf(current);
@@ -406,9 +406,9 @@ public sealed partial class UiInput
             };
         }
         bool vertical = action == NavAction.Up || action == NavAction.Down;
-        Node? best = null;
+        UiNode? best = null;
         (float Along, float Far, float Off) bestFit = default;
-        foreach (Node candidate in candidates)
+        foreach (UiNode candidate in candidates)
         {
             if (candidate == current)
             {
@@ -477,7 +477,7 @@ public sealed partial class UiInput
     // ---------- Focus
 
     // Checked now as far as it can be (the node is one this input serves and is focusable); the rest when it applies, after the step's dispatch, once a node made in the same handler may be laid out.
-    internal void RequestFocus(UiUser user, Node? node)
+    internal void RequestFocus(UiUser user, UiNode? node)
     {
         CheckUser(user);
         if (node != null && (node.Focusable == Focusable.None || node.Root?.Input != this))
@@ -501,7 +501,7 @@ public sealed partial class UiInput
     {
         while (focusRequests.Count > 0)
         {
-            (UiUser user, Node? node) = focusRequests[0];
+            (UiUser user, UiNode? node) = focusRequests[0];
             focusRequests.RemoveAt(0);
             if (node == null)
             {
@@ -513,7 +513,7 @@ public sealed partial class UiInput
                 Log.Error($"UI input: focus on node {node.Id} was dropped: when it applied, the node wasn't in an attached tree, enabled and clear of any modal.", "ui");
                 continue;
             }
-            Node? top = TopNavigationScope(AllTops());
+            UiNode? top = TopNavigationScope(AllTops());
             if (top != null && Below(node, top))
             {
                 Log.Error($"UI input: focus on node {node.Id} was dropped: it is under navigation scope node {top.Id}, which holds focus while it has anything focusable.", "ui");
@@ -523,9 +523,9 @@ public sealed partial class UiInput
         }
     }
 
-    private void Focus(UiUser user, Node? node, bool reveal, bool keepCross, FocusCause cause)
+    private void Focus(UiUser user, UiNode? node, bool reveal, bool keepCross, FocusCause cause)
     {
-        Node? old = user.Focused;
+        UiNode? old = user.Focused;
         if (old == node)
         {
             return;
@@ -548,7 +548,7 @@ public sealed partial class UiInput
             return;
         }
         // Memory stays within the node's own tree: focusing a popup's item never overwrites what its owner's scopes remember.
-        for (Node scope = ScopeOf(node); ; scope = ScopeOf(scope))
+        for (UiNode scope = ScopeOf(node); ; scope = ScopeOf(scope))
         {
             user.Remembered[scope] = node;
             if (scope.Parent == null)
@@ -557,10 +557,10 @@ public sealed partial class UiInput
             }
         }
         // Where to come back to: the node's scopes inside out, then, from popup content, its opener and the opener's scopes.
-        Node? place = node;
+        UiNode? place = node;
         while (place != null)
         {
-            Node scope = ScopeOf(place);
+            UiNode scope = ScopeOf(place);
             user.FocusTrail.Add((scope, false));
             if (scope.Parent != null)
             {
@@ -588,7 +588,7 @@ public sealed partial class UiInput
     }
 
     // Whether any user focuses node with focus visible, so its look draws its focus ring.
-    internal bool ShowsFocus(Node node)
+    internal bool ShowsFocus(UiNode node)
     {
         foreach (UiUser user in users)
         {
@@ -603,7 +603,7 @@ public sealed partial class UiInput
     // The invariant on held Accepts, settled at the end of every call: a node is pressed by Accept while a user holds an Accept whose press its behaviour took and it could still hear it (placed, enabled, not inert).
     private void EnsureAcceptPressed()
     {
-        HashSet<Node> held = acceptSpare;
+        HashSet<UiNode> held = acceptSpare;
         held.Clear();
         foreach (UiUser user in users)
         {
@@ -619,7 +619,7 @@ public sealed partial class UiInput
                 }
             }
         }
-        foreach (Node node in acceptPressed)
+        foreach (UiNode node in acceptPressed)
         {
             if (!held.Contains(node))
             {
@@ -627,7 +627,7 @@ public sealed partial class UiInput
                 node.InputStateChanged();
             }
         }
-        foreach (Node node in held)
+        foreach (UiNode node in held)
         {
             if (!node.AcceptHeld)
             {
@@ -639,34 +639,34 @@ public sealed partial class UiInput
         acceptPressed = held;
     }
 
-    private void AddAcceptHolder(NavOwner owner, HashSet<Node> held)
+    private void AddAcceptHolder(NavOwner owner, HashSet<UiNode> held)
     {
-        if (owner.Action == NavAction.Accept && owner.Behavior != null && owner.Node is Node node && Reachable(node))
+        if (owner.Action == NavAction.Accept && owner.Behavior != null && owner.Node is UiNode node && Reachable(node))
         {
             held.Add(node);
         }
     }
 
-    private static void RepaintFocusChain(Node? node)
+    private static void RepaintFocusChain(UiNode? node)
     {
-        for (Node? walk = node; walk != null; walk = walk.InputParent)
+        for (UiNode? walk = node; walk != null; walk = walk.InputParent)
         {
             walk.InputStateChanged();
         }
     }
 
     // Asks every layout above the node to bring it into view, each told where it will be after the ones inside it moved their content.
-    private static void Reveal(Node node)
+    private static void Reveal(UiNode node)
     {
         Reveal(node, new Rect2F(Vector2F.Zero, node.Size));
     }
 
     // The same for a rect inside the node (a text field's caret), in its own units from its top-left. The rect is carried in the root's units, and each layout sees it in its own node's.
-    internal static void Reveal(Node node, Rect2F local)
+    internal static void Reveal(UiNode node, Rect2F local)
     {
         (Vector2F at, float unit) = node.Frame();
         Rect2F rect = new Rect2F(at + local.Min * unit, at + local.Max * unit);
-        for (Node? ancestor = node.Parent; ancestor != null; ancestor = ancestor.Parent)
+        for (UiNode? ancestor = node.Parent; ancestor != null; ancestor = ancestor.Parent)
         {
             if (ancestor.Layout == null)
             {
@@ -722,8 +722,8 @@ public sealed partial class UiInput
             }
             return;
         }
-        Node? top = TopNavigationScope(AllTops());
-        foreach (Node node in path.Nodes)
+        UiNode? top = TopNavigationScope(AllTops());
+        foreach (UiNode node in path.Nodes)
         {
             if (node.Focusable == Focusable.NavigationAndPress && CanFocus(node) && (top == null || !Below(node, top)))
             {
@@ -736,15 +736,15 @@ public sealed partial class UiInput
     // The invariant, at every step: a focused node that can't hold focus gives way to the nearest place it can come back to (its scopes' remembered nodes, defaults and first focusables, inside out, then a popup's opener); and the topmost navigation scope with anything focusable holds each user's focus, unless it is in something above that scope.
     private void EnsureFocus()
     {
-        List<Node> tops = AllTops();
-        Node? topScope = TopNavigationScope(tops);
+        List<UiNode> tops = AllTops();
+        UiNode? topScope = TopNavigationScope(tops);
         foreach (UiUser user in users)
         {
             PruneRemembered(user);
             if (user.Focused != null && !CanFocus(user.Focused))
             {
-                Node? back = null;
-                foreach ((Node place, bool opener) in user.FocusTrail)
+                UiNode? back = null;
+                foreach ((UiNode place, bool opener) in user.FocusTrail)
                 {
                     if (opener)
                     {
@@ -765,7 +765,7 @@ public sealed partial class UiInput
             {
                 continue;
             }
-            Node? focused = user.Focused;
+            UiNode? focused = user.Focused;
             if (focused != null && tops.IndexOf(TopOf(focused)) >= tops.IndexOf(topScope))
             {
                 continue;
@@ -775,13 +775,13 @@ public sealed partial class UiInput
     }
 
     // Where focus goes on entering or coming back to a scope: what it last held there, its default, its first focusable.
-    private Node? Restore(UiUser user, Node scope)
+    private UiNode? Restore(UiUser user, UiNode scope)
     {
-        if (user.Remembered.TryGetValue(scope, out Node? remembered) && CanFocus(remembered) && remembered.IsPlaced && Contains(scope, remembered))
+        if (user.Remembered.TryGetValue(scope, out UiNode? remembered) && CanFocus(remembered) && remembered.IsPlaced && Contains(scope, remembered))
         {
             return remembered;
         }
-        if (scope.DefaultFocus is Node fallback)
+        if (scope.DefaultFocus is UiNode fallback)
         {
             if (!Contains(scope, fallback))
             {
@@ -798,17 +798,17 @@ public sealed partial class UiInput
     // Closed popups and dropped subtrees: their memory goes, so it holds nothing alive.
     private static void PruneRemembered(UiUser user)
     {
-        List<Node>? gone = null;
-        foreach (Node scope in user.Remembered.Keys)
+        List<UiNode>? gone = null;
+        foreach (UiNode scope in user.Remembered.Keys)
         {
             if (TopOf(scope).RootInfo == null)
             {
-                (gone ??= new List<Node>()).Add(scope);
+                (gone ??= new List<UiNode>()).Add(scope);
             }
         }
         if (gone != null)
         {
-            foreach (Node scope in gone)
+            foreach (UiNode scope in gone)
             {
                 user.Remembered.Remove(scope);
             }
@@ -816,11 +816,11 @@ public sealed partial class UiInput
     }
 
     // The topmost navigation scope with anything focusable: a layer root with navigation, or modal popup content.
-    private Node? TopNavigationScope(List<Node> tops)
+    private UiNode? TopNavigationScope(List<UiNode> tops)
     {
         for (int index = tops.Count - 1; index >= 0; index--)
         {
-            Node top = tops[index];
+            UiNode top = tops[index];
             if (IsNavigableTop(top) && top.IsPlaced && !IsInert(top) && FirstFocusable(top) != null)
             {
                 return top;
@@ -830,11 +830,11 @@ public sealed partial class UiInput
     }
 
     // The topmost navigation scope, focusable or not: where keys go with nothing focused.
-    private Node? TopNavigationRoot(List<Node> tops)
+    private UiNode? TopNavigationRoot(List<UiNode> tops)
     {
         for (int index = tops.Count - 1; index >= 0; index--)
         {
-            Node top = tops[index];
+            UiNode top = tops[index];
             if (IsNavigableTop(top) && top.IsPlaced && !IsInert(top))
             {
                 return top;
@@ -843,20 +843,20 @@ public sealed partial class UiInput
         return null;
     }
 
-    private bool Below(Node node, Node topScope)
+    private bool Below(UiNode node, UiNode topScope)
     {
-        List<Node> tops = AllTops();
+        List<UiNode> tops = AllTops();
         return tops.IndexOf(TopOf(node)) < tops.IndexOf(topScope);
     }
 
-    private List<Node> AllTops()
+    private List<UiNode> AllTops()
     {
-        List<Node> tops = new List<Node>();
+        List<UiNode> tops = new List<UiNode>();
         foreach (UiSurface surface in surfaces)
         {
             foreach (UiRoot root in surface.RootList)
             {
-                foreach (Node top in root.TopsInOrder())
+                foreach (UiNode top in root.TopsInOrder())
                 {
                     // A tooltip is no place for focus or keys to go.
                     if (top.RootInfo?.Popup?.Transient != true)
@@ -869,9 +869,9 @@ public sealed partial class UiInput
         return tops;
     }
 
-    private static Node TopOf(Node node)
+    private static UiNode TopOf(UiNode node)
     {
-        Node walk = node;
+        UiNode walk = node;
         while (walk.Parent != null)
         {
             walk = walk.Parent;
@@ -880,7 +880,7 @@ public sealed partial class UiInput
     }
 
     // A layer root whose layer has navigation, or popup content in such a layer or marked modal.
-    private static bool IsNavigableTop(Node top)
+    private static bool IsNavigableTop(UiNode top)
     {
         RootInfo? info = top.RootInfo;
         if (info == null)
@@ -890,33 +890,33 @@ public sealed partial class UiInput
         return info.Layer.Navigation || (info.Popup != null && top.Modal);
     }
 
-    private static bool IsNavigable(Node node)
+    private static bool IsNavigable(UiNode node)
     {
         return IsNavigableTop(TopOf(node));
     }
 
     // A node that can hold focus right now: focusable, in a tree attached here, enabled and clear of any modal. It needn't be placed (a node made this frame); navigation only goes to placed ones.
-    private bool CanFocus(Node node)
+    private bool CanFocus(UiNode node)
     {
         return node.Focusable != Focusable.None && TopOf(node).RootInfo != null && rootSurfaces.ContainsKey(node.Root!) && node.IsEnabled && !IsInert(node);
     }
 
     // The placed focusable nodes inside a scope, in tree order (popups opened from inside it are scopes of their own).
-    private List<Node> FocusablesIn(Node scope)
+    private List<UiNode> FocusablesIn(UiNode scope)
     {
-        List<Node> found = new List<Node>();
+        List<UiNode> found = new List<UiNode>();
         Collect(scope, found, firstOnly: false);
         return found;
     }
 
-    private Node? FirstFocusable(Node scope)
+    private UiNode? FirstFocusable(UiNode scope)
     {
-        List<Node> found = new List<Node>();
+        List<UiNode> found = new List<UiNode>();
         Collect(scope, found, firstOnly: true);
         return found.Count > 0 ? found[0] : null;
     }
 
-    private void Collect(Node node, List<Node> found, bool firstOnly)
+    private void Collect(UiNode node, List<UiNode> found, bool firstOnly)
     {
         if (!node.IsPlacedSelf || (firstOnly && found.Count > 0))
         {
@@ -926,16 +926,16 @@ public sealed partial class UiInput
         {
             found.Add(node);
         }
-        foreach (Node child in node.ChildrenInPaintOrder)
+        foreach (UiNode child in node.ChildrenInPaintOrder)
         {
             Collect(child, found, firstOnly);
         }
     }
 
     // The scope a node's focus moves within: its nearest scope ancestor, or its top (a layer root or popup content).
-    private static Node ScopeOf(Node node)
+    private static UiNode ScopeOf(UiNode node)
     {
-        for (Node? walk = node.Parent; walk != null; walk = walk.Parent)
+        for (UiNode? walk = node.Parent; walk != null; walk = walk.Parent)
         {
             if (walk.FocusScope || walk.Parent == null)
             {
@@ -946,7 +946,7 @@ public sealed partial class UiInput
     }
 
     // The scope around a scope, for navigation leaving it: a popup's is its owner's, a layer root has none.
-    private static Node? EnclosingScope(Node scope)
+    private static UiNode? EnclosingScope(UiNode scope)
     {
         if (scope.Parent != null)
         {
@@ -979,7 +979,7 @@ public sealed partial class UiInput
     // Who took a key's press: a behaviour, a navigation action it became, the game, or a modal.
     internal sealed class KeyOwner
     {
-        private KeyOwner(InputResult result, Node? node, InputBehavior? behavior, NavOwner? nav)
+        private KeyOwner(InputResult result, UiNode? node, InputBehavior? behavior, NavOwner? nav)
         {
             Result = result;
             Node = node;
@@ -1005,13 +1005,13 @@ public sealed partial class UiInput
 
         public InputResult Result { get; }
 
-        public Node? Node { get; }
+        public UiNode? Node { get; }
 
         public InputBehavior? Behavior { get; }
 
         public NavOwner? Nav { get; }
 
-        public static KeyOwner Of(Node node, InputBehavior behavior)
+        public static KeyOwner Of(UiNode node, InputBehavior behavior)
         {
             return new KeyOwner(InputResult.Used, node, behavior, null);
         }
@@ -1025,7 +1025,7 @@ public sealed partial class UiInput
     // Who took a navigation action's press: a behaviour, the default focus move, the game, or a modal.
     internal sealed class NavOwner
     {
-        private NavOwner(InputResult result, NavAction? action, Node? node, InputBehavior? behavior, bool movesFocus)
+        private NavOwner(InputResult result, NavAction? action, UiNode? node, InputBehavior? behavior, bool movesFocus)
         {
             Result = result;
             Action = action;
@@ -1054,13 +1054,13 @@ public sealed partial class UiInput
 
         public NavAction? Action { get; }
 
-        public Node? Node { get; }
+        public UiNode? Node { get; }
 
         public InputBehavior? Behavior { get; }
 
         public bool MovesFocus { get; }
 
-        public static NavOwner Of(Node node, InputBehavior behavior, NavAction action)
+        public static NavOwner Of(UiNode node, InputBehavior behavior, NavAction action)
         {
             return new NavOwner(InputResult.Used, action, node, behavior, false);
         }

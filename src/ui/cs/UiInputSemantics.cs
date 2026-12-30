@@ -32,7 +32,7 @@ public sealed partial class UiInput
         return role is SemanticRole.Button or SemanticRole.CheckBox or SemanticRole.Switch or SemanticRole.RadioButton or SemanticRole.Tab or SemanticRole.MenuItem or SemanticRole.ListItem;
     }
 
-    /// <summary>The semantics of everything on <paramref name="surface"/>, as of now: each attached root's nodes in attach order under one <see cref="SemanticRole.Window"/> node. A node is in it if it has semantics (its own <see cref="Node.Semantics"/> or its layout's <see cref="Layout.Describe"/>) or is focusable; other nodes are passed over and their children taken up by the nearest node that is in it. Unplaced nodes and anything under a modal are left out, and a popup sits right after the node that owns it, among that node's siblings, so it neither takes its owner's role as presentational nor sits inside its clip. Call between frames, after layout, as for drawing.</summary>
+    /// <summary>The semantics of everything on <paramref name="surface"/>, as of now: each attached root's nodes in attach order under one <see cref="SemanticRole.Window"/> node. A node is in it if it has semantics (its own <see cref="UiNode.Semantics"/> or its layout's <see cref="Layout.Describe"/>) or is focusable; other nodes are passed over and their children taken up by the nearest node that is in it. Unplaced nodes and anything under a modal are left out, and a popup sits right after the node that owns it, among that node's siblings, so it neither takes its owner's role as presentational nor sits inside its clip. Call between frames, after layout, as for drawing.</summary>
     public SemanticTree SemanticsOf(UiSurface surface)
     {
         ArgumentNullException.ThrowIfNull(surface);
@@ -45,17 +45,17 @@ public sealed partial class UiInput
         modalities.Clear();
         SemanticNode window = new SemanticNode(null, null) { Role = SemanticRole.Window };
         SemanticTree tree = new SemanticTree(window);
-        Dictionary<Node, List<Node>> popups = new Dictionary<Node, List<Node>>();
-        List<Node> layerRoots = new List<Node>();
+        Dictionary<UiNode, List<UiNode>> popups = new Dictionary<UiNode, List<UiNode>>();
+        List<UiNode> layerRoots = new List<UiNode>();
         foreach (UiRoot root in surface.RootList)
         {
-            foreach (Node top in root.TopsInOrder())
+            foreach (UiNode top in root.TopsInOrder())
             {
                 if (top.RootInfo?.Popup is Popup popup)
                 {
-                    if (!popups.TryGetValue(popup.Owner, out List<Node>? owned))
+                    if (!popups.TryGetValue(popup.Owner, out List<UiNode>? owned))
                     {
-                        owned = new List<Node>();
+                        owned = new List<UiNode>();
                         popups[popup.Owner] = owned;
                     }
                     owned.Add(top);
@@ -67,7 +67,7 @@ public sealed partial class UiInput
             }
         }
         Rect2F? bounds = null;
-        foreach (Node top in layerRoots)
+        foreach (UiNode top in layerRoots)
         {
             if (top.IsPlacedSelf)
             {
@@ -84,7 +84,7 @@ public sealed partial class UiInput
     }
 
     // One node and what's beneath it: the node joins the tree if it has semantics or is focusable, else its children go to `parent`. Under a presentational role only focusable nodes join.
-    private void Describe(Node node, SemanticNode parent, Dictionary<Node, List<Node>> popups, bool presentational, SemanticTree tree)
+    private void Describe(UiNode node, SemanticNode parent, Dictionary<UiNode, List<UiNode>> popups, bool presentational, SemanticTree tree)
     {
         // A tooltip's box is left out: its text is the described node's description.
         if (!node.IsPlacedSelf || node.RootInfo?.Popup?.Transient == true)
@@ -112,21 +112,21 @@ public sealed partial class UiInput
             // A clip on a node left out still clips what's beneath it; the nearest node in the tree carries it.
             parent.ClipsChildren = true;
         }
-        foreach (Node child in node.ChildrenInPaintOrder)
+        foreach (UiNode child in node.ChildrenInPaintOrder)
         {
             Describe(child, container, popups, childrenPresentational, tree);
         }
-        if (popups.TryGetValue(node, out List<Node>? owned))
+        if (popups.TryGetValue(node, out List<UiNode>? owned))
         {
             // A popup is a place of its own, beside its owner: a button's menu isn't the button's presentational content, nor clipped by the list the button scrolls in.
-            foreach (Node content in owned)
+            foreach (UiNode content in owned)
             {
                 Describe(content, parent, popups, presentational: false, tree);
             }
         }
     }
 
-    private static Semantics? MergedSemantics(Node node)
+    private static Semantics? MergedSemantics(UiNode node)
     {
         Semantics? described = node.Layout?.Describe();
         Semantics? merged = node.Semantics != null ? node.Semantics.Over(described) : described;
@@ -137,7 +137,7 @@ public sealed partial class UiInput
         return merged;
     }
 
-    private SemanticNode Described(Node node, SemanticNode parent, Semantics? merged)
+    private SemanticNode Described(UiNode node, SemanticNode parent, Semantics? merged)
     {
         SemanticRole role = merged?.Role ?? SemanticRole.Group;
         bool disabled = !node.IsEnabled;
@@ -188,7 +188,7 @@ public sealed partial class UiInput
     }
 
     // The text a node's descendants show, for a name from content: a labelled descendant gives its label, a text its text, anything else what it holds. A focusable descendant is a control of its own (a tab's close button), so it gives nothing.
-    private static string ContentText(Node node, Semantics? merged)
+    private static string ContentText(UiNode node, Semantics? merged)
     {
         List<string> parts = new List<string>();
         // A node's own text comes first: a text given the role of a button is named by what it says.
@@ -196,14 +196,14 @@ public sealed partial class UiInput
         {
             parts.Add(own.Value);
         }
-        foreach (Node child in node.ChildrenInPaintOrder)
+        foreach (UiNode child in node.ChildrenInPaintOrder)
         {
             CollectText(child, parts);
         }
         return string.Join(" ", parts);
     }
 
-    private static void CollectText(Node node, List<string> parts)
+    private static void CollectText(UiNode node, List<string> parts)
     {
         if (!node.IsPlacedSelf || node.Focusable != Focusable.None)
         {
@@ -226,16 +226,16 @@ public sealed partial class UiInput
             }
             return;
         }
-        foreach (Node child in node.ChildrenInPaintOrder)
+        foreach (UiNode child in node.ChildrenInPaintOrder)
         {
             CollectText(child, parts);
         }
     }
 
     // Whether Previous, or Next, would find nowhere to go: nothing to navigate, or focus on the first, or last, focusable of the topmost navigation scope, whose edge doesn't wrap. Accepted limitation: nested scopes that wrap or stop inside it, and bindings that put Next on another key, aren't seen.
-    private (bool First, bool Last) AtScopeEdges(Node? focused)
+    private (bool First, bool Last) AtScopeEdges(UiNode? focused)
     {
-        Node? top = TopNavigationScope(AllTops());
+        UiNode? top = TopNavigationScope(AllTops());
         if (top == null)
         {
             return (true, true);
@@ -244,12 +244,12 @@ public sealed partial class UiInput
         {
             return (false, false);
         }
-        List<Node> focusables = FocusablesIn(top);
+        List<UiNode> focusables = FocusablesIn(top);
         return (focusables.Count > 0 && focusables[0] == focused, focusables.Count > 0 && focusables[^1] == focused);
     }
 
     /// <summary>Does what assistive tech asks of <paramref name="node"/>, as the primary user: what a platform reports, and what tests use to act as a screen reader would. Focus moves focus there (<see cref="FocusCause.Assistive"/>); ScrollIntoView scrolls it into view; Click is Accept, focusing the node first if it can take focus, then pressed and released on the way Accept goes from a focused node, so a handler on an ancestor hears it, without disturbing a key the user holds; the rest go to the node's behaviours (<see cref="InputBehavior.Assist"/>), with <paramref name="number"/> or <paramref name="text"/> for SetValue. A request for a node that has gone, been disabled or gone under a modal is dropped, since assistive tech acts on a tree a frame old.</summary>
-    public void Perform(Node node, SemanticAction action, double? number = null, string? text = null)
+    public void Perform(UiNode node, SemanticAction action, double? number = null, string? text = null)
     {
         ArgumentNullException.ThrowIfNull(node);
         if (!Enum.IsDefined(action))
@@ -289,13 +289,13 @@ public sealed partial class UiInput
     }
 
     // Focus where it can go; a node that can't take it (not focusable, or under the navigation scope holding focus) is acted on without it.
-    private void AssistFocus(UiUser user, Node node)
+    private void AssistFocus(UiUser user, UiNode node)
     {
         if (!CanFocus(node))
         {
             return;
         }
-        Node? top = TopNavigationScope(AllTops());
+        UiNode? top = TopNavigationScope(AllTops());
         if (top != null && Below(node, top))
         {
             return;
@@ -304,10 +304,10 @@ public sealed partial class UiInput
     }
 
     // Accept, pressed then released, from `node` as if it were focused: previews from the outside in, then up from the node. Neither press nor release goes through the key-ownership tables, so a key the user holds keeps its owner.
-    private void AssistClick(UiUser user, Node node)
+    private void AssistClick(UiUser user, UiNode node)
     {
-        List<Node> path = new List<Node>();
-        for (Node? walk = node; walk != null && !IsInert(walk); walk = walk.InputParent)
+        List<UiNode> path = new List<UiNode>();
+        for (UiNode? walk = node; walk != null && !IsInert(walk); walk = walk.InputParent)
         {
             path.Add(walk);
         }

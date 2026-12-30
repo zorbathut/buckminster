@@ -10,12 +10,12 @@ namespace Buckminster.Ui;
 /// <para>A layout's settable properties go through <see cref="Set{T}"/> or <see cref="Change"/>, so a change is checked against the rules above before it applies, and marks the node.</para></remarks>
 public abstract class Layout
 {
-    internal Node? Owner { get; set; }
+    internal UiNode? Owner { get; set; }
 
-    /// <summary>The type of per-child parameters this layout reads from its children (<see cref="Node.LayoutParams"/>), or null if it reads none. A child carrying parameters of any other type is refused when they are set or it is added, so this must not change while the layout is on a node, and nor may what <see cref="ValidateChildParams"/> accepts.</summary>
+    /// <summary>The type of per-child parameters this layout reads from its children (<see cref="UiNode.LayoutParams"/>), or null if it reads none. A child carrying parameters of any other type is refused when they are set or it is added, so this must not change while the layout is on a node, and nor may what <see cref="ValidateChildParams"/> accepts.</summary>
     public abstract Type? ParamsType { get; }
 
-    /// <summary>The slots its node keeps children in (<see cref="Node.ChildrenIn"/>), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.</summary>
+    /// <summary>The slots its node keeps children in (<see cref="UiNode.ChildrenIn"/>), in the order they paint and navigate; none, the default, for a layout that takes no children. Read once, when the layout is set on its node, so it must not change; names must be unique.</summary>
     public virtual IReadOnlyList<Slot> Slots
     {
         get
@@ -42,7 +42,7 @@ public abstract class Layout
     /// <summary>Places every child within a content box of <paramref name="size"/>, in logical coordinates (inline start, block start).</summary>
     public abstract void Arrange(ArrangeContext context, Vector2F size);
 
-    /// <summary>Whether the node's children are clipped to its rectangle when drawn, whatever <see cref="Node.ClipChildren"/> says. Scroll viewports clip.</summary>
+    /// <summary>Whether the node's children are clipped to its rectangle when drawn, whatever <see cref="UiNode.ClipChildren"/> says. Scroll viewports clip.</summary>
     public virtual bool ClipsChildren
     {
         get
@@ -60,7 +60,7 @@ public abstract class Layout
         }
     }
 
-    /// <summary>The layout's own input behaviour (a scroll view's wheel and drag), which runs before the node's <see cref="Node.Behaviors"/>; null for none, the default. Read once, when the layout is set on its node.</summary>
+    /// <summary>The layout's own input behaviour (a scroll view's wheel and drag), which runs before the node's <see cref="UiNode.Behaviors"/>; null for none, the default. Read once, when the layout is set on its node.</summary>
     public virtual InputBehavior? Behavior
     {
         get
@@ -75,7 +75,7 @@ public abstract class Layout
         return Vector2F.Zero;
     }
 
-    /// <summary>What the node is to assistive tech, from what the layout knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own <see cref="Node.Semantics"/> overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.</summary>
+    /// <summary>What the node is to assistive tech, from what the layout knows (a text's text, a field's value and selection), read each time the semantics tree is built; the node's own <see cref="UiNode.Semantics"/> overrides it field by field. Null, the default, for nothing. Like measure it must change nothing.</summary>
     public virtual Semantics? Describe()
     {
         return null;
@@ -93,7 +93,7 @@ public abstract class Layout
     }
 
     /// <summary>Checks <paramref name="child"/>'s parameters when they are set on an attached child, when a child carrying some is attached, and when this layout is about to be set on a node that has children (before it is the node's, so it mustn't rely on its node then); throw to refuse it. The default accepts anything.</summary>
-    protected internal virtual void ValidateChildParams(Node child, ILayoutParams parameters)
+    protected internal virtual void ValidateChildParams(UiNode child, ILayoutParams parameters)
     {
     }
 
@@ -119,12 +119,12 @@ public abstract class Layout
     }
 }
 
-/// <summary>Marks a type as per-child parameters for a particular container, carried on the child as <see cref="Node.LayoutParams"/>. Parameters are compared by value, so they should be immutable records.</summary>
+/// <summary>Marks a type as per-child parameters for a particular container, carried on the child as <see cref="UiNode.LayoutParams"/>. Parameters are compared by value, so they should be immutable records.</summary>
 public interface ILayoutParams
 {
 }
 
-/// <summary>A value that a node takes from its nearest ancestor that sets it, such as <see cref="Node.Direction"/>; popup content inherits through its owner. Changing it marks every node that inherits it with <see cref="Invalidation"/>.</summary>
+/// <summary>A value that a node takes from its nearest ancestor that sets it, such as <see cref="UiNode.Direction"/>; popup content inherits through its owner. Changing it marks every node that inherits it with <see cref="Invalidation"/>.</summary>
 public sealed class InheritedProperty<T>
 {
     /// <summary>Declares an inherited value: <paramref name="name"/> appears in errors, <paramref name="defaultValue"/> applies where no ancestor sets it.</summary>

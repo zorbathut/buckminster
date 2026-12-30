@@ -10,16 +10,16 @@ namespace Buckminster.Tests;
 public class UiUpdateTests : UiInputFixture
 {
     // A root at `scale` whose layer stacks fixed-size boxes left to right.
-    private static (UiRoot Root, Node Row) Rig(float scale = 1)
+    private static (UiRoot Root, UiNode Row) Rig(float scale = 1)
     {
         UiRoot root = new UiRoot(new Vector2F(400, 100), scale, null, new Theme());
-        Node row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
         return (root, row);
     }
 
-    private static Node Box(Node parent, float width, float height)
+    private static UiNode Box(UiNode parent, float width, float height)
     {
-        Node node = UiTest.Add(parent, null);
+        UiNode node = UiTest.Add(parent, null);
         node.Width = SizeSpec.Fixed(width);
         node.Height = SizeSpec.Fixed(height);
         return node;
@@ -28,9 +28,9 @@ public class UiUpdateTests : UiInputFixture
     [Test]
     public void SizeObserver_FiresOnFirstLayoutAndWhenItsRoundedPixelSizeChanges_NotOnAMove()
     {
-        (UiRoot root, Node row) = Rig(scale: 2);
-        Node before = Box(row, 10, 10);
-        Node node = Box(row, 20, 10);
+        (UiRoot root, UiNode row) = Rig(scale: 2);
+        UiNode before = Box(row, 10, 10);
+        UiNode node = Box(row, 20, 10);
         List<SizeChange> heard = new List<SizeChange>();
         node.SizeChanged = change => heard.Add(change);
         root.Update();
@@ -49,8 +49,8 @@ public class UiUpdateTests : UiInputFixture
     [Test]
     public void SizeObserver_ReassigningKeepsWhatWasDelivered_ButSettingFromNullStartsOver()
     {
-        (UiRoot root, Node row) = Rig();
-        Node node = Box(row, 20, 10);
+        (UiRoot root, UiNode row) = Rig();
+        UiNode node = Box(row, 20, 10);
         int calls = 0;
         node.SizeChanged = change => calls++;
         root.Update();
@@ -67,9 +67,9 @@ public class UiUpdateTests : UiInputFixture
     [Test]
     public void SizeObserver_WritesAreLaidOutInTheSameUpdate()
     {
-        (UiRoot root, Node row) = Rig();
-        Node watched = Box(row, 50, 10);
-        Node follower = Box(row, 10, 10);
+        (UiRoot root, UiNode row) = Rig();
+        UiNode watched = Box(row, 50, 10);
+        UiNode follower = Box(row, 10, 10);
         watched.SizeChanged = change => follower.Width = SizeSpec.Fixed(change.Current.X * 2);
         root.Update();
         Assert.That(follower.Bounds.Size.X, Is.EqualTo(100));
@@ -78,10 +78,10 @@ public class UiUpdateTests : UiInputFixture
     [Test]
     public void Rebuild_RequestedByAnObserver_RunsInTheSameUpdate()
     {
-        (UiRoot root, Node row) = Rig();
-        Node watched = Box(row, 50, 10);
+        (UiRoot root, UiNode row) = Rig();
+        UiNode watched = Box(row, 50, 10);
         bool wide = false;
-        Node? added = null;
+        UiNode? added = null;
         root.Rebuild = () =>
         {
             if (wide && added == null)
@@ -133,8 +133,8 @@ public class UiUpdateTests : UiInputFixture
     [Test]
     public void Update_ThatNeverSettles_ReportsOnceAndFinishes()
     {
-        (UiRoot root, Node row) = Rig();
-        Node node = Box(row, 20, 10);
+        (UiRoot root, UiNode row) = Rig();
+        UiNode node = Box(row, 20, 10);
         int calls = 0;
         node.SizeChanged = change =>
         {
@@ -149,9 +149,9 @@ public class UiUpdateTests : UiInputFixture
     [Test]
     public void SizeObserver_ThatThrows_IsReportedAndTheOthersStillHear()
     {
-        (UiRoot root, Node row) = Rig();
-        Node first = Box(row, 20, 10);
-        Node second = Box(row, 30, 10);
+        (UiRoot root, UiNode row) = Rig();
+        UiNode first = Box(row, 20, 10);
+        UiNode second = Box(row, 30, 10);
         bool heard = false;
         first.SizeChanged = change => throw new InvalidOperationException("observer boom");
         second.SizeChanged = change => heard = true;
@@ -163,13 +163,13 @@ public class UiUpdateTests : UiInputFixture
     [Test]
     public void SizeObserver_OpeningAPopup_IsLaidOutInTheSameUpdate()
     {
-        (UiRoot root, Node row) = Rig();
+        (UiRoot root, UiNode row) = Rig();
         Layer popups = root.AddLayer("popups");
-        Node anchor = Box(row, 20, 10);
-        Node menu = new Node();
+        UiNode anchor = Box(row, 20, 10);
+        UiNode menu = new UiNode();
         menu.Width = SizeSpec.Fixed(40);
         menu.Height = SizeSpec.Fixed(40);
-        Node submenu = new Node();
+        UiNode submenu = new UiNode();
         submenu.Width = SizeSpec.Fixed(30);
         submenu.Height = SizeSpec.Fixed(30);
         popups.Open(menu, anchor, new Placement(anchor, PlacementSide.Bottom, Align.Start, Vector2F.Zero, true, true));
@@ -181,8 +181,8 @@ public class UiUpdateTests : UiInputFixture
     [Test]
     public void LayoutAndPaint_NeverRunObserversOrRebuilds()
     {
-        (UiRoot root, Node row) = Rig();
-        Node node = Box(row, 20, 10);
+        (UiRoot root, UiNode row) = Rig();
+        UiNode node = Box(row, 20, 10);
         int calls = 0;
         node.SizeChanged = change => calls++;
         root.Rebuild = () => calls++;
@@ -195,19 +195,19 @@ public class UiUpdateTests : UiInputFixture
     [Test]
     public void Update_IsRefusedFromARebuildAnObserverOrAnInputCall()
     {
-        (UiRoot root, Node row) = Rig();
+        (UiRoot root, UiNode row) = Rig();
         root.Rebuild = () => root.Update();
         root.RequestRebuild();
         Assert.Throws<InvalidOperationException>(() => root.Update());
 
         root.Rebuild = null;
-        Node node = Box(row, 20, 10);
+        UiNode node = Box(row, 20, 10);
         node.SizeChanged = change => root.Update();
         Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("size observer threw") && record.Message.Contains("from inside Update"));
         root.Update();
 
         UiInputRig rig = new UiInputRig();
-        Node target = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode target = rig.Box(rig.Page, 0, 0, 50, 50);
         target.Behaviors.Add(new InputSlots { Pressed = press => rig.Root.Update() });
         rig.Root.Update();
         Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("from inside an input call"));

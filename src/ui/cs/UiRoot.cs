@@ -16,8 +16,8 @@ public sealed class UiRoot
     private bool rebuilding;
     private bool rebuildNextFrame;
     // Update's scratch, kept so a frame step allocates no lists.
-    private readonly List<Node> updateTops = new List<Node>();
-    private readonly List<Node> updateCalled = new List<Node>();
+    private readonly List<UiNode> updateTops = new List<UiNode>();
+    private readonly List<UiNode> updateCalled = new List<UiNode>();
     private Vector2F surfaceSize;
     private float scale;
     private Vector2I origin;
@@ -34,7 +34,7 @@ public sealed class UiRoot
     internal UiInput? Input { get; set; }
 
     // A measure frame has neither an arrange context nor Paint set.
-    private readonly record struct Frame(Node Node, ArrangeContext? Arrange, bool Paint);
+    private readonly record struct Frame(UiNode Node, ArrangeContext? Arrange, bool Paint);
 
     /// <summary>Creates an empty tree for a surface of <paramref name="surfaceSize"/> logical units, at <paramref name="scale"/> physical pixels per logical unit, setting text in <paramref name="fonts"/> (null for a tree that shows no text) and showing <paramref name="theme"/>'s looks.</summary>
     public UiRoot(Vector2F surfaceSize, float scale, FontLibrary? fonts, Theme theme)
@@ -75,7 +75,7 @@ public sealed class UiRoot
                 families.Clear();
                 throw;
             }
-            foreach (Node top in TopsInOrder())
+            foreach (UiNode top in TopsInOrder())
             {
                 top.ThemeChanged();
             }
@@ -119,7 +119,7 @@ public sealed class UiRoot
         return style.Family == null ? fonts.Default : FamilyOf(style.Family, "a text style");
     }
 
-    /// <summary>The looks nodes take when they name none of their own (<see cref="Node.StyleSlot"/>), and the text style at the top of every chain. Assigning a theme checks every style it holds, refusing one that fails; a different theme lays out and repaints the whole tree.</summary>
+    /// <summary>The looks nodes take when they name none of their own (<see cref="UiNode.StyleSlot"/>), and the text style at the top of every chain. Assigning a theme checks every style it holds, refusing one that fails; a different theme lays out and repaints the whole tree.</summary>
     public Theme Theme
     {
         get
@@ -135,7 +135,7 @@ public sealed class UiRoot
             CheckIdle(nameof(Theme));
             value.Validate(this);
             theme = value;
-            foreach (Node top in TopsInOrder())
+            foreach (UiNode top in TopsInOrder())
             {
                 top.ThemeChanged();
             }
@@ -161,7 +161,7 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>The surface pixel where the root's top-left lands, zero by default: a root can sit anywhere in its surface, such as letterboxed in a window. The root's own geometry (<see cref="Node.AbsoluteRect"/>, <see cref="SafeArea"/>) is measured from it; what crosses to the surface (drawing, hits, the text input's caret, assistive tech's bounds) lands past it.</summary>
+    /// <summary>The surface pixel where the root's top-left lands, zero by default: a root can sit anywhere in its surface, such as letterboxed in a window. The root's own geometry (<see cref="UiNode.AbsoluteRect"/>, <see cref="SafeArea"/>) is measured from it; what crosses to the surface (drawing, hits, the text input's caret, assistive tech's bounds) lands past it.</summary>
     public Vector2I Origin
     {
         get
@@ -189,7 +189,7 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>Physical pixels per logical unit, used by <see cref="Node.SnappedRect"/> and when drawing. Layout itself doesn't depend on it; a change repaints every node at the next <see cref="Paint"/>.</summary>
+    /// <summary>Physical pixels per logical unit, used by <see cref="UiNode.SnappedRect"/> and when drawing. Layout itself doesn't depend on it; a change repaints every node at the next <see cref="Paint"/>.</summary>
     public float Scale
     {
         get
@@ -240,7 +240,7 @@ public sealed class UiRoot
     }
 
     /// <summary>Makes <paramref name="node"/> and its subtree this tree's, for life, without adding it anywhere: from then on it shows this root's theme, and a style naming a font family this root lacks is refused as it's set. Adding a node, or opening it as a popup, does this itself. A subtree holding a node of another root, or a style this root can't show, is refused, joining none of it. A node already this tree's stays as it is.</summary>
-    public void Join(Node node)
+    public void Join(UiNode node)
     {
         CheckNotMeasuring("Join");
         node.CheckJoin(this);
@@ -285,7 +285,7 @@ public sealed class UiRoot
         rebuildRequested = true;
     }
 
-    /// <summary>The frame step: runs a requested <see cref="Rebuild"/>, lays out (<see cref="UpdateLayout"/>), and calls the size observers whose size changed (<see cref="Node.SizeChanged"/>), repeating while either asks for more, up to <see cref="UpdateExtraPasses"/> passes after the first; past that, the error is reported and what is left waits for the next frame. Call it once a frame, after input and before <see cref="UiInput.Update"/> and drawing: it is where app code runs besides input, while layout, paint and drawing never run any. Refused from inside itself, a layout, a paint, or an input call.</summary>
+    /// <summary>The frame step: runs a requested <see cref="Rebuild"/>, lays out (<see cref="UpdateLayout"/>), and calls the size observers whose size changed (<see cref="UiNode.SizeChanged"/>), repeating while either asks for more, up to <see cref="UpdateExtraPasses"/> passes after the first; past that, the error is reported and what is left waits for the next frame. Call it once a frame, after input and before <see cref="UiInput.Update"/> and drawing: it is where app code runs besides input, while layout, paint and drawing never run any. Refused from inside itself, a layout, a paint, or an input call.</summary>
     public void Update()
     {
         CheckIdle(nameof(Update));
@@ -305,7 +305,7 @@ public sealed class UiRoot
         }
         try
         {
-            List<Node> called = updateCalled;
+            List<UiNode> called = updateCalled;
             for (int pass = 0; ; pass++)
             {
                 if (rebuildRequested)
@@ -325,12 +325,12 @@ public sealed class UiRoot
                 called.Clear();
                 // A snapshot, since an observer may open or close popups.
                 updateTops.Clear();
-                foreach (Node top in TopsInOrder())
+                foreach (UiNode top in TopsInOrder())
                 {
                     updateTops.Add(top);
                 }
                 bool delivered = false;
-                foreach (Node top in updateTops)
+                foreach (UiNode top in updateTops)
                 {
                     delivered |= top.DeliverSizes(top.EffectiveScale, called);
                 }
@@ -356,7 +356,7 @@ public sealed class UiRoot
     public void UpdateLayout()
     {
         CheckIdle(nameof(UpdateLayout));
-        foreach (Node top in TopsInOrder())
+        foreach (UiNode top in TopsInOrder())
         {
             if (top.RootInfo!.Popup is Popup popup)
             {
@@ -370,19 +370,19 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>Brings layout up to date (<see cref="UpdateLayout"/>), then repaints every node whose draw list is stale (see <see cref="Node.Painter"/> and <see cref="Layout.Paint"/>). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.</summary>
+    /// <summary>Brings layout up to date (<see cref="UpdateLayout"/>), then repaints every node whose draw list is stale (see <see cref="UiNode.Painter"/> and <see cref="Layout.Paint"/>). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.</summary>
     public void Paint()
     {
         CheckIdle(nameof(Paint));
         UpdateLayout();
-        foreach (Node top in TopsInOrder())
+        foreach (UiNode top in TopsInOrder())
         {
             top.PaintSubtree(top.EffectiveScale);
         }
     }
 
     // Every top-level node in the order layout, paint and drawing visit them: layers bottom first, each layer's root and then its popups in the order they opened.
-    internal IEnumerable<Node> TopsInOrder()
+    internal IEnumerable<UiNode> TopsInOrder()
     {
         foreach (Layer layer in layers)
         {
@@ -396,9 +396,9 @@ public sealed class UiRoot
 
     private void PlacePopup(Popup popup)
     {
-        Node content = popup.Content;
+        UiNode content = popup.Content;
         Placement placement = popup.Placement;
-        Node target = placement.Target;
+        UiNode target = placement.Target;
         RootInfo? targetRoot = target.Top().RootInfo;
 
         // A target that left the tree or went unplaced is an expected race (the app hasn't closed the popup yet): the popup stays hidden.
@@ -443,7 +443,7 @@ public sealed class UiRoot
 
     // ---------- Phase tracking
 
-    internal void PushMeasure(Node node)
+    internal void PushMeasure(UiNode node)
     {
         frames.Add(new Frame(node, null, false));
     }
@@ -453,7 +453,7 @@ public sealed class UiRoot
         frames.Add(new Frame(context.Node, context, false));
     }
 
-    internal void PushPaint(Node node)
+    internal void PushPaint(UiNode node)
     {
         frames.Add(new Frame(node, null, true));
     }
@@ -465,7 +465,7 @@ public sealed class UiRoot
     }
 
     // Measure is read-only. An arrange may change its own fresh (realized this arrange) subtrees freely, and its children's properties that don't change their measure; anything else would invalidate a result already handed upward.
-    internal void CheckMutation(Node target, Invalidation invalidation, string what)
+    internal void CheckMutation(UiNode target, Invalidation invalidation, string what)
     {
         if (frames.Count == 0)
         {
@@ -497,7 +497,7 @@ public sealed class UiRoot
     }
 
     // The node a measure change on `target` must stop at: the arranging node, if target is inside a subtree it realized during this arrange.
-    internal Node? FreshStop(Node target)
+    internal UiNode? FreshStop(UiNode target)
     {
         if (frames.Count > 0 && frames[^1].Arrange is ArrangeContext arrange && arrange.IsFresh(target))
         {
@@ -506,7 +506,7 @@ public sealed class UiRoot
         return null;
     }
 
-    internal void CheckGeometryRead(Node node)
+    internal void CheckGeometryRead(UiNode node)
     {
         if (frames.Count > 0 && frames[^1].Arrange == null && !frames[^1].Paint)
         {

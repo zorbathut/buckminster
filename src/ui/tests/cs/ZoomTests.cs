@@ -8,13 +8,13 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// Node.Zoom: a node and its subtree in units zoom times the parent's, CSS zoom's semantics. Its position is in the parent's units and its size in its own; AbsoluteRect is in the root's units; drawing, hits, the caret and popups follow the effective scale.
+// UiNode.Zoom: a node and its subtree in units zoom times the parent's, CSS zoom's semantics. Its position is in the parent's units and its size in its own; AbsoluteRect is in the root's units; drawing, hits, the caret and popups follow the effective scale.
 [TestFixture]
 public class UiZoomTests : UiInputFixture
 {
-    private static Node Fixed(Node parent, float width, float height)
+    private static UiNode Fixed(UiNode parent, float width, float height)
     {
-        Node node = UiTest.Add(parent, new LayoutStack(Axis.Vertical));
+        UiNode node = UiTest.Add(parent, new LayoutStack(Axis.Vertical));
         node.Width = SizeSpec.Fixed(width);
         node.Height = SizeSpec.Fixed(height);
         return node;
@@ -24,12 +24,12 @@ public class UiZoomTests : UiInputFixture
     public void Zoom_ScalesTheNodesOuterSize_WhileItsChildrenLayOutInItsOwnUnits()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
         Fixed(column, 10, 10);
-        Node panel = Fixed(column, 50, 20);
+        UiNode panel = Fixed(column, 50, 20);
         panel.Padding = new Thickness(5, 5, 5, 5);
         panel.Zoom = 2;
-        Node child = Fixed(panel, 30, 10);
+        UiNode child = Fixed(panel, 30, 10);
         List<SizeChange> sizes = new List<SizeChange>();
         panel.SizeChanged = change => sizes.Add(change);
         root.Update();
@@ -44,8 +44,8 @@ public class UiZoomTests : UiInputFixture
     public void Zoom_ScalesTheBaselineItReports()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
-        Node text = UiTest.Add(column, new UiMonoText("ab"));
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        UiNode text = UiTest.Add(column, new UiMonoText("ab"));
         text.Zoom = 2;
         Assert.That(text.MeasureHeightOuter(40).Baseline, Is.EqualTo(32f));
     }
@@ -55,12 +55,12 @@ public class UiZoomTests : UiInputFixture
     {
         UiRoot root = UiTest.Root(400, 400);
         root.Scale = 1.5f;
-        Node column = UiTest.Layer(root, Axis.Vertical);
-        Node outer = Fixed(column, 100, 100);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        UiNode outer = Fixed(column, 100, 100);
         outer.Zoom = 2;
-        Node inner = Fixed(outer, 50, 50);
+        UiNode inner = Fixed(outer, 50, 50);
         inner.Zoom = 0.5f;
-        Node leaf = Fixed(inner, 10, 10);
+        UiNode leaf = Fixed(inner, 10, 10);
         root.UpdateLayout();
         Assert.That(leaf.AbsoluteRect, Is.EqualTo(UiTest.R(0, 0, 10, 10)));
         Assert.That(leaf.EffectiveScale, Is.EqualTo(1.5f));
@@ -70,11 +70,11 @@ public class UiZoomTests : UiInputFixture
     public void Siblings_InsideAFractionalZoom_ShareTheirSnappedEdges()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
-        Node row = UiTest.Add(column, new LayoutStack(Axis.Horizontal));
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        UiNode row = UiTest.Add(column, new LayoutStack(Axis.Horizontal));
         row.Zoom = 1.5f;
-        Node first = Fixed(row, 7, 7);
-        Node second = Fixed(row, 7, 7);
+        UiNode first = Fixed(row, 7, 7);
+        UiNode second = Fixed(row, 7, 7);
         root.UpdateLayout();
         Assert.That(first.PhysicalEdges().Max.X, Is.EqualTo(second.PhysicalEdges().Min.X));
     }
@@ -86,9 +86,9 @@ public class UiZoomTests : UiInputFixture
         foreach (float zoom in Enumerable.Range(0, 400).Select(i => 0.05f + i * 0.0123f))
         {
             UiRoot root = new UiRoot(new Vector2F(4000, 400), 1, fonts, new Theme());
-            Node column = UiTest.Layer(root, Axis.Vertical);
-            Node row = UiTest.Add(column, new LayoutStack(Axis.Horizontal));
-            Node text = UiTest.Add(row, new LayoutText("Several words of text") { Families = [fonts.Default] });
+            UiNode column = UiTest.Layer(root, Axis.Vertical);
+            UiNode row = UiTest.Add(column, new LayoutStack(Axis.Horizontal));
+            UiNode text = UiTest.Add(row, new LayoutText("Several words of text") { Families = [fonts.Default] });
             root.UpdateLayout();
             float oneLine = text.Bounds.Size.Y;
             text.Zoom = zoom;
@@ -101,11 +101,11 @@ public class UiZoomTests : UiInputFixture
     public void RightToLeft_PlacesAZoomedChildByItsOuterWidth()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
-        Node row = UiTest.Add(column, new LayoutStack(Axis.Horizontal));
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        UiNode row = UiTest.Add(column, new LayoutStack(Axis.Horizontal));
         row.Width = SizeSpec.Fixed(200);
         row.Direction = Direction.Rtl;
-        Node child = Fixed(row, 20, 10);
+        UiNode child = Fixed(row, 20, 10);
         child.Zoom = 2;
         root.UpdateLayout();
         Assert.That(child.Bounds, Is.EqualTo(UiTest.R(160, 0, 40, 20)));
@@ -115,8 +115,8 @@ public class UiZoomTests : UiInputFixture
     public void Drawing_FollowsTheEffectiveScale()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
-        Node box = Fixed(column, 20, 10);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        UiNode box = Fixed(column, 20, 10);
         box.Zoom = 2;
         box.Painter = new PainterBox(Color.Linear(5, 0, 0, 1), 3, 1, Color.White);
         root.UpdateLayout();
@@ -131,8 +131,8 @@ public class UiZoomTests : UiInputFixture
     public void Zoom_ChangingIt_RepaintsTheSubtreeAtTheNewScale()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
-        Node panel = Fixed(column, 20, 20);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        UiNode panel = Fixed(column, 20, 20);
         UiPaintProbe probe = new UiPaintProbe(5, 5);
         UiTest.Add(panel, probe);
         root.UpdateLayout();
@@ -148,10 +148,10 @@ public class UiZoomTests : UiInputFixture
     public void HitTesting_LandsOnAndInsideAZoomedNode_WithLocalPositionsInItsOwnUnits()
     {
         UiInputRig rig = new UiInputRig();
-        Node zoomed = rig.Box(rig.Page, 20, 20, 100, 100);
+        UiNode zoomed = rig.Box(rig.Page, 20, 20, 100, 100);
         zoomed.Zoom = 2;
-        Node inner = rig.Box(zoomed, 10, 10, 10, 10);
-        Node clipped = rig.Box(zoomed, 45, 45, 20, 20);
+        UiNode inner = rig.Box(zoomed, 10, 10, 10, 10);
+        UiNode clipped = rig.Box(zoomed, 45, 45, 20, 20);
         zoomed.ClipChildren = true;
         rig.Layout();
         Assert.That(inner.AbsoluteRect, Is.EqualTo(UiTest.R(40, 40, 20, 20)));
@@ -166,7 +166,7 @@ public class UiZoomTests : UiInputFixture
     public void GestureSlop_StaysInTheRootsUnits()
     {
         UiInputRig rig = new UiInputRig();
-        Node zoomed = rig.Box(rig.Page, 0, 0, 100, 100);
+        UiNode zoomed = rig.Box(rig.Page, 0, 0, 100, 100);
         zoomed.Zoom = 0.5f;
         rig.Layout();
         Assert.That(zoomed.OwnLength(8), Is.EqualTo(16f));
@@ -176,14 +176,14 @@ public class UiZoomTests : UiInputFixture
     public void Reveal_ScrollsAZoomedChildIntoView()
     {
         UiRoot root = UiTest.Root(200, 200);
-        Node column = UiTest.Layer(root, Axis.Vertical);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
         LayoutScroll scrolling = new LayoutScroll();
-        Node scroll = UiTest.Add(column, scrolling);
+        UiNode scroll = UiTest.Add(column, scrolling);
         scroll.Width = SizeSpec.Fixed(100);
         scroll.Height = SizeSpec.Fixed(100);
-        Node content = UiTest.Add(scroll, new LayoutStack(Axis.Vertical));
+        UiNode content = UiTest.Add(scroll, new LayoutStack(Axis.Vertical));
         content.Zoom = 2;
-        Node last = null!;
+        UiNode last = null!;
         for (int i = 0; i < 4; i++)
         {
             last = Fixed(content, 10, 50);
@@ -198,13 +198,13 @@ public class UiZoomTests : UiInputFixture
     public void APopup_TakesItsTargetsZoom_AndFollowsARetarget()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
-        Node panel = Fixed(column, 100, 50);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        UiNode panel = Fixed(column, 100, 50);
         panel.Zoom = 2;
-        Node button = Fixed(panel, 30, 10);
-        Node plain = Fixed(column, 30, 10);
+        UiNode button = Fixed(panel, 30, 10);
+        UiNode plain = Fixed(column, 30, 10);
         Layer popups = root.AddLayer("popups");
-        Node content = UiTest.Leaf(root, new UiPaintProbe(20, 10));
+        UiNode content = UiTest.Leaf(root, new UiPaintProbe(20, 10));
         Popup popup = popups.Open(content, button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
         Assert.That(content.AbsoluteRect, Is.EqualTo(UiTest.R(0, 20, 40, 20)), "below the button, at its zoom");
@@ -218,11 +218,11 @@ public class UiZoomTests : UiInputFixture
     public void APopupWhoseTargetMovesUnderItsOwnContent_IsHidden_NotLooped()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
-        Node target = Fixed(column, 30, 10);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        UiNode target = Fixed(column, 30, 10);
         target.Zoom = 2;
         Layer popups = root.AddLayer("popups");
-        Node content = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
+        UiNode content = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
         popups.Open(content, column, new Placement(target, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.Update();
         Assert.That(content.EffectiveScale, Is.EqualTo(2f));
@@ -239,9 +239,9 @@ public class UiZoomTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig(scale: 1.5f);
         rig.Root.Origin = new Vector2I(40, 30);
-        Node zoomed = rig.Box(rig.Page, 10, 10, 100, 60, HitMode.Children);
+        UiNode zoomed = rig.Box(rig.Page, 10, 10, 100, 60, HitMode.Children);
         zoomed.Zoom = 2;
-        Node button = rig.Box(zoomed, 5, 5, 20, 10);
+        UiNode button = rig.Box(zoomed, 5, 5, 20, 10);
         button.Semantics = new Semantics { Role = SemanticRole.Button, Label = "OK" };
         rig.Layout();
         rig.Input.Update(1);
@@ -254,10 +254,10 @@ public class UiZoomTests : UiInputFixture
     public void APopupsContent_CanCarryAZoomOfItsOwn()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
-        Node button = Fixed(column, 30, 10);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        UiNode button = Fixed(column, 30, 10);
         Layer popups = root.AddLayer("popups");
-        Node content = UiTest.Leaf(root, new UiPaintProbe(20, 10));
+        UiNode content = UiTest.Leaf(root, new UiPaintProbe(20, 10));
         content.Zoom = 3;
         popups.Open(content, button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
@@ -268,9 +268,9 @@ public class UiZoomTests : UiInputFixture
     public void Zoom_IsRefusedOnALayersRoot_AndMustBeFinitePositive()
     {
         UiRoot root = UiTest.Root(400, 400);
-        Node column = UiTest.Layer(root, Axis.Vertical);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
         Assert.Throws<InvalidOperationException>(() => column.Zoom = 2);
-        Node node = UiTest.Add(column, null);
+        UiNode node = UiTest.Add(column, null);
         foreach (float bad in new[] { 0f, -1f, float.NaN, float.PositiveInfinity })
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => node.Zoom = bad);

@@ -8,7 +8,7 @@ namespace Buckminster.Ui;
 internal sealed record class TextSetting(FontLibrary Library, FontFamily[] Families, TextStyle Style, Color Color, bool OwnStyle)
 {
     // Precedence, field by field: the layout's own override, then its own style, then the node's inherited text style (which ends at the theme's).
-    public static TextSetting Resolve(Node node, StyleText? own, FontFamily[]? families, float? size, float? weight)
+    public static TextSetting Resolve(UiNode node, StyleText? own, FontFamily[]? families, float? size, float? weight)
     {
         StyleText style = own ?? node.InheritedTextStyle;
         FontFamily[] chosen = families ?? [node.Root!.FamilyOf(style)];
@@ -16,7 +16,7 @@ internal sealed record class TextSetting(FontLibrary Library, FontFamily[] Famil
     }
 
     // The text's colour: its own, then its own style's, then the ink it inherits (its button's, in the button's state), then the style it inherits.
-    public Color Ink(Color? own, Node node)
+    public Color Ink(Color? own, UiNode node)
     {
         if (own is Color given)
         {

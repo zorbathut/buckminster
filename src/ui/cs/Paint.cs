@@ -5,7 +5,7 @@ using Buckminster.Text;
 
 namespace Buckminster.Ui;
 
-/// <summary>A node's decoration (<see cref="Node.Painter"/>): what it paints behind its content and children, such as a box or a background image. Painters are immutable values, compared by value, so one can be shared by many nodes and setting an equal one changes nothing.</summary>
+/// <summary>A node's decoration (<see cref="UiNode.Painter"/>): what it paints behind its content and children, such as a box or a background image. Painters are immutable values, compared by value, so one can be shared by many nodes and setting an equal one changes nothing.</summary>
 public abstract record class Painter
 {
     /// <summary>Paints into <paramref name="context"/> over the node's whole rectangle, (0, 0) to <paramref name="size"/>, in physical-direction coordinates (x rightward). Like measure, it must change nothing.</summary>
@@ -77,7 +77,7 @@ public sealed class PaintContext
     private readonly Vector2F origin;
     private bool closed;
 
-    internal PaintContext(Node node, List<DrawCommand> commands, Vector2F origin)
+    internal PaintContext(UiNode node, List<DrawCommand> commands, Vector2F origin)
     {
         Node = node;
         this.commands = commands;
@@ -85,7 +85,7 @@ public sealed class PaintContext
     }
 
     /// <summary>The node being painted.</summary>
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     /// <summary>A box over <paramref name="rect"/> of <paramref name="fill"/>, its corners rounded to <paramref name="cornerRadius"/>, with a border <paramref name="borderWidth"/> wide inside its edge in <paramref name="border"/>.</summary>
     public void Box(Rect2F rect, Color fill, float cornerRadius, float borderWidth, Color border)

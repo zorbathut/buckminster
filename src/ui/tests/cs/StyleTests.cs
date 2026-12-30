@@ -33,7 +33,7 @@ public class UiStyleTests : UiInputFixture
         };
     }
 
-    private static Color FillOf(Node node)
+    private static Color FillOf(UiNode node)
     {
         node.Root!.Paint();
         return node.DrawList[0].Fill;
@@ -53,7 +53,7 @@ public class UiStyleTests : UiInputFixture
         using FontLibrary fonts = new FontLibrary();
         root.Fonts = fonts;
         Assert.That(() => root.Theme = family, Throws.ArgumentException.With.Message.Contains("Nowhere Sans"));
-        Node node = new Node();
+        UiNode node = new UiNode();
         root.Join(node);
         Assert.That(() => node.Style = new StyleBox { Padding = new Thickness(-1, 0, 0, 0) }, Throws.ArgumentException.With.Message.Contains($"node {node.Id}"));
     }
@@ -110,7 +110,7 @@ public class UiStyleTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Root.Theme = new Theme { Panel = new StyleBox { Normal = new StyleLook { Fill = NormalFill } } };
-        Node panel = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode panel = rig.Box(rig.Page, 0, 0, 50, 50);
         panel.StyleSlot = StyleSlot.Panel;
         rig.Layout();
         Assert.That(FillOf(panel), Is.EqualTo(NormalFill));
@@ -129,8 +129,8 @@ public class UiStyleTests : UiInputFixture
     public void ThemeSwap_LaysOutAgain_ForPaddingFromALook()
     {
         UiRoot root = UiTest.Root(200, 100);
-        Node row = UiTest.Layer(root, Axis.Horizontal);
-        Node panel = UiTest.Add(row, new UiPaintProbe(10, 10));
+        UiNode row = UiTest.Layer(root, Axis.Horizontal);
+        UiNode panel = UiTest.Add(row, new UiPaintProbe(10, 10));
         panel.StyleSlot = StyleSlot.Panel;
         root.UpdateLayout();
         Assert.That(panel.Size.X, Is.EqualTo(10));
@@ -150,7 +150,7 @@ public class UiStyleTests : UiInputFixture
     public void States_DisabledBeatsPressedBeatsHovered()
     {
         UiInputRig rig = new UiInputRig();
-        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 50);
         button.Style = Stately();
         rig.Record(button, "button", UiInputRecorder.Join.Track);
         rig.Layout();
@@ -171,7 +171,7 @@ public class UiStyleTests : UiInputFixture
     public void SparseLook_FallsBackToNormal_FieldByField()
     {
         UiInputRig rig = new UiInputRig();
-        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 50);
         button.Style = Stately();
         rig.Layout();
         rig.Move(10, 10);
@@ -185,10 +185,10 @@ public class UiStyleTests : UiInputFixture
     {
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = true;
-        Node button = rig.Box(rig.Page, 0, 0, 50, 50);
+        UiNode button = rig.Box(rig.Page, 0, 0, 50, 50);
         button.Style = Stately();
         button.Focusable = Focusable.Navigation;
-        Node child = rig.Box(button, 0, 0, 50, 50);
+        UiNode child = rig.Box(button, 0, 0, 50, 50);
         child.Painter = new PainterBox(Color.White, 0, 0, Color.White);
         rig.Layout();
         rig.Input.Update(0);
@@ -211,25 +211,25 @@ public class UiStyleTests : UiInputFixture
 
     // ---------- Text and ink
 
-    private static (UiInputRig Rig, Node Button, Node Label) LabelledButton(FontLibrary fonts, StyleBox look)
+    private static (UiInputRig Rig, UiNode Button, UiNode Label) LabelledButton(FontLibrary fonts, StyleBox look)
     {
         UiInputRig rig = new UiInputRig();
         rig.Root.Fonts = fonts;
-        Node button = rig.Box(rig.Page, 0, 0, 100, 40);
+        UiNode button = rig.Box(rig.Page, 0, 0, 100, 40);
         button.Style = look;
-        Node label = rig.Box(button, 0, 0, 100, 40, HitMode.Children);
+        UiNode label = rig.Box(button, 0, 0, 100, 40, HitMode.Children);
         label.Layout = new LayoutText("Go");
         rig.Layout();
         return (rig, button, label);
     }
 
-    private static GlyphRun Run(Node label)
+    private static GlyphRun Run(UiNode label)
     {
         label.Root!.Paint();
         return label.DrawList.Single(command => command.Glyphs != null).Glyphs!;
     }
 
-    private static Color InkOf(Node label)
+    private static Color InkOf(UiNode label)
     {
         label.Root!.Paint();
         return label.DrawList.Single(command => command.Glyphs != null).Fill;
@@ -240,7 +240,7 @@ public class UiStyleTests : UiInputFixture
     {
         using FontLibrary fonts = new FontLibrary();
         StyleBox look = Stately() with { Text = new StyleText { Size = 30, Color = Color.White } };
-        (UiInputRig rig, Node button, Node label) = LabelledButton(fonts, look);
+        (UiInputRig rig, UiNode button, UiNode label) = LabelledButton(fonts, look);
         Assert.That(Run(label).Size, Is.EqualTo(30));
         Assert.That(InkOf(label), Is.EqualTo(NormalInk), "a look's ink beats its text colour");
         rig.Root.UpdateLayout();
@@ -258,7 +258,7 @@ public class UiStyleTests : UiInputFixture
     {
         using FontLibrary fonts = new FontLibrary();
         StyleBox look = new StyleBox { Text = new StyleText { Size = 30, Color = HoveredFill } };
-        (UiInputRig rig, Node button, Node label) = LabelledButton(fonts, look);
+        (UiInputRig rig, UiNode button, UiNode label) = LabelledButton(fonts, look);
         LayoutText text = (LayoutText)label.Layout!;
         Assert.That((Run(label).Size, InkOf(label)), Is.EqualTo((30f, HoveredFill)), "the button's look's text, with no ink, gives its own colour");
         button.TextStyle = new StyleText { Size = 25, Color = PressedFill };
@@ -284,8 +284,8 @@ public class UiStyleTests : UiInputFixture
     public void Text_PopupContent_StartsFromTheTheme_NotItsOwner()
     {
         using FontLibrary fonts = new FontLibrary();
-        (UiInputRig rig, Node button, Node label) = LabelledButton(fonts, Stately() with { Text = new StyleText { Size = 30 } });
-        Node content = new Node();
+        (UiInputRig rig, UiNode button, UiNode label) = LabelledButton(fonts, Stately() with { Text = new StyleText { Size = 30 } });
+        UiNode content = new UiNode();
         content.Layout = new LayoutText("menu");
         rig.Layer.Open(content, button, new Placement(button, PlacementSide.Bottom, Align.Start, default, false, false));
         rig.Layout();
@@ -299,7 +299,7 @@ public class UiStyleTests : UiInputFixture
     public void Text_ATextsOwnStyleColour_BeatsInheritedInk()
     {
         using FontLibrary fonts = new FontLibrary();
-        (UiInputRig _, Node _, Node label) = LabelledButton(fonts, Stately());
+        (UiInputRig _, UiNode _, UiNode label) = LabelledButton(fonts, Stately());
         Assert.That(InkOf(label), Is.EqualTo(NormalInk));
         ((LayoutText)label.Layout!).Style = new StyleText { Color = Ring };
         Assert.That(InkOf(label), Is.EqualTo(Ring));
@@ -309,7 +309,7 @@ public class UiStyleTests : UiInputFixture
     public void ThemeSwap_ReachesInheritedTextAndInk()
     {
         using FontLibrary fonts = new FontLibrary();
-        (UiInputRig rig, Node button, Node label) = LabelledButton(fonts, Stately());
+        (UiInputRig rig, UiNode button, UiNode label) = LabelledButton(fonts, Stately());
         button.Style = null;
         button.StyleSlot = StyleSlot.Button;
         rig.Root.Theme = new Theme { Button = Stately() with { Text = new StyleText { Size = 24 } } };
@@ -325,8 +325,8 @@ public class UiStyleTests : UiInputFixture
     public void APopupReopenedAfterAThemeSwap_ShowsTheNewTheme()
     {
         UiInputRig rig = new UiInputRig();
-        Node anchor = rig.Box(rig.Page, 0, 0, 10, 10);
-        Node content = new Node();
+        UiNode anchor = rig.Box(rig.Page, 0, 0, 10, 10);
+        UiNode content = new UiNode();
         content.Layout = new UiPaintProbe(10, 10);
         content.StyleSlot = StyleSlot.Panel;
         Popup popup = rig.Layer.Open(content, anchor, new Placement(anchor, PlacementSide.Bottom, Align.Start, default, false, false));

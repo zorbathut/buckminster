@@ -9,7 +9,7 @@ public sealed class RadioGroup<T>
 {
     // The value as the group's node publishes it to the buttons inside, which repaints them (and whatever else inside inherits it) when it changes. A per-group descriptor, so groups never see each other's values.
     private readonly InheritedProperty<Selection?> selection = new InheritedProperty<Selection?>("RadioGroup", null, Invalidation.Paint);
-    private Node? node;
+    private UiNode? node;
     private Axis axis = Axis.Vertical;
 
     /// <summary>A group choosing <paramref name="initial"/>, which may match none of its buttons.</summary>
@@ -43,7 +43,7 @@ public sealed class RadioGroup<T>
     }
 
     /// <summary>The node the group is bound to, once <see cref="Widgets.RadioGroup"/> has bound it.</summary>
-    public Node? Node
+    public UiNode? Node
     {
         get
         {
@@ -51,7 +51,7 @@ public sealed class RadioGroup<T>
         }
     }
 
-    internal void Bind(Node groupNode)
+    internal void Bind(UiNode groupNode)
     {
         if (node != null)
         {
@@ -62,7 +62,7 @@ public sealed class RadioGroup<T>
     }
 
     // Whether `button` (a node inside the group's) shows the group's value `value`.
-    internal bool Shows(Node button, T value)
+    internal bool Shows(UiNode button, T value)
     {
         return button.GetInherited(selection) is Selection shown && EqualityComparer<T>.Default.Equals(shown.Value, value);
     }
@@ -75,7 +75,7 @@ public sealed class RadioGroup<T>
     // An arrow along the axis, while focus is on one of the group's buttons: the next button takes focus and is chosen.
     internal void Navigate(NavInput nav)
     {
-        if (node == null || nav.Phase == NavPhase.Released || nav.User.Focused is not Node focused)
+        if (node == null || nav.Phase == NavPhase.Released || nav.User.Focused is not UiNode focused)
         {
             return;
         }
@@ -84,7 +84,7 @@ public sealed class RadioGroup<T>
         {
             return;
         }
-        List<(Node Button, LayoutRadio<T> Layout)> buttons = new List<(Node, LayoutRadio<T>)>();
+        List<(UiNode Button, LayoutRadio<T> Layout)> buttons = new List<(UiNode, LayoutRadio<T>)>();
         Collect(node, buttons);
         int at = buttons.FindIndex(button => Contains(button.Button, focused));
         if (at < 0)
@@ -94,7 +94,7 @@ public sealed class RadioGroup<T>
         // At either end the arrow isn't the group's, so navigation carries it out.
         for (int index = at + step; index >= 0 && index < buttons.Count; index += step)
         {
-            (Node button, LayoutRadio<T> layout) = buttons[index];
+            (UiNode button, LayoutRadio<T> layout) = buttons[index];
             if (button.IsPlaced && button.IsEnabled && button.Focusable != Focusable.None)
             {
                 nav.Use();
@@ -116,9 +116,9 @@ public sealed class RadioGroup<T>
     }
 
     // The group's own buttons in tree order (a nested group's are its own).
-    private void Collect(Node at, List<(Node, LayoutRadio<T>)> buttons)
+    private void Collect(UiNode at, List<(UiNode, LayoutRadio<T>)> buttons)
     {
-        foreach (Node child in at.Children)
+        foreach (UiNode child in at.Children)
         {
             if (child.Layout is LayoutRadio<T> radio && radio.Group == this)
             {
@@ -128,9 +128,9 @@ public sealed class RadioGroup<T>
         }
     }
 
-    private static bool Contains(Node ancestor, Node node)
+    private static bool Contains(UiNode ancestor, UiNode node)
     {
-        for (Node? walk = node; walk != null; walk = walk.Parent)
+        for (UiNode? walk = node; walk != null; walk = walk.Parent)
         {
             if (walk == ancestor)
             {
@@ -208,7 +208,7 @@ public sealed class LayoutRadio<T> : Layout
     {
         get
         {
-            return group != null && Owner is Node node && group.Shows(node, value);
+            return group != null && Owner is UiNode node && group.Shows(node, value);
         }
     }
 
@@ -273,14 +273,14 @@ public sealed class LayoutRadio<T> : Layout
     {
         get
         {
-            Node node = Owner ?? throw new InvalidOperationException("UI radio button: measured or painted with no node.");
+            UiNode node = Owner ?? throw new InvalidOperationException("UI radio button: measured or painted with no node.");
             return style ?? node.Root!.Theme.RadioParts;
         }
     }
 
     private void Choose(UiUser user)
     {
-        if (group == null || Owner is not Node node)
+        if (group == null || Owner is not UiNode node)
         {
             return;
         }
@@ -295,9 +295,9 @@ public sealed class LayoutRadio<T> : Layout
         }
     }
 
-    private static bool Contains(Node ancestor, Node node)
+    private static bool Contains(UiNode ancestor, UiNode node)
     {
-        for (Node? walk = node; walk != null; walk = walk.InputParent)
+        for (UiNode? walk = node; walk != null; walk = walk.InputParent)
         {
             if (walk == ancestor)
             {

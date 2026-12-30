@@ -164,7 +164,7 @@ internal sealed class UiProbeLayout : Layout
 
     public bool RefuseParams { get; init; }
 
-    protected internal override void ValidateChildParams(Node child, ILayoutParams parameters)
+    protected internal override void ValidateChildParams(UiNode child, ILayoutParams parameters)
     {
         if (RefuseParams)
         {
@@ -220,7 +220,7 @@ internal sealed class UiProbeLayout : Layout
 internal sealed class UiVirtualList : Layout
 {
     public const float RowHeight = 20;
-    private readonly Dictionary<int, Node> realized = new Dictionary<int, Node>();
+    private readonly Dictionary<int, UiNode> realized = new Dictionary<int, UiNode>();
     private float offset;
 
     public UiVirtualList(int count)
@@ -294,7 +294,7 @@ internal sealed class UiVirtualList : Layout
         {
             if (!realized.ContainsKey(row))
             {
-                Node node = new Node();
+                UiNode node = new UiNode();
                 context.Realize(Slot.Children, node);
                 // A fresh row may be configured freely during this arrange.
                 node.Layout = new UiBox(0, 100, RowHeight, RowHeight);
@@ -316,15 +316,15 @@ internal sealed class UiVirtualList : Layout
         }
     }
 
-    public Node? NodeFor(int row)
+    public UiNode? NodeFor(int row)
     {
-        realized.TryGetValue(row, out Node? node);
+        realized.TryGetValue(row, out UiNode? node);
         return node;
     }
 
     private int RowOf(LayoutChild child)
     {
-        foreach (KeyValuePair<int, Node> entry in realized)
+        foreach (KeyValuePair<int, UiNode> entry in realized)
         {
             if (child.Is(entry.Value))
             {
@@ -484,24 +484,24 @@ internal static class UiTest
     }
 
     // A layer whose root is a stack along `axis`.
-    public static Node Layer(UiRoot root, Axis axis)
+    public static UiNode Layer(UiRoot root, Axis axis)
     {
         Layer layer = root.AddLayer("main");
         layer.Root.Layout = new LayoutStack(axis);
         return layer.Root;
     }
 
-    public static Node Leaf(UiRoot root, Layout layout)
+    public static UiNode Leaf(UiRoot root, Layout layout)
     {
-        Node node = new Node();
+        UiNode node = new UiNode();
         node.Layout = layout;
         root.Join(node);
         return node;
     }
 
-    public static Node Add(Node parent, Layout? layout)
+    public static UiNode Add(UiNode parent, Layout? layout)
     {
-        Node node = new Node();
+        UiNode node = new UiNode();
         node.Layout = layout;
         parent.Add(node);
         return node;

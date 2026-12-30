@@ -57,8 +57,8 @@ public sealed class UiUser
         return input.MintPointer(this, kind);
     }
 
-    /// <summary>The node this user's keys and navigation go to; null for none. Input repairs it at every call: a focused node that leaves, is disabled or goes under a modal loses focus, and a navigation layer with anything focusable always holds it (its scope's remembered node, then its <see cref="Node.DefaultFocus"/>, then its first focusable).</summary>
-    public Node? Focused { get; internal set; }
+    /// <summary>The node this user's keys and navigation go to; null for none. Input repairs it at every call: a focused node that leaves, is disabled or goes under a modal loses focus, and a navigation layer with anything focusable always holds it (its scope's remembered node, then its <see cref="UiNode.DefaultFocus"/>, then its first focusable).</summary>
+    public UiNode? Focused { get; internal set; }
 
     /// <summary>Whether this user's focus should be shown: set by keys and navigation, cleared by a pointer press or a pointer moving a little. Styles draw the focus ring only while it is.</summary>
     public bool FocusVisible { get; internal set; }
@@ -67,13 +67,13 @@ public sealed class UiUser
     public KeyBindings Bindings { get; } = new KeyBindings();
 
     /// <summary>The node this user is editing text in, or null. Editing needs focus, but focus doesn't mean editing: a text field a gamepad user arrows onto is focused, and starts editing on Accept. Input ends a session the user can't go on with (the node lost the user's focus, left, was disabled or went under a modal), keeping the user's work.</summary>
-    public Node? Editing { get; internal set; }
+    public UiNode? Editing { get; internal set; }
 
     /// <summary>Whether this user has a text source to edit with: the keyboard a host bridge feeds, which is the primary user's. True for the primary user, false for those added, who can't start editing until an on-screen keyboard exists.</summary>
     public bool TypesText { get; set; }
 
     /// <summary>Starts this user editing <paramref name="node"/>, focusing it (ending any other editing this user had, kept). The user must have a text source (<see cref="TypesText"/>), and the node must be able to take focus and not be another user's to edit. A text field calls it itself on a press, Accept, Tab or typing.</summary>
-    public void BeginEditing(Node node)
+    public void BeginEditing(UiNode node)
     {
         input.BeginEditing(this, node);
     }
@@ -97,13 +97,13 @@ public sealed class UiUser
     internal ulong EditSession { get; set; }
 
     /// <summary>Moves this user's focus to <paramref name="node"/>, or clears it (null). The node must be placed in a root attached to this context, enabled, focusable and not under a modal. Called from a behaviour, it applies when the input call is done.</summary>
-    public void Focus(Node? node)
+    public void Focus(UiNode? node)
     {
         input.RequestFocus(this, node);
     }
 
     // Each scope's last focus, for coming back to it.
-    internal Dictionary<Node, Node> Remembered { get; } = new Dictionary<Node, Node>();
+    internal Dictionary<UiNode, UiNode> Remembered { get; } = new Dictionary<UiNode, UiNode>();
 
     // Who took each key and navigation action still held.
     internal Dictionary<KeyCode, UiInput.KeyOwner> KeyOwners { get; } = new Dictionary<KeyCode, UiInput.KeyOwner>();
@@ -115,13 +115,13 @@ public sealed class UiUser
 
     internal bool PreferredVertical { get; set; }
 
-    internal Node? PreferredFor { get; set; }
+    internal UiNode? PreferredFor { get; set; }
 
     // Where a pointer was when focus was last shown, for hiding it once the pointer moves on.
     internal Vector2F? FocusShownAt { get; set; }
 
     // Where to come back to if the focused node can't keep focus: its scopes inside out, and after popup content its opener (tried as a node) and the opener's scopes.
-    internal List<(Node Place, bool Opener)> FocusTrail { get; } = new List<(Node, bool)>();
+    internal List<(UiNode Place, bool Opener)> FocusTrail { get; } = new List<(UiNode, bool)>();
 }
 
 /// <summary>Something input arrives on in pixels: a window, or a render target. Roots attached to it are hit in reverse attach order (the last attached is topmost), each drawn at its own origin (<see cref="UiRoot.Origin"/>).</summary>
@@ -141,7 +141,7 @@ public sealed class UiSurface
 /// <summary>Where a point lands: the node it hits (<see cref="Target"/>) and the nodes input bubbles through from there, target first, continuing from popup content to the popup's owner and stopping at anything under a modal.</summary>
 public sealed class HitPath
 {
-    internal HitPath(InputResult result, Node? target, IReadOnlyList<Node> nodes)
+    internal HitPath(InputResult result, UiNode? target, IReadOnlyList<UiNode> nodes)
     {
         Result = result;
         Target = target;
@@ -152,7 +152,7 @@ public sealed class HitPath
     {
         get
         {
-            return new HitPath(InputResult.Unused, null, Array.Empty<Node>());
+            return new HitPath(InputResult.Unused, null, Array.Empty<UiNode>());
         }
     }
 
@@ -160,16 +160,16 @@ public sealed class HitPath
     {
         get
         {
-            return new HitPath(InputResult.Blocked, null, Array.Empty<Node>());
+            return new HitPath(InputResult.Blocked, null, Array.Empty<UiNode>());
         }
     }
 
     /// <summary><see cref="InputResult.Used"/> when a node was hit, <see cref="InputResult.Blocked"/> when a modal node blocks the point, and <see cref="InputResult.Unused"/> when nothing is there.</summary>
     public InputResult Result { get; }
 
-    public Node? Target { get; }
+    public UiNode? Target { get; }
 
-    public IReadOnlyList<Node> Nodes { get; }
+    public IReadOnlyList<UiNode> Nodes { get; }
 }
 
 /// <summary>The input context for a set of UI roots: its users and their pointers, the interactions under way, and hover. Input arrives through its calls, synchronously, against the roots' current arranged geometry, and each says whether the UI used the event; whatever it didn't use belongs to the game. Ownership is per press: a press the UI didn't take is the game's until its last button comes up, whatever it passes over. The wheel isn't a press: it goes by where it is, whatever press is under way. App code (behaviours) runs only inside these calls, never during layout, paint or drawing. Nothing is static, so contexts never interfere; a root is in one context at a time.</summary>
@@ -189,7 +189,7 @@ public sealed partial class UiInput
     // The surfaces whose touches were cancelled from inside a call, ended as it settles.
     private readonly List<UiSurface> touchCancels = new List<UiSurface>();
     // Behaviour calls queued by a step (enters, leaves, ends), run once the step is done, so a behaviour never runs inside another's call.
-    private readonly List<(Node? Node, string What, Action Call)> pending = new List<(Node?, string, Action)>();
+    private readonly List<(UiNode? Node, string What, Action Call)> pending = new List<(UiNode?, string, Action)>();
     // Each surface's modality, computed once per stretch in which the tree can't change: cleared at every step's edges and after every behaviour call.
     private readonly Dictionary<UiSurface, Modality> modalities = new Dictionary<UiSurface, Modality>();
     private double now;
@@ -352,9 +352,9 @@ public sealed partial class UiInput
                 return sequence.Result;
             }
             // A move with no interaction goes to the nodes the pointer is over, in their own tree.
-            for (Node? node = path.Target; node != null; node = node.Parent)
+            for (UiNode? node = path.Target; node != null; node = node.Parent)
             {
-                Node over = node;
+                UiNode over = node;
                 foreach (InputBehavior behavior in BehaviorsOf(over))
                 {
                     if (!Reachable(over))
@@ -415,7 +415,7 @@ public sealed partial class UiInput
                 return path.Result;
             }
             WheelTurn turn = new WheelTurn(pointer, path.Target, delta, position, modifiers);
-            foreach (Node node in path.Nodes)
+            foreach (UiNode node in path.Nodes)
             {
                 foreach (InputBehavior behavior in BehaviorsOf(node))
                 {
@@ -569,7 +569,7 @@ public sealed partial class UiInput
         {
             PointerUsed(pointer, position, press: true);
             state.LastClickNode = null;
-            state.Sequence = new Sequence(SequenceOwner.Ui, button, new List<Node>());
+            state.Sequence = new Sequence(SequenceOwner.Ui, button, new List<UiNode>());
             RefreshHover(pointer, state, path);
             return InputResult.Used;
         }
@@ -578,13 +578,13 @@ public sealed partial class UiInput
             PointerUsed(pointer, position, press: true);
             PressFocus(pointer, path, ui: false);
             state.LastClickNode = null;
-            state.Sequence = new Sequence(path.Result == InputResult.Blocked ? SequenceOwner.Blocked : SequenceOwner.Game, button, new List<Node>());
+            state.Sequence = new Sequence(path.Result == InputResult.Blocked ? SequenceOwner.Blocked : SequenceOwner.Game, button, new List<UiNode>());
             RefreshHover(pointer, state, path);
             return state.Sequence.Result;
         }
         sequence = new Sequence(SequenceOwner.Ui, button, Geometric(path));
         state.Sequence = sequence;
-        Node target = path.Target!;
+        UiNode target = path.Target!;
         int clickCount = ClickCount(state, target, position);
         PressDispatch dispatch = new PressDispatch(this, pointer, sequence, path, button, position, modifiers, clickCount);
         // Preview from the outermost node in, then the press from the target out; a claim stops it where it happens, and a node a handler took out of reach is skipped.
@@ -604,7 +604,7 @@ public sealed partial class UiInput
         return InputResult.Used;
     }
 
-    private void DispatchPress(PressDispatch dispatch, Node node, bool preview)
+    private void DispatchPress(PressDispatch dispatch, UiNode node, bool preview)
     {
         foreach (InputBehavior behavior in BehaviorsOf(node))
         {
@@ -667,7 +667,7 @@ public sealed partial class UiInput
             }
         }
         HitPath path = Hit(surface, position);
-        List<Node> over = Geometric(path);
+        List<UiNode> over = Geometric(path);
         foreach (Participant participant in sequence.Live())
         {
             End(pointer, participant, participant == winner ? PointerEndReason.Released : PointerEndReason.Claimed, position, !participant.Detached && over.Contains(participant.Node));
@@ -711,7 +711,7 @@ public sealed partial class UiInput
     // A popup's OutsidePress hears a press whose bubble path doesn't pass through its content, topmost popup first; any that says no takes the press.
     private bool OutsidePressGoesOn(UiSurface surface, Pointer pointer, HitPath path)
     {
-        HashSet<Node> onPath = new HashSet<Node>(path.Nodes);
+        HashSet<UiNode> onPath = new HashSet<UiNode>(path.Nodes);
         for (int rootIndex = surface.RootList.Count - 1; rootIndex >= 0; rootIndex--)
         {
             UiRoot root = surface.RootList[rootIndex];
@@ -738,7 +738,7 @@ public sealed partial class UiInput
         return true;
     }
 
-    private int ClickCount(PointerState state, Node target, Vector2F position)
+    private int ClickCount(PointerState state, UiNode target, Vector2F position)
     {
         float slop = ClickSlop * target.Root!.Scale;
         Vector2F moved = position - state.LastClickPosition;
@@ -764,7 +764,7 @@ public sealed partial class UiInput
             {
                 continue;
             }
-            Node node = participant.Node;
+            UiNode node = participant.Node;
             if (!IsAttached(node) || !BehaviorsOf(node).Contains(participant.Behavior))
             {
                 if (participant.Capture != null && participant.Capture.OutlivesNode)
@@ -823,9 +823,9 @@ public sealed partial class UiInput
     // Hover is the hit path's nodes in their own tree (not through a popup's owner), except while an interaction is under way: the game's or a blocked one hovers nothing, and the UI's only the nodes its press hit. Pressed is a participant's node while the pointer is over it, and a claimant's throughout. Enter and leave reach the node's behaviours whether or not it is enabled, so they always pair.
     private void RefreshHover(Pointer pointer, PointerState state, HitPath path)
     {
-        List<Node> geometric = Geometric(path);
-        List<Node> hovered = new List<Node>();
-        List<Node> pressed = new List<Node>();
+        List<UiNode> geometric = Geometric(path);
+        List<UiNode> hovered = new List<UiNode>();
+        List<UiNode> pressed = new List<UiNode>();
         Sequence? sequence = state.Sequence;
         if (sequence == null)
         {
@@ -833,7 +833,7 @@ public sealed partial class UiInput
         }
         else if (sequence.Owner == SequenceOwner.Ui)
         {
-            foreach (Node node in geometric)
+            foreach (UiNode node in geometric)
             {
                 if (sequence.PressNodes.Contains(node))
                 {
@@ -848,7 +848,7 @@ public sealed partial class UiInput
                 }
             }
         }
-        foreach (Node node in state.Hovered)
+        foreach (UiNode node in state.Hovered)
         {
             if (!hovered.Contains(node))
             {
@@ -862,7 +862,7 @@ public sealed partial class UiInput
         }
         for (int index = hovered.Count - 1; index >= 0; index--)
         {
-            Node node = hovered[index];
+            UiNode node = hovered[index];
             if (!state.Hovered.Contains(node))
             {
                 node.HoverCount++;
@@ -873,7 +873,7 @@ public sealed partial class UiInput
                 }
             }
         }
-        foreach (Node node in state.Pressed)
+        foreach (UiNode node in state.Pressed)
         {
             if (!pressed.Contains(node))
             {
@@ -881,7 +881,7 @@ public sealed partial class UiInput
                 node.InputStateChanged();
             }
         }
-        foreach (Node node in pressed)
+        foreach (UiNode node in pressed)
         {
             if (!state.Pressed.Contains(node))
             {
@@ -898,11 +898,11 @@ public sealed partial class UiInput
     // Roots topmost first, each one's tops topmost first, each subtree children before the node: the paint order reversed, within the same clips and at the same snapped edges as drawing. Then modality, from the paint order: under a modal, a point that hits nothing above it is blocked, and the bubble path stops before the first inert node (a modal popup's owner).
     private HitPath Hit(UiSurface surface, Vector2F position)
     {
-        Node? target = null;
+        UiNode? target = null;
         for (int rootIndex = surface.RootList.Count - 1; rootIndex >= 0 && target == null; rootIndex--)
         {
             UiRoot root = surface.RootList[rootIndex];
-            List<Node> tops = new List<Node>(root.TopsInOrder());
+            List<UiNode> tops = new List<UiNode>(root.TopsInOrder());
             // Hit only inside the root's rect, where it draws.
             Rect2F rootRect = root.PixelRect;
             for (int topIndex = tops.Count - 1; topIndex >= 0 && target == null; topIndex--)
@@ -919,15 +919,15 @@ public sealed partial class UiInput
         {
             return HitPath.Miss;
         }
-        List<Node> nodes = new List<Node>();
-        for (Node? walk = target; walk != null && !modality.IsInert(walk); walk = walk.InputParent)
+        List<UiNode> nodes = new List<UiNode>();
+        for (UiNode? walk = target; walk != null && !modality.IsInert(walk); walk = walk.InputParent)
         {
             nodes.Add(walk);
         }
         return new HitPath(InputResult.Used, target, nodes);
     }
 
-    private static Node? HitNode(Node node, Vector2F position, Rect2F clip)
+    private static UiNode? HitNode(UiNode node, Vector2F position, Rect2F clip)
     {
         if (!node.IsPlacedSelf || node.Hit == HitMode.None)
         {
@@ -937,10 +937,10 @@ public sealed partial class UiInput
         Rect2F childClip = node.ClipsDescendants ? Intersect(clip, edges) : clip;
         if (Inside(childClip, position))
         {
-            IReadOnlyList<Node> children = node.ChildrenInPaintOrder;
+            IReadOnlyList<UiNode> children = node.ChildrenInPaintOrder;
             for (int index = children.Count - 1; index >= 0; index--)
             {
-                Node? target = HitNode(children[index], position, childClip);
+                UiNode? target = HitNode(children[index], position, childClip);
                 if (target != null)
                 {
                     return target;
@@ -964,10 +964,10 @@ public sealed partial class UiInput
         return point.X >= rect.Min.X && point.X < rect.Max.X && point.Y >= rect.Min.Y && point.Y < rect.Max.Y;
     }
 
-    private static List<Node> Geometric(HitPath path)
+    private static List<UiNode> Geometric(HitPath path)
     {
-        List<Node> nodes = new List<Node>();
-        for (Node? walk = path.Target; walk != null; walk = walk.Parent)
+        List<UiNode> nodes = new List<UiNode>();
+        for (UiNode? walk = path.Target; walk != null; walk = walk.Parent)
         {
             nodes.Add(walk);
         }
@@ -975,12 +975,12 @@ public sealed partial class UiInput
     }
 
     // A node input can reach: placed, in a root attached to a surface of this context.
-    private bool IsAttached(Node node)
+    private bool IsAttached(UiNode node)
     {
         return node.IsPlaced && rootSurfaces.ContainsKey(node.Root!);
     }
 
-    private bool IsInert(Node node)
+    private bool IsInert(UiNode node)
     {
         return node.Root != null && rootSurfaces.TryGetValue(node.Root, out UiSurface? surface) && ModalityOf(surface).IsInert(node);
     }
@@ -996,7 +996,7 @@ public sealed partial class UiInput
     }
 
     // Whether a dispatch may still call this node's behaviours: a handler earlier in the same dispatch may have removed it, disabled it, or opened a modal over it.
-    private bool Reachable(Node node)
+    private bool Reachable(UiNode node)
     {
         return IsAttached(node) && node.IsEnabled && !IsInert(node);
     }
@@ -1004,14 +1004,14 @@ public sealed partial class UiInput
     // Modality on one surface, from its paint order: everything painted before the topmost placed modal node is inert. The one source both hit-testing and the inertness of participants read.
     private sealed class Modality
     {
-        private readonly Dictionary<Node, int> order = new Dictionary<Node, int>();
+        private readonly Dictionary<UiNode, int> order = new Dictionary<UiNode, int>();
         private readonly int modal = -1;
 
         public Modality(UiSurface surface)
         {
             foreach (UiRoot root in surface.RootList)
             {
-                foreach (Node top in root.TopsInOrder())
+                foreach (UiNode top in root.TopsInOrder())
                 {
                     Number(top, ref modal);
                 }
@@ -1026,12 +1026,12 @@ public sealed partial class UiInput
             }
         }
 
-        public bool IsInert(Node node)
+        public bool IsInert(UiNode node)
         {
             return modal >= 0 && order.TryGetValue(node, out int index) && index < modal;
         }
 
-        private void Number(Node node, ref int topmost)
+        private void Number(UiNode node, ref int topmost)
         {
             if (!node.IsPlacedSelf)
             {
@@ -1043,7 +1043,7 @@ public sealed partial class UiInput
             {
                 topmost = index;
             }
-            foreach (Node child in node.ChildrenInPaintOrder)
+            foreach (UiNode child in node.ChildrenInPaintOrder)
             {
                 Number(child, ref topmost);
             }
@@ -1053,7 +1053,7 @@ public sealed partial class UiInput
     // ---------- Calls into behaviours
 
     // The layout's own behaviour (as it was when the layout was set), then the node's list.
-    private static List<InputBehavior> BehaviorsOf(Node node)
+    private static List<InputBehavior> BehaviorsOf(UiNode node)
     {
         List<InputBehavior> list = new List<InputBehavior>();
         if (node.LayoutBehavior is InputBehavior own)
@@ -1064,7 +1064,7 @@ public sealed partial class UiInput
         return list;
     }
 
-    private void Queue(Node? node, string what, Action call)
+    private void Queue(UiNode? node, string what, Action call)
     {
         pending.Add((node, what, call));
     }
@@ -1073,14 +1073,14 @@ public sealed partial class UiInput
     {
         while (pending.Count > 0)
         {
-            (Node? node, string what, Action call) = pending[0];
+            (UiNode? node, string what, Action call) = pending[0];
             pending.RemoveAt(0);
             Call(node, what, call);
         }
     }
 
     // A behaviour that throws is logged and treated as not having used the event; false tells the caller to take that one participant out. Whatever it did to the tree, modality is computed afresh after it.
-    private bool Call(Node? node, string what, Action call)
+    private bool Call(UiNode? node, string what, Action call)
     {
         try
         {
@@ -1201,7 +1201,7 @@ public sealed partial class UiInput
     }
 
     // A surface position in the node's logical coordinates, from the snapped top-left it is drawn and hit at.
-    internal static Vector2F Local(Node node, Vector2F surfacePosition)
+    internal static Vector2F Local(UiNode node, Vector2F surfacePosition)
     {
         return (surfacePosition - node.PhysicalEdges().Min) / node.EffectiveScale;
     }
@@ -1220,14 +1220,14 @@ public sealed partial class UiInput
         public UiSurface? Surface;
         public Vector2F Position;
         public Sequence? Sequence;
-        public List<Node> Hovered = new List<Node>();
-        public List<Node> Pressed = new List<Node>();
-        public Node? LastClickNode;
+        public List<UiNode> Hovered = new List<UiNode>();
+        public List<UiNode> Pressed = new List<UiNode>();
+        public UiNode? LastClickNode;
         public double LastClickTime;
         public Vector2F LastClickPosition;
         public int LastClickCount;
         // The tooltip under way: the node the pointer rests on that has one, since when, and the box shown for it, if any.
-        public Node? TooltipNode;
+        public UiNode? TooltipNode;
         // The text of the tooltip under way, so a changed text shows anew; null for built content, whose builder may be a fresh closure every frame.
         public string? TooltipText;
         public double TooltipSince;
@@ -1239,7 +1239,7 @@ public sealed partial class UiInput
     // One interaction: from its first button down to its last up, owned by whoever took the first press.
     internal sealed class Sequence
     {
-        public Sequence(SequenceOwner owner, MouseButton first, List<Node> pressNodes)
+        public Sequence(SequenceOwner owner, MouseButton first, List<UiNode> pressNodes)
         {
             Owner = owner;
             Held.Add(first);
@@ -1251,7 +1251,7 @@ public sealed partial class UiInput
         public HashSet<MouseButton> Held { get; } = new HashSet<MouseButton>();
 
         // The press's hit path in the target's own tree: while the UI owns the interaction, only these can be hovered.
-        public List<Node> PressNodes { get; }
+        public List<UiNode> PressNodes { get; }
 
         public List<Participant> Participants { get; } = new List<Participant>();
 
@@ -1286,7 +1286,7 @@ public sealed partial class UiInput
 
     internal sealed class Participant
     {
-        public Participant(InputBehavior behavior, Node node, int pathIndex)
+        public Participant(InputBehavior behavior, UiNode node, int pathIndex)
         {
             Behavior = behavior;
             Node = node;
@@ -1295,7 +1295,7 @@ public sealed partial class UiInput
 
         public InputBehavior Behavior { get; }
 
-        public Node Node { get; }
+        public UiNode Node { get; }
 
         // The node's place on the press's hit path, target 0; the tracker nearest the target wins an unclaimed release.
         public int PathIndex { get; }
@@ -1331,7 +1331,7 @@ public sealed partial class UiInput
 
         public MouseButton Button { get; }
 
-        public Node Target
+        public UiNode Target
         {
             get
             {
@@ -1350,7 +1350,7 @@ public sealed partial class UiInput
         // Set once the press has gone by: who takes part is settled.
         public bool Done { get; set; }
 
-        public PointerCapture? Join(InputBehavior behavior, Node node, bool claim)
+        public PointerCapture? Join(InputBehavior behavior, UiNode node, bool claim)
         {
             if (Done)
             {
@@ -1370,7 +1370,7 @@ public sealed partial class UiInput
         }
 
         // A behaviour that threw leaves without hearing an end; a claim it made stands, so the interaction stays the UI's with no one in it.
-        public void Drop(InputBehavior behavior, Node node)
+        public void Drop(InputBehavior behavior, UiNode node)
         {
             Participant? participant = Find(behavior, node);
             if (participant != null)
@@ -1379,7 +1379,7 @@ public sealed partial class UiInput
             }
         }
 
-        private Participant? Find(InputBehavior behavior, Node node)
+        private Participant? Find(InputBehavior behavior, UiNode node)
         {
             foreach (Participant existing in sequence.Participants)
             {
@@ -1391,7 +1391,7 @@ public sealed partial class UiInput
             return null;
         }
 
-        private Participant Add(InputBehavior behavior, Node node)
+        private Participant Add(InputBehavior behavior, UiNode node)
         {
             int index = 0;
             while (index < path.Nodes.Count && path.Nodes[index] != node)

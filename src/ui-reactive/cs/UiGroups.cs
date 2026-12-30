@@ -53,7 +53,7 @@ internal abstract class UiEntry
 // A node a widget call made (UiBuilder.Widget), with the state its create function keeps beside it.
 internal sealed class UiNodeEntry : UiEntry
 {
-    public UiNodeEntry(object kind, Node node, object state)
+    public UiNodeEntry(object kind, UiNode node, object state)
     {
         Kind = kind;
         Node = node;
@@ -64,7 +64,7 @@ internal sealed class UiNodeEntry : UiEntry
     // What made it, a create function's method, so a different kind at the same site replaces the node.
     public object Kind { get; }
 
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     public object State { get; }
 
@@ -144,18 +144,18 @@ internal sealed class UiStateEntry : UiEntry
 // The children a run gave one slot of one node, in order; reconciled against the node's children once the run is done.
 internal sealed class UiFrame
 {
-    public UiFrame(Node parent, Slot slot)
+    public UiFrame(UiNode parent, Slot slot)
     {
         Parent = parent;
         Slot = slot;
     }
 
-    public Node Parent { get; }
+    public UiNode Parent { get; }
 
     // The slot as its node's layout declares it this run: a swap may keep the name but change whether it holds a list.
     public Slot Slot;
 
-    public List<Node> Children { get; } = new List<Node>();
+    public List<UiNode> Children { get; } = new List<UiNode>();
 
     public int Run;
 
@@ -176,8 +176,8 @@ internal class UiGroup : UiEntry
     private List<UiKeyTable>? keyOrder;
 
     // The nodes this group put straight into the frame it was entered in, last successful run and this one: what a failing run keeps.
-    public List<Node> Fragment = new List<Node>();
-    public List<Node> Emitting = new List<Node>();
+    public List<UiNode> Fragment = new List<UiNode>();
+    public List<UiNode> Emitting = new List<UiNode>();
 
     // The frame its top-level nodes go into (null at the very top), and how deep the frame stack was when it was entered.
     public UiFrame? EntryFrame;
@@ -286,13 +286,13 @@ internal class UiGroup : UiEntry
 // A widget's content in one slot of its node or of a node beneath it (UiWidget.Open).
 internal sealed class UiContentGroup : UiGroup
 {
-    public UiContentGroup(Node into, Slot slot)
+    public UiContentGroup(UiNode into, Slot slot)
     {
         Into = into;
         Slot = slot;
     }
 
-    public Node Into { get; }
+    public UiNode Into { get; }
 
     public Slot Slot { get; }
 }
@@ -322,13 +322,13 @@ internal sealed class UiLayerGroup : UiGroup
 
 internal sealed class UiPopupGroup : UiGroup
 {
-    public UiPopupGroup(Node content)
+    public UiPopupGroup(UiNode content)
     {
         Content = content;
         Target = new UiTarget(content);
     }
 
-    public Node Content { get; }
+    public UiNode Content { get; }
 
     public UiTarget Target { get; }
 
@@ -336,7 +336,7 @@ internal sealed class UiPopupGroup : UiGroup
 
     // What the last run asked for, applied once it is done.
     public Layer? Layer;
-    public Node? Owner;
+    public UiNode? Owner;
     public Placement Placement;
 
     // The app's outside-press handler as of the last run, and the delegate given to the popup once.
@@ -476,12 +476,12 @@ internal sealed class UiKeyTable<TKey> : UiKeyTable where TKey : IEquatable<TKey
 // The modifiers a node took (UiModifiers): the ones this run has set, and the ones the last finished run set, so one that stops being set goes back to unset when the run ends.
 internal sealed class UiTarget
 {
-    public UiTarget(Node node)
+    public UiTarget(UiNode node)
     {
         Node = node;
     }
 
-    public Node Node { get; }
+    public UiNode Node { get; }
 
     // Bits by UiModifier.
     public ulong Now;

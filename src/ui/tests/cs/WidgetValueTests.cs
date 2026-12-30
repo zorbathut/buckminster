@@ -51,20 +51,20 @@ internal static class UiWidgetLooks
         };
     }
 
-    public static Color[] Fills(Node node)
+    public static Color[] Fills(UiNode node)
     {
         node.Root!.Paint();
         return node.DrawList.Where(command => command.Kind == DrawCommandKind.Box).Select(command => command.Fill).ToArray();
     }
 
     // The rect of the box drawn in `fill`, in the node's coordinates.
-    public static Rect2F RectOf(Node node, Color fill)
+    public static Rect2F RectOf(UiNode node, Color fill)
     {
         node.Root!.Paint();
         return node.DrawList.Single(command => command.Kind == DrawCommandKind.Box && command.Fill == fill).Rect;
     }
 
-    public static Node Place(UiInputRig rig, Node node, float x, float y, float width, float height)
+    public static UiNode Place(UiInputRig rig, UiNode node, float x, float y, float width, float height)
     {
         node.LayoutParams = new UiPlaceParams(UiTest.R(x, y, width, height));
         rig.Page.Add(node);
@@ -84,11 +84,11 @@ internal static class UiWidgetLooks
 [TestFixture]
 public class UiCheckBoxTests : UiInputFixture
 {
-    private static (UiInputRig Rig, Node Node, LayoutCheck Check) CheckBox(bool navigation = false)
+    private static (UiInputRig Rig, UiNode Node, LayoutCheck Check) CheckBox(bool navigation = false)
     {
         UiInputRig rig = UiWidgetLooks.Rig(navigation);
         LayoutCheck check = new LayoutCheck();
-        Node node = UiWidgetLooks.Place(rig, Widgets.CheckBox(check), 0, 0, 60, 20);
+        UiNode node = UiWidgetLooks.Place(rig, Widgets.CheckBox(check), 0, 0, 60, 20);
         rig.Layout();
         rig.Input.Update(0);
         return (rig, node, check);
@@ -97,7 +97,7 @@ public class UiCheckBoxTests : UiInputFixture
     [Test]
     public void CheckBox_AClickAndAcceptToggleIt()
     {
-        (UiInputRig rig, Node _, LayoutCheck check) = CheckBox(navigation: true);
+        (UiInputRig rig, UiNode _, LayoutCheck check) = CheckBox(navigation: true);
         rig.Press(40, 10);
         rig.Release(40, 10);
         Assert.That(check.Checked.Value, Is.True, "a click anywhere on the row");
@@ -112,7 +112,7 @@ public class UiCheckBoxTests : UiInputFixture
     [Test]
     public void CheckBox_Controlled_ShowsItsProposalUntilTheEcho()
     {
-        (UiInputRig rig, Node _, LayoutCheck check) = CheckBox();
+        (UiInputRig rig, UiNode _, LayoutCheck check) = CheckBox();
         check.Checked.Controlled = true;
         List<bool> asked = new List<bool>();
         check.Checked.UserChanged = (value, revision) => asked.Add(value);
@@ -128,7 +128,7 @@ public class UiCheckBoxTests : UiInputFixture
     [Test]
     public void CheckBox_Checking_RepaintsTheIndicatorWithoutMeasuringAgain()
     {
-        (UiInputRig rig, Node node, LayoutCheck check) = CheckBox();
+        (UiInputRig rig, UiNode node, LayoutCheck check) = CheckBox();
         Assert.That(UiWidgetLooks.Fills(node), Is.EqualTo(new[] { UiWidgetLooks.Off }));
         check.Checked.Value = true;
         Assert.That(node.IsWidthMeasured, Is.True);
@@ -139,7 +139,7 @@ public class UiCheckBoxTests : UiInputFixture
     [Test]
     public void CheckBox_Disabled_NeverTogglesAndShowsItsDisabledIndicator()
     {
-        (UiInputRig rig, Node node, LayoutCheck check) = CheckBox(navigation: true);
+        (UiInputRig rig, UiNode node, LayoutCheck check) = CheckBox(navigation: true);
         node.Enabled = false;
         rig.Press(5, 5);
         rig.Release(5, 5);
@@ -152,7 +152,7 @@ public class UiCheckBoxTests : UiInputFixture
     public void CheckBox_IsACheckBoxNamedByItsLabel_InTheRightToLeftCorner()
     {
         using FontLibrary fonts = new FontLibrary();
-        (UiInputRig rig, Node node, LayoutCheck check) = CheckBox();
+        (UiInputRig rig, UiNode node, LayoutCheck check) = CheckBox();
         rig.Root.Fonts = fonts;
         node.Add(Widgets.Label("Sound"));
         check.Checked.Value = true;
@@ -171,27 +171,27 @@ public class UiCheckBoxTests : UiInputFixture
 [TestFixture]
 public class UiRadioTests : UiInputFixture
 {
-    private static (UiInputRig Rig, RadioGroup<string> Group, Node[] Buttons, Node Before, Node After) Group(string initial = "a")
+    private static (UiInputRig Rig, RadioGroup<string> Group, UiNode[] Buttons, UiNode Before, UiNode After) Group(string initial = "a")
     {
         UiInputRig rig = UiWidgetLooks.Rig(navigation: true);
-        Node before = rig.Button(rig.Page, "before", 0, 0, 40, 10);
+        UiNode before = rig.Button(rig.Page, "before", 0, 0, 40, 10);
         RadioGroup<string> group = new RadioGroup<string>(initial);
-        Node node = UiWidgetLooks.Place(rig, Widgets.RadioGroup(group), 0, 20, 60, 60);
+        UiNode node = UiWidgetLooks.Place(rig, Widgets.RadioGroup(group), 0, 20, 60, 60);
         node.Layout = new LayoutStack(Axis.Vertical);
         string[] values = ["a", "b", "c"];
-        Node[] buttons = values.Select(value =>
+        UiNode[] buttons = values.Select(value =>
         {
-            Node button = Widgets.Radio(new LayoutRadio<string>(group, value));
+            UiNode button = Widgets.Radio(new LayoutRadio<string>(group, value));
             node.Add(button);
             return button;
         }).ToArray();
-        Node after = rig.Button(rig.Page, "after", 0, 100, 40, 10);
+        UiNode after = rig.Button(rig.Page, "after", 0, 100, 40, 10);
         rig.Layout();
         rig.Input.Update(0);
         return (rig, group, buttons, before, after);
     }
 
-    private static bool[] Checked(Node[] buttons)
+    private static bool[] Checked(UiNode[] buttons)
     {
         return buttons.Select(button => ((LayoutRadio<string>)button.Layout!).IsChecked).ToArray();
     }
@@ -199,7 +199,7 @@ public class UiRadioTests : UiInputFixture
     [Test]
     public void Radio_AClickChoosesIt_AndTheOthersRepaint()
     {
-        (UiInputRig rig, RadioGroup<string> group, Node[] buttons, Node _, Node _) = Group();
+        (UiInputRig rig, RadioGroup<string> group, UiNode[] buttons, UiNode _, UiNode _) = Group();
         Assert.That(Checked(buttons), Is.EqualTo(new[] { true, false, false }));
         Assert.That(UiWidgetLooks.Fills(buttons[0]), Is.EqualTo(new[] { UiWidgetLooks.On, UiWidgetLooks.Mark }));
         rig.Press(5, buttons[1].Bounds.Min.Y + 25);
@@ -214,7 +214,7 @@ public class UiRadioTests : UiInputFixture
     [Test]
     public void Radio_ArrowsAlongTheGroupChoose_AndLeaveAtTheEnds()
     {
-        (UiInputRig rig, RadioGroup<string> group, Node[] buttons, Node before, Node after) = Group();
+        (UiInputRig rig, RadioGroup<string> group, UiNode[] buttons, UiNode before, UiNode after) = Group();
         UiUser user = rig.Input.PrimaryUser;
         Assert.That(user.Focused, Is.SameAs(before));
         rig.Tap(KeyCode.ArrowDown);
@@ -241,10 +241,10 @@ public class UiRadioTests : UiInputFixture
     [Test]
     public void Radio_ButtonsComeAndGoWithTheTree()
     {
-        (UiInputRig rig, RadioGroup<string> group, Node[] buttons, Node _, Node _) = Group("b");
-        Node groupNode = group.Node!;
+        (UiInputRig rig, RadioGroup<string> group, UiNode[] buttons, UiNode _, UiNode _) = Group("b");
+        UiNode groupNode = group.Node!;
         groupNode.Remove(buttons[1]);
-        Node again = Widgets.Radio(new LayoutRadio<string>(group, "b"));
+        UiNode again = Widgets.Radio(new LayoutRadio<string>(group, "b"));
         groupNode.Add(again);
         rig.Layout();
         Assert.That(((LayoutRadio<string>)again.Layout!).IsChecked, Is.True);
@@ -255,7 +255,7 @@ public class UiRadioTests : UiInputFixture
     [Test]
     public void Radio_IsARadioGroupOfRadioButtons()
     {
-        (UiInputRig rig, RadioGroup<string> _, Node[] buttons, Node _, Node _) = Group("b");
+        (UiInputRig rig, RadioGroup<string> _, UiNode[] buttons, UiNode _, UiNode _) = Group("b");
         SemanticTree tree = rig.Input.SemanticsOf(rig.Surface);
         SemanticNode group = tree.Get(SemanticRole.RadioGroup);
         SemanticNode[] options = tree.All(SemanticRole.RadioButton).ToArray();
@@ -269,11 +269,11 @@ public class UiRadioTests : UiInputFixture
 public class UiSliderTests : UiInputFixture
 {
     // A slider 110 wide: its thumb (10) travels 100, so x = 5 + value * 100 over the range 0..1.
-    private static (UiInputRig Rig, Node Node, LayoutSlider Slider) Slider(bool navigation = false)
+    private static (UiInputRig Rig, UiNode Node, LayoutSlider Slider) Slider(bool navigation = false)
     {
         UiInputRig rig = UiWidgetLooks.Rig(navigation);
         LayoutSlider slider = new LayoutSlider();
-        Node node = UiWidgetLooks.Place(rig, Widgets.Slider(slider), 0, 0, 110, 10);
+        UiNode node = UiWidgetLooks.Place(rig, Widgets.Slider(slider), 0, 0, 110, 10);
         rig.Layout();
         rig.Input.Update(0);
         return (rig, node, slider);
@@ -282,7 +282,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_APressOnTheThumbKeepsItsGrip_OneOnTheTrackJumps_AndEachDragCommitsOnce()
     {
-        (UiInputRig rig, Node _, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode _, LayoutSlider slider) = Slider();
         List<double> committed = new List<double>();
         slider.Value.Committed = committed.Add;
         rig.Press(8, 5);
@@ -300,7 +300,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_AnotherButtonDuringADrag_Reverts()
     {
-        (UiInputRig rig, Node _, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode _, LayoutSlider slider) = Slider();
         rig.Press(5, 5);
         rig.Move(55, 5);
         rig.Press(55, 5, MouseButton.Right);
@@ -312,8 +312,8 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_LeftAndRightStep_MirroredRightToLeft_WhileUpAndDownNavigate()
     {
-        (UiInputRig rig, Node node, LayoutSlider slider) = Slider(navigation: true);
-        Node below = rig.Button(rig.Page, "below", 0, 50);
+        (UiInputRig rig, UiNode node, LayoutSlider slider) = Slider(navigation: true);
+        UiNode below = rig.Button(rig.Page, "below", 0, 50);
         rig.Layout();
         slider.Range = new SliderRange(0, 10, 1);
         Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(node));
@@ -339,7 +339,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_KeepsItsValueAsSet_AndAppliesItCoerced()
     {
-        (UiInputRig _, Node _, LayoutSlider slider) = Slider();
+        (UiInputRig _, UiNode _, LayoutSlider slider) = Slider();
         slider.Value.Value = 7.3;
         slider.Range = new SliderRange(0, 5, 2);
         Assert.That((slider.Value.Value, slider.AppliedValue), Is.EqualTo((7.3, 5.0)), "Max is reachable off the steps");
@@ -352,7 +352,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_ByTouch_DragsOnlyAlongItsTrack()
     {
-        (UiInputRig rig, Node _, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode _, LayoutSlider slider) = Slider();
         Pointer finger = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
         rig.Press(5, 5, pointer: finger);
         rig.Move(5, 40, pointer: finger);
@@ -368,7 +368,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_ASecondTouchWaitsOutTheFirstsDrag()
     {
-        (UiInputRig rig, Node _, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode _, LayoutSlider slider) = Slider();
         List<double> committed = new List<double>();
         slider.Value.Committed = committed.Add;
         Pointer first = rig.Input.PrimaryUser.AddPointer(PointerKind.Touch);
@@ -386,7 +386,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_AssistiveTechSetsAndStepsIt()
     {
-        (UiInputRig rig, Node node, LayoutSlider slider) = Slider();
+        (UiInputRig rig, UiNode node, LayoutSlider slider) = Slider();
         slider.Range = new SliderRange(0, 10, 2);
         rig.Input.Perform(node, SemanticAction.SetValue, 5, "");
         Assert.That(slider.Value.Value, Is.EqualTo(6), "an assistive value is coerced like the user's");
@@ -399,7 +399,7 @@ public class UiSliderTests : UiInputFixture
     [Test]
     public void Slider_TheThumbHoversAndPressesOnItsOwn()
     {
-        (UiInputRig rig, Node node, LayoutSlider _) = Slider();
+        (UiInputRig rig, UiNode node, LayoutSlider _) = Slider();
         rig.Move(80, 5);
         Assert.That(UiWidgetLooks.Fills(node), Does.Contain(UiWidgetLooks.Thumb).And.Not.Contain(UiWidgetLooks.ThumbHovered), "over the track, not the thumb");
         rig.Move(5, 5);
@@ -409,7 +409,7 @@ public class UiSliderTests : UiInputFixture
         rig.Release(5, 5);
         rig.Move(150, 150);
         Assert.That(UiWidgetLooks.Fills(node), Does.Contain(UiWidgetLooks.Thumb));
-        Node other = rig.Box(rig.Page, 0, 100, 50, 50);
+        UiNode other = rig.Box(rig.Page, 0, 100, 50, 50);
         rig.Layout();
         rig.Press(10, 110);
         rig.Move(5, 5);
@@ -423,14 +423,14 @@ public class UiSliderTests : UiInputFixture
 public class UiScrollBarTests : UiInputFixture
 {
     // A 100x100 viewport over 400 of content: the thumb is 25 long and travels 75 for 300 of offset.
-    private static (UiInputRig Rig, Node Scroll, LayoutScroll Layout) Scroll()
+    private static (UiInputRig Rig, UiNode Scroll, LayoutScroll Layout) Scroll()
     {
         UiInputRig rig = UiWidgetLooks.Rig();
         LayoutScroll layout = new LayoutScroll();
-        Node scroll = new Node();
+        UiNode scroll = new UiNode();
         scroll.Layout = layout;
         UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Height = SizeSpec.Fixed(400);
         scroll.Add(content);
         rig.Layout();
@@ -441,7 +441,7 @@ public class UiScrollBarTests : UiInputFixture
     [Test]
     public void ScrollBar_IsReservedAndPaintedAtTheThemesWidth_UnlessTheViewSetsItsOwn()
     {
-        (UiInputRig rig, Node scroll, LayoutScroll layout) = Scroll();
+        (UiInputRig rig, UiNode scroll, LayoutScroll layout) = Scroll();
         Assert.That(layout.BarShown, Is.True);
         Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Track), Is.EqualTo(UiTest.R(90, 0, 10, 100)));
         Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Thumb), Is.EqualTo(UiTest.R(90, 0, 10, 25)));
@@ -457,12 +457,12 @@ public class UiScrollBarTests : UiInputFixture
     public void ScrollBar_TakesPresses_WhileTheViewsEmptySpacePassesThem()
     {
         UiInputRig rig = UiWidgetLooks.Rig();
-        Node under = rig.Box(rig.Page, 0, 0, 200, 200);
+        UiNode under = rig.Box(rig.Page, 0, 0, 200, 200);
         LayoutScroll layout = new LayoutScroll();
-        Node scroll = new Node();
+        UiNode scroll = new UiNode();
         scroll.Layout = layout;
         UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
-        Node content = new Node();
+        UiNode content = new UiNode();
         content.Height = SizeSpec.Fixed(400);
         content.Width = SizeSpec.Fixed(20);
         scroll.Add(content);
@@ -481,7 +481,7 @@ public class UiScrollBarTests : UiInputFixture
     [Test]
     public void ScrollBar_TheThumbDragsInProportion_AndAMouseDragOnTheContentDoesNot()
     {
-        (UiInputRig rig, Node _, LayoutScroll layout) = Scroll();
+        (UiInputRig rig, UiNode _, LayoutScroll layout) = Scroll();
         rig.Press(95, 10);
         rig.Move(95, 25);
         Assert.That(layout.Offset.Value, Is.EqualTo(60).Within(1e-4), "15 of 75 travel is a fifth of 300");
@@ -497,7 +497,7 @@ public class UiScrollBarTests : UiInputFixture
     [Test]
     public void ScrollBar_ShowsOnceTheContentGrowsPastTheView_AtAnUnchangedSize()
     {
-        (UiInputRig rig, Node scroll, LayoutScroll layout) = Scroll();
+        (UiInputRig rig, UiNode scroll, LayoutScroll layout) = Scroll();
         scroll.Children[0].Height = SizeSpec.Fixed(50);
         rig.Layout();
         Assert.That(UiWidgetLooks.Fills(scroll), Is.Empty);
@@ -509,9 +509,9 @@ public class UiScrollBarTests : UiInputFixture
     [Test]
     public void ScrollBar_LeavesPressesOnContentOverIt_ToTheContent()
     {
-        (UiInputRig rig, Node scroll, LayoutScroll layout) = Scroll();
+        (UiInputRig rig, UiNode scroll, LayoutScroll layout) = Scroll();
         scroll.Children[0].Layout = new UiPlaceLayout();
-        Node wide = rig.Box(scroll.Children[0], 0, 0, 100, 100);
+        UiNode wide = rig.Box(scroll.Children[0], 0, 0, 100, 100);
         wide.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 100, 100));
         rig.Layout();
         rig.Record(wide, "wide", UiInputRecorder.Join.Track);
@@ -531,7 +531,7 @@ public class UiProgressTests : UiInputFixture
     {
         UiInputRig rig = UiWidgetLooks.Rig();
         LayoutProgress progress = new LayoutProgress { Max = 10, Value = 4 };
-        Node node = UiWidgetLooks.Place(rig, Widgets.Progress(progress), 0, 0, 100, 10);
+        UiNode node = UiWidgetLooks.Place(rig, Widgets.Progress(progress), 0, 0, 100, 10);
         rig.Layout();
         Assert.That(UiWidgetLooks.RectOf(node, UiWidgetLooks.Fill), Is.EqualTo(UiTest.R(0, 0, 40, 10)));
         node.Direction = Direction.Rtl;
@@ -568,23 +568,23 @@ public class UiDropdownTests : UiInputFixture
 
     private static readonly DropdownOption<int>[] Qualities = [new DropdownOption<int>(0, "Low"), new DropdownOption<int>(1, "Medium"), new DropdownOption<int>(2, "Very high")];
 
-    private (UiInputRig Rig, Node Node, LayoutDropdown<int> Dropdown) Dropdown(bool navigation = false)
+    private (UiInputRig Rig, UiNode Node, LayoutDropdown<int> Dropdown) Dropdown(bool navigation = false)
     {
         UiInputRig rig = UiWidgetLooks.Rig(navigation);
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
         LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
         // In a row, so it takes the width it asks for.
-        Node row = UiWidgetLooks.Place(rig, new Node(), 10, 10, 180, 40);
+        UiNode row = UiWidgetLooks.Place(rig, new UiNode(), 10, 10, 180, 40);
         row.Layout = new LayoutStack(Axis.Horizontal);
-        Node node = Widgets.Dropdown(dropdown);
+        UiNode node = Widgets.Dropdown(dropdown);
         row.Add(node);
         rig.Layout();
         rig.Input.Update(0);
         return (rig, node, dropdown);
     }
 
-    private static void Click(UiInputRig rig, Node node)
+    private static void Click(UiInputRig rig, UiNode node)
     {
         Vector2F at = (node.AbsoluteRect.Min + node.AbsoluteRect.Max) / 2;
         rig.Press(at.X, at.Y);
@@ -599,16 +599,16 @@ public class UiDropdownTests : UiInputFixture
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
         LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
-        Node row = UiWidgetLooks.Place(rig, new Node(), 10, 10, 180, 40);
+        UiNode row = UiWidgetLooks.Place(rig, new UiNode(), 10, 10, 180, 40);
         row.Layout = new LayoutStack(Axis.Horizontal);
         row.Zoom = 0.5f;
-        Node node = Widgets.Dropdown(dropdown);
+        UiNode node = Widgets.Dropdown(dropdown);
         node.Width = SizeSpec.Fixed(300);
         row.Add(node);
         rig.Layout();
         rig.Input.Update(0);
         Click(rig, node);
-        Node list = dropdown.Popup!.Content;
+        UiNode list = dropdown.Popup!.Content;
         Assert.That(list.EffectiveScale, Is.EqualTo(node.EffectiveScale));
         Assert.That(list.AbsoluteRect.Size.X, Is.GreaterThanOrEqualTo(node.AbsoluteRect.Size.X - 0.01f));
         Assert.That(node.AbsoluteRect.Size.X, Is.EqualTo(150).Within(0.01f));
@@ -617,7 +617,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_OpensItsOptions_AndChoosingSetsTheValueAndCloses()
     {
-        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
         Click(rig, node);
         Popup popup = dropdown.Popup!;
         Assert.That(popup, Is.Not.Null);
@@ -631,7 +631,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_AnOutsidePressOrBackClosesIt_ChoosingNothing()
     {
-        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown(navigation: true);
+        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown(navigation: true);
         Click(rig, node);
         rig.Press(190, 190);
         rig.Release(190, 190);
@@ -652,7 +652,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_ItsListGoesWithIt_HoweverItGoes()
     {
-        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
         Click(rig, node);
         node.Enabled = false;
         rig.Input.Update(0.1);
@@ -675,7 +675,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_AssistiveTechExpandsAndCollapsesIt()
     {
-        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
         rig.Input.Perform(node, SemanticAction.Expand, 0, "");
         Assert.That(dropdown.IsOpen, Is.True);
         rig.Layout();
@@ -698,7 +698,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_MeasuresToItsWidestLabel_AndShowsNothingForAnUnknownValue()
     {
-        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
         float width = node.Bounds.Size.X;
         dropdown.Value.Value = 0;
         rig.Layout();
@@ -716,7 +716,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_AChangeToItsOptionsWhileOpen_RebuildsTheList()
     {
-        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
         Click(rig, node);
         dropdown.Options = Qualities.Take(2).ToArray();
         Assert.That(dropdown.Popup!.Content.Children, Has.Count.EqualTo(2));
@@ -725,7 +725,7 @@ public class UiDropdownTests : UiInputFixture
     [Test]
     public void Dropdown_IsAButtonWithItsChoiceAsValue_ExpandedWhileOpen()
     {
-        (UiInputRig rig, Node node, LayoutDropdown<int> dropdown) = Dropdown();
+        (UiInputRig rig, UiNode node, LayoutDropdown<int> dropdown) = Dropdown();
         node.Semantics = new Semantics { Label = "Quality" };
         SemanticNode described = rig.Input.SemanticsOf(rig.Surface).Get(SemanticRole.Button, "Quality");
         Assert.That((described.Value, described.Expanded), Is.EqualTo(("Medium", (bool?)false)));

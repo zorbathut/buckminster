@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Buckminster.Ui;
 
 /// <summary>One pin on one axis: the point at fraction <see cref="Mine"/> along the child (0 its start, 1 its end) sits at fraction <see cref="Theirs"/> along <see cref="Target"/>, plus <see cref="Offset"/>. A null target means the parent's content box. Fractions on the inline axis are logical, so they mirror in right-to-left content.</summary>
-public readonly record struct Pin(float Mine, Node? Target, float Theirs, float Offset);
+public readonly record struct Pin(float Mine, UiNode? Target, float Theirs, float Offset);
 
 /// <summary>A child's pins within a <see cref="LayoutPin"/>: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.</summary>
 public sealed record ParamsPin : ILayoutParams
@@ -182,7 +182,7 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
-    protected internal override void ValidateChildParams(Node child, ILayoutParams parameters)
+    protected internal override void ValidateChildParams(UiNode child, ILayoutParams parameters)
     {
         if (parameters is ParamsPin pins)
         {
@@ -280,7 +280,7 @@ public sealed class LayoutPin : Layout
         chain.RemoveAt(chain.Count - 1);
     }
 
-    private static int IndexOf(LayoutChildren children, Node target)
+    private static int IndexOf(LayoutChildren children, UiNode target)
     {
         for (int i = 0; i < children.Count; i++)
         {
@@ -303,9 +303,9 @@ public sealed class LayoutPin : Layout
     }
 
     // Refuses pins that target anything but node's parent or a sibling, and pins that would close a cycle.
-    private static void Validate(Node node, ParamsPin parameters)
+    private static void Validate(UiNode node, ParamsPin parameters)
     {
-        Node parent = node.Parent!;
+        UiNode parent = node.Parent!;
         foreach (Axis axis in new[] { Axis.Horizontal, Axis.Vertical })
         {
             foreach (Pin pin in parameters.On(axis))
@@ -319,7 +319,7 @@ public sealed class LayoutPin : Layout
                     throw new InvalidOperationException($"UI layout: node {node.Id} pins to node {pin.Target.Id}, which isn't its sibling; pins target the parent (null) or a sibling.");
                 }
                 List<NodeId> chain = new List<NodeId> { node.Id };
-                if (Reaches(pin.Target, node, axis, chain, new HashSet<Node>()))
+                if (Reaches(pin.Target, node, axis, chain, new HashSet<UiNode>()))
                 {
                     throw new InvalidOperationException($"UI layout: node {node.Id}'s {axis} pin would close a cycle: {string.Join(" -> ", chain)}.");
                 }
@@ -328,7 +328,7 @@ public sealed class LayoutPin : Layout
     }
 
     // Whether following pins from `from` reaches `goal`. `seen` bounds the walk even if a cycle not through goal already exists (built from detached nodes, which are only checked once attached).
-    private static bool Reaches(Node from, Node goal, Axis axis, List<NodeId> chain, HashSet<Node> seen)
+    private static bool Reaches(UiNode from, UiNode goal, Axis axis, List<NodeId> chain, HashSet<UiNode> seen)
     {
         chain.Add(from.Id);
         if (from == goal)
