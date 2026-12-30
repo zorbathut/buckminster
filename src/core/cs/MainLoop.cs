@@ -31,6 +31,7 @@ public static class MainLoop
     internal const int MaxStepsPerIterate = 8;
 
     private static readonly Stopwatch clock = new Stopwatch();
+    private static readonly Func<double> readClock = () => clock.Elapsed.TotalSeconds;
     private static double lastIterateSeconds;
     private static double accumulator;
     // The app resumed during this iterate's pump, so the elapsed time it was given includes the time away.
@@ -43,10 +44,22 @@ public static class MainLoop
         {
             clock.Start();
         }
-        double now = clock.Elapsed.TotalSeconds;
+        IterateWithClock(readClock);
+    }
+
+    // Iterate with the clock as an argument, for a test of what it reads when.
+    internal static void IterateWithClock(Func<double> readSeconds)
+    {
+        double now = readSeconds();
         double elapsed = now - lastIterateSeconds;
         lastIterateSeconds = now;
+        bool wasReady = Engine.IsReady;
         IterateCore(elapsed);
+        if (Engine.IsReady && !wasReady)
+        {
+            // This iterate did the engine's start, which may have taken seconds: game time counts from its end.
+            lastIterateSeconds = readSeconds();
+        }
     }
 
     // Iterate minus the clock read.

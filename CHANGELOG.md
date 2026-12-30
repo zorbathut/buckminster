@@ -31,6 +31,7 @@ All notable changes to this project will be documented in this file.
 - UTF-16 license texts garbled in a game's notices.
 - Exports incorrectly refused over build paths inside NuGet packages, as on GitHub's runners.
 - In the iOS Simulator, a suspension and return incorrectly reported to a game whose app was hidden before its first frame.
+- Game time incorrectly jumping ahead by up to 8 ticks right after a slow start.
 - Leaked GPU texture when `Renderer.CreateTexture` refused its texels.
 - Testing: a logged error lost when the match given to `EngineScope.Expect` throws on it.
 

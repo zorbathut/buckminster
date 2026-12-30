@@ -4,7 +4,7 @@ using NUnit.Framework;
 
 namespace Buckminster.Tests;
 
-// MainLoop's fixed-step pacing, through IterateWithElapsed because wall-clock in tests is banned.
+// MainLoop's fixed-step pacing, through IterateWithElapsed and IterateWithClock because wall-clock in tests is banned.
 [TestFixture]
 public class MainLoopTests
 {
@@ -36,6 +36,36 @@ public class MainLoopTests
         {
             Ticks += 1;
             Dts.Add(dt);
+        }
+    }
+
+    private class ModuleSlowInit : IModule
+    {
+        public int Ticks;
+
+        public required Action OnInitialize { get; init; }
+
+        public Type[] Dependencies
+        {
+            get { return Type.EmptyTypes; }
+        }
+
+        public void Initialize()
+        {
+            OnInitialize();
+        }
+
+        public void Shutdown()
+        {
+        }
+
+        public void PumpEvents()
+        {
+        }
+
+        public void Tick(double dt)
+        {
+            Ticks += 1;
         }
     }
 
@@ -89,6 +119,19 @@ public class MainLoopTests
         Assert.That(Engine.TickCount, Is.EqualTo(3));
         // Every tick got the fixed step, never the raw elapsed.
         Assert.That(module.Dts, Is.All.EqualTo(step));
+    }
+
+    [Test]
+    public void TimeSpentInitializing_IsNotTicked()
+    {
+        double seconds = 0.0;
+        ModuleSlowInit slow = new ModuleSlowInit { OnInitialize = () => seconds += 5.0 };
+        using EngineScope scope = new EngineScope(modules: new IModule[] { slow });
+        MainLoop.IterateWithClock(() => seconds);
+        Assert.That(Engine.IsReady, Is.True);
+        seconds += MainLoop.FixedStep * 1.5;
+        MainLoop.IterateWithClock(() => seconds);
+        Assert.That(slow.Ticks, Is.EqualTo(1));
     }
 
     [Test]
