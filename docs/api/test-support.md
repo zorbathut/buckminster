@@ -102,6 +102,13 @@ public static class RunnerInProcess
     public static Task<(int, string)> Run(Assembly assembly, bool hasGpu, bool hasPage);
 }
 
+/// Gives a test's game its storage (Storage): empty folders of the test's own, deleted when disposed. Without one, a test that asks for storage throws, so none can write among a player's files. The process has one storage, so a test using this is [NonParallelizable].
+public sealed class TemporaryStorage : IDisposable
+{
+    public TemporaryStorage();
+    public void Dispose();
+}
+
 /// How a test waits for work that completes on a later event-loop turn (WebGPU init, buffer maps, error-scope pops): await TestTurn.Next() between pumps. In the browser and on Node it yields to the JS event loop, which is the only way those completions arrive, and the test resumes on its own thread; natively nothing needs the yield, so there it completes at once and the test carries on where it is. A test that awaits this is an async test, which the wasm runner runs itself (see AsyncTestSubset).
 public static class TestTurn
 {

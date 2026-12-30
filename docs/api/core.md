@@ -1363,6 +1363,22 @@ public sealed class SimLockout.Scope : IDisposable
     public void Dispose();
 }
 
+/// Where the running game keeps what it writes: three folders of its own, used with plain IO on every host, from any thread. They are the game's by project.xml's <app><id>, which must never change once players have it: under another id a game finds none of its files. Development runs have folders of their own, so they never touch those of the installed game. Each is made when first asked for; asking needs no engine, and throws InvalidOperationException when the project has no id, and in a test that made no TemporaryStorage. Never store a folder's own path, which can differ from run to run.
+public static class Storage
+{
+    /// Whether everything written to the saves and device folders so far is kept beyond this run, as far as the engine knows. Always true except on the web, where it is false once the browser has refused to store something, until it has stored everything. The browser stores a file shortly after it is closed, so a game there saves as it goes: one closed just before the page is can still be lost. A game that deletes an old save once it has written a new one checks this first, since the browser may refuse the new and still delete the old.
+    public static bool AreKept { get; }
+
+    /// The folder for what the game can make again. Whatever is in it may be gone at any time: the system empties it when space is short, and on the web it starts empty on every visit.
+    public static string CacheDirectory { get; }
+
+    /// The folder for what suits only this machine, such as graphics options. It lasts as SavesDirectory does, but the system never copies it to another device; on iOS, which has no exports yet, it still would.
+    public static string DeviceDirectory { get; }
+
+    /// The folder for what should follow the player: saves, and options that suit any machine. Android backs it up to the player's Google account and moves it to a new phone, and restores it whenever the game is installed again; above 25 MB it stops backing the game up. A store's cloud saves can be pointed at it.
+    public static string SavesDirectory { get; }
+}
+
 /// What the host hands a usergame when asking for its modules.
 public sealed class UsergameContext
 {
@@ -1723,6 +1739,16 @@ public static class HostPhone
 {
     /// One frame of a phone's app, what its host's frame callback does (HostFrames.Register): an engine iteration, and once a module queued exit, the end of the run, after which it returns false, for the host to end the process. A host whose app the system closed for good queues that exit itself.
     public static bool Frame(string projectName, Action? suspend);
+}
+
+/// What a host says of the game's storage (Storage) where the engine can't know it: Android, whose folders the app alone can name, and the web, whose browser may refuse to keep files.
+public static class HostStorage
+{
+    /// Makes these, by absolute path, the folders Storage names for a game with an id, before any of the game's code runs. For Android alone: elsewhere the engine knows them.
+    public static void SetDirectories(string saves, string device, string cache);
+
+    /// Makes `kept` answer AreKept, which any thread may ask.
+    public static void SetKept(Func<bool> kept);
 }
 
 /// A host's platform as HostBoot.Start takes it: the modules the host constructed for it.

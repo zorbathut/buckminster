@@ -300,6 +300,36 @@ class Android(unittest.TestCase):
             self.assertNotIn(_KEY.password, str(raised.exception))
 
 
+class StorageId(unittest.TestCase):
+    _ID = "com.mystudio.mygame"
+
+    def _check(self, app_id: str | None, *files: bytes) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = os.path.join(directory, "game")
+            os.mkdir(project)
+            with open(os.path.join(project, "project.xml"), "w", encoding="utf-8") as handle:
+                handle.write(f'<project format="2"><name>Game</name><packages><li>stage</li></packages>{"" if app_id is None else f"<app><id>{app_id}</id></app>"}</project>')
+            built = os.path.join(directory, "built", "inner")
+            os.makedirs(built)
+            for index, data in enumerate(files):
+                with open(os.path.join(built, str(index)), "wb") as handle:
+                    handle.write(data)
+            export.check_storage_id(os.path.dirname(built), projectgen.plan(project, util.repo_root()))
+
+    def test_the_games_own_id_passes_however_the_runtime_has_it(self) -> None:
+        for data in (b'"Buckminster.StorageId": "com.mystudio.mygame"', b"Buckminster.ProjectName\0Buckminster.StorageId\0Game\0com.mystudio.mygame\0"):
+            with self.subTest(data=data):
+                self._check(self._ID, b"something else", data)
+
+    def test_any_other_is_refused(self) -> None:
+        for files in ((b'"Buckminster.StorageId": "com.mystudio.mygame-dev"',), (b'"Buckminster.StorageId": "com.mystudio.mygame"', b'"Buckminster.StorageId": "com.mystudio.mygame-dev"'), (b'"Buckminster.StorageId": "com.mystudio.mygame2"',), (b"com.mystudio.mygame", b"Buckminster.StorageId"), ()):
+            with self.subTest(files=files), self.assertRaises(RuntimeError):
+                self._check(self._ID, *files)
+
+    def test_a_game_without_an_id_has_nothing_to_check(self) -> None:
+        self._check(None)
+
+
 class Leaks(unittest.TestCase):
     @staticmethod
     def _fill(partial: str, leaking: str) -> None:

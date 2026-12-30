@@ -11,7 +11,7 @@ All notable changes to this project will be documented in this file.
 - Stating the license of a NuGet package whose own license information the build refuses (`<nugetLicenses>` in `project.xml`).
 - Host-facing API for what a phone's game presents to its window through, for where a host puts a game's content, and for putting an app in the background (`buckminster_rll::windowsurfaces`, `HostContent`, `IPlatformBackground`).
 - Mip levels for textures, and separate filters for magnifying, minifying and going between mip levels (`Renderer.CreateTexture`, `Renderer.CreateSampler`, `RenderMipmapFilterMode`).
-- Testing: a log sink that fails the test that logged an error, for a project's tests that run in parallel on one engine (`LogFailures`).
+- Testing: a log sink that fails the test that logged an error, for a project's tests that run in parallel on one engine (`LogFailures`), and a storage of a test's own (`TemporaryStorage`).
 - Tooling: the web build tested on a virtual Android device (`-android` rows, `./tool.bat provision --android-sdk`), and every project and the engine's Rust test suites on an Android emulator (`./tool.bat test-all --target android-emulator`).
 
 ### Breaking

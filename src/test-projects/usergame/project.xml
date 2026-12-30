@@ -11,6 +11,9 @@
     <entry>
         <usergame>Buckminster.Usergame.Demo.UsergameDemo</usergame>
     </entry>
+    <app>
+        <id>com.example.buckminster.demo</id>
+    </app>
     <!-- KNOWN-ERROR(semantics-review): the demo pushes accessibility semantics through the host-facing Window.Semantics() and the binding-facing SemanticUpdate, which a game shouldn't need to reach; the opt-in goes once the semantics review settles where they belong (owner call, 2026-12-18). -->
     <audiences>
         <li>host</li>

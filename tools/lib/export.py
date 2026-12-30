@@ -7,6 +7,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import urllib.parse
@@ -532,6 +533,7 @@ def _android(cargo: str, layout: projectgen.Layout, target: AndroidTarget, input
     # The package's own files are checked here, and the signed copy, which has them unchanged, is one file to every later check.
     unpacked = os.path.join(work, "unpacked")
     assemblies = androidexport.unpack(package.path, target.format, unpacked)
+    check_storage_id(unpacked, layout)
     if problems := notices.output_problems(os.path.join(unpacked, *target.format.root.split("/"), "assets"), notices.ANDROID_EXPORT_EXPECTED, layout.notices):
         raise RuntimeError("the export's license notices are incomplete: " + "; ".join(problems))
     library = f"{target.format.root}lib/{abi}/libbuckminster.so"
@@ -568,6 +570,24 @@ def _build(dotnet: str, cargo: str, layout: projectgen.Layout, target: Target, s
         return _desktop(dotnet, cargo, layout, target, symbols, stamp, partial)
     assert android is not None
     return _android(cargo, layout, target, android, symbols, stamp, partial, needles)
+
+
+def check_storage_id(built: str, layout: projectgen.Layout) -> None:
+    """Refuses an export whose storage isn't the game's own. One under the development id would work, and lose every player's saves the day it was put right. `built` holds every file of the build, a package's unpacked."""
+    if layout.app.id is None:
+        return
+    # In the file that holds the runtime's options, whose form differs: text on desktop and web, and on Android strings in a native library, where a value needn't follow its option.
+    own = re.compile(re.escape(layout.app.id.encode()) + rb"(?![A-Za-z0-9.-])")
+    development = projectgen.development_storage_id(layout.app.id).encode()
+    named = False
+    for name in _files(built):
+        with open(os.path.join(built, *name.split("/")), "rb") as handle:
+            data = handle.read()
+        if development in data:
+            raise RuntimeError(f"the export's {name} names the storage of the game's development runs, {development.decode()}: it was built without BuckminsterExport (tools/lib/projectgen.py)")
+        named = named or (projectgen.STORAGE_OPTION.encode() in data and own.search(data) is not None)
+    if not named:
+        raise RuntimeError(f"no file of the export says that the game's storage goes by its id, {layout.app.id} ({projectgen.STORAGE_OPTION}, tools/lib/projectgen.py)")
 
 
 def check_link_set(cargo: str, packages: dict[str, projectgen.Package], game: str, target: Target, features: list[str]) -> None:
@@ -687,4 +707,6 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     with working_folder(out_dir, guarded) as partial:
         binaries = _build(dotnet, cargo, layout, target, symbols, stamp, partial, needles, android)
         check_link_set(cargo, packages, os.path.join(partial, GAME_DIR), target, features)
+        if not isinstance(target, AndroidTarget):
+            check_storage_id(os.path.join(partial, GAME_DIR), layout)
         return _complete(partial, target, symbols, engine, project, binaries, _app_record(layout, android) if android is not None else None, needles, extensions_dir(layout, target, symbols))

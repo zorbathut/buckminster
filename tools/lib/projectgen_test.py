@@ -494,7 +494,9 @@ class Plan(unittest.TestCase):
                     handle.write(appinfo_test.png(512, 512))
             layout = projectgen.plan(project, _engine(directory))
             android = ElementTree.fromstring(layout.files[os.path.join("android", "Android.csproj")])
-            groups = {group.get("Condition"): {element.tag: element.text for element in group} for group in android.iter("PropertyGroup")}
+            groups: dict[str | None, dict[str, str | None]] = {}
+            for group in android.iter("PropertyGroup"):
+                groups.setdefault(group.get("Condition"), {}).update({element.tag: element.text for element in group})
             development, exported = groups[None], groups["'$(BuckminsterExport)' == 'true'"]
             self.assertEqual({tag: development[tag] for tag in ("ApplicationId", "ApplicationTitle", "ApplicationVersion", "ApplicationDisplayVersion")}, {"ApplicationId": projectgen.app_id(layout.executable), "ApplicationTitle": "Test Game (dev)", "ApplicationVersion": "7", "ApplicationDisplayVersion": "1.2.0"})
             # What an export makes of the same files.
@@ -529,6 +531,26 @@ class Plan(unittest.TestCase):
             unchanged = os.stat(copy).st_mtime_ns
             projectgen.write(projectgen.plan(project, engine))
             self.assertEqual(os.stat(copy).st_mtime_ns, unchanged)
+
+    def test_storage_goes_by_the_id_and_by_another_in_development(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, _ANY_PACKAGES + "<app><id>com.mystudio.mygame</id></app>", library=False), _engine(directory))
+            for name in ("Desktop", "Android", "Ios", "Web"):
+                with self.subTest(executable=name):
+                    text = layout.files[os.path.join(name.lower(), f"{name}.csproj")]
+                    ids = {element.get("Condition"): element.text for element in ElementTree.fromstring(text).iter("BuckminsterStorageId")}
+                    self.assertEqual(ids["'$(BuckminsterExport)' == 'true'"], "com.mystudio.mygame")
+                    # Beside the installed game's, and no id a game can have, so never another game's either.
+                    with self.assertRaises(projectgen.ProjectError):
+                        projectgen.parse_project(_project_xml(f"<app><id>{ids[None]}</id></app>"), "p.xml")
+                    self.assertIn('Include="Buckminster.StorageId" Value="$(BuckminsterStorageId)"', text)
+            # A test has the storage it makes itself, and no other.
+            self.assertNotIn("StorageId", layout.files["ProjectTests.props"] + layout.files["Project.props"])
+
+    def test_a_project_without_an_id_has_no_storage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=False), _engine(directory))
+            self.assertFalse([name for name, text in layout.files.items() if "StorageId" in text and not name.endswith(".js")])
 
     def test_a_project_without_an_app_group_leaves_the_icon_and_the_orientation_to_android(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

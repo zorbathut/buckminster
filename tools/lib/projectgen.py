@@ -30,6 +30,8 @@ GENERATED_DIR = ".buckminster"
 CONTENT_DIR = "content"
 # The runtime option Content.Directory reads.
 _CONTENT_OPTION = "Buckminster.ContentDirectory"
+# What names a game's storage (src/core/cs/Storage.cs).
+STORAGE_OPTION = "Buckminster.StorageId"
 # The project's name at runtime, which the stage titles its main window with (src/stage/cs/ModuleStage.cs).
 _PROJECT_NAME_OPTION = "Buckminster.ProjectName"
 # Where a web build stages the content, in the runtime's in-memory filesystem.
@@ -359,6 +361,11 @@ def app_id(executable: str) -> str:
     return f"{appinfo.PLACEHOLDER_ID}.{executable}"
 
 
+def development_storage_id(app_id: str) -> str:
+    """The id a game's storage goes by in development, beside the installed game's: no real one, which can hold no dash (appinfo)."""
+    return f"{app_id}-dev"
+
+
 def development_name(name: str) -> str:
     """The name under such an app's icon."""
     return f"{name} (dev)"
@@ -667,6 +674,16 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "",
     ])
     library_refs = [f"        <ProjectReference Include=\"{_msbuild_path(library)}\" />"] if library is not None else []
+    # Under what id Storage keeps the game's files, for the executables alone, so a test has no storage but one it makes; a project without an id has none.
+    storage = [
+        "    <PropertyGroup>",
+        f"        <BuckminsterStorageId>{development_storage_id(project.app.id)}</BuckminsterStorageId>",
+        f"        <BuckminsterStorageId Condition=\"'$(BuckminsterExport)' == 'true'\">{project.app.id}</BuckminsterStorageId>",
+        "    </PropertyGroup>",
+        "    <ItemGroup>",
+        f"        <RuntimeHostConfigurationOption Include=\"{STORAGE_OPTION}\" Value=\"$(BuckminsterStorageId)\" />",
+        "    </ItemGroup>",
+    ] if project.app.id is not None else []
     desktop_project = "\n".join([
         "<Project Sdk=\"Microsoft.NET.Sdk\">",
         "    " + _HEADER,
@@ -682,6 +699,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         *library_refs,
         "    </ItemGroup>",
         *desktop_content,
+        *storage,
         "</Project>",
         "",
     ])
@@ -731,6 +749,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(_HOST_ANDROID_APP_PROJECT)}\" />",
         *library_refs,
         "    </ItemGroup>",
+        *storage,
         "</Project>",
         "",
     ])
@@ -753,6 +772,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         *library_refs,
         "    </ItemGroup>",
         *ios_content,
+        *storage,
         "</Project>",
         "",
     ])
@@ -777,6 +797,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         *library_refs,
         "    </ItemGroup>",
         *web_content,
+        *storage,
         "    <Import Project=\"Sdk.targets\" Sdk=\"Microsoft.NET.Sdk.WebAssembly\" />",
         "</Project>",
         "",
