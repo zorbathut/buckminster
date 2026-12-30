@@ -211,7 +211,9 @@ class _DemoDrive:
         except _Failed as error:
             reasons = windowsmoke.shot_reasons(websmoke.decode_png(first), size)
             raise _Failed(f"{name}: " + "; ".join(reasons)) from error
-        _await(lambda: self._shot(f"{name}-later") != first, f"{name}: the demo to draw another frame")
+        # Its content alone tells: a system bar can fade over a frozen frame.
+        shown = windowsmoke.content(websmoke.decode_png(first))
+        _await(lambda: windowsmoke.content(websmoke.decode_png(self._shot(f"{name}-later"))) != shown, f"{name}: the demo to draw another frame")
 
     def _shot(self, name: str) -> bytes:
         png = self._device.screenshot_png()
