@@ -9,14 +9,14 @@ namespace Buckminster.Ui;
 public sealed class UiRoot
 {
     private readonly List<Layer> layers = new List<Layer>();
+    private List<UiNode>? tops;
     private readonly List<Frame> frames = new List<Frame>();
     private int nextNodeNumber = 1;
     private bool rebuildRequested;
     private bool updating;
     private bool rebuilding;
     private bool rebuildNextFrame;
-    // Update's scratch, kept so a frame step allocates no lists.
-    private readonly List<UiNode> updateTops = new List<UiNode>();
+    // Update's scratch, kept so a frame step allocates no list.
     private readonly List<UiNode> updateCalled = new List<UiNode>();
     private Vector2F surfaceSize;
     private float scale;
@@ -269,6 +269,7 @@ public sealed class UiRoot
         node.MarkSubtreeDirty();
         Layer layer = new Layer(this, name, layers.Count, node);
         layers.Add(layer);
+        TopsChanged();
         return layer;
     }
 
@@ -327,14 +328,9 @@ public sealed class UiRoot
                 }
                 UpdateLayout();
                 called.Clear();
-                // A snapshot, since an observer may open or close popups.
-                updateTops.Clear();
-                foreach (UiNode top in TopsInOrder())
-                {
-                    updateTops.Add(top);
-                }
                 bool delivered = false;
-                foreach (UiNode top in updateTops)
+                // An observer may open or close popups, which leaves this walk's list as it is.
+                foreach (UiNode top in TopsInOrder())
                 {
                     delivered |= top.DeliverSizes(top.EffectiveScale, called);
                 }
@@ -385,17 +381,28 @@ public sealed class UiRoot
         }
     }
 
-    // Every top-level node in the order layout, paint and drawing visit them: layers bottom first, each layer's root and then its popups in the order they opened.
-    internal IEnumerable<UiNode> TopsInOrder()
+    // Every top-level node in the order layout, paint and drawing visit them: layers bottom first, each layer's root and then its popups in the order they opened. Kept from one change to the next, since every frame walks it several times.
+    internal List<UiNode> TopsInOrder()
     {
-        foreach (Layer layer in layers)
+        if (tops == null)
         {
-            yield return layer.Root;
-            foreach (Popup popup in layer.PopupList)
+            tops = new List<UiNode>();
+            foreach (Layer layer in layers)
             {
-                yield return popup.Content;
+                tops.Add(layer.Root);
+                foreach (Popup popup in layer.PopupList)
+                {
+                    tops.Add(popup.Content);
+                }
             }
         }
+        return tops;
+    }
+
+    // A layer or a popup came or went. The old list is left as it is, for a walk under way.
+    internal void TopsChanged()
+    {
+        tops = null;
     }
 
     private void PlacePopup(Popup popup)

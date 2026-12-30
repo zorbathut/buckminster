@@ -219,6 +219,29 @@ public class UiPaintTests
     }
 
     [Test]
+    public void Frame_InWhichNothingChanged_AllocatesNothing()
+    {
+        UiRoot root = UiTest.Root(200, 100);
+        UiNode column = UiTest.Layer(root, Axis.Vertical);
+        for (int row = 0; row < 20; row++)
+        {
+            UiStack line = UiTest.Add(column, new UiStack(Axis.Horizontal) { StyleSlot = StyleSlot.Panel });
+            line.Add(new UiCheckBox());
+            line.Add(new UiBlank());
+        }
+        root.AddLayer("popups", new UiBlank()).Open(new UiBlank(), column, new Placement(column, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
+        for (int warm = 0; warm < 3; warm++)
+        {
+            root.Update();
+            root.Paint();
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        root.Update();
+        root.Paint();
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+
+    [Test]
     public void Repaint_PaddingAndAncestorDirection_RepaintTheContent()
     {
         UiRoot root = UiTest.Root(200, 100);

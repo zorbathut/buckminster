@@ -94,6 +94,7 @@ public sealed class Layer
         // Laid out and painted while unmounted, perhaps under another theme or fonts.
         popup.Content.MarkSubtreeDirty();
         popups.Add(popup);
+        root.TopsChanged();
         popup.IsOpen = true;
         return popup;
     }
@@ -126,6 +127,7 @@ public sealed class Layer
         {
             throw new InvalidOperationException($"UI: that popup isn't open in layer '{Name}'.");
         }
+        root.TopsChanged();
         popup.IsOpen = false;
         popup.Content.RootInfo = null;
         popup.Content.Unplace();

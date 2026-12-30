@@ -35,6 +35,7 @@ All notable changes to this project will be documented in this file.
 
 ### Improved
 
+- A UI frame in which nothing changed allocates nothing.
 - An app that the tools run in the iOS Simulator has (dev) after its name.
 - Browsers that can't run threaded web games because of a WebKit bug, Safari 26.2 among them, say so and how to update.
 - The coverage report (`./tool.bat coverage`) is of what Linux desktop can test, the desktop host included, with other platforms' hosts listed apart.

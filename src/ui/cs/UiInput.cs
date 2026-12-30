@@ -902,7 +902,7 @@ public sealed partial class UiInput
         for (int rootIndex = surface.RootList.Count - 1; rootIndex >= 0 && target == null; rootIndex--)
         {
             UiRoot root = surface.RootList[rootIndex];
-            List<UiNode> tops = new List<UiNode>(root.TopsInOrder());
+            List<UiNode> tops = root.TopsInOrder();
             // Hit only inside the root's rect, where it draws.
             Rect2F rootRect = root.PixelRect;
             for (int topIndex = tops.Count - 1; topIndex >= 0 && target == null; topIndex--)
