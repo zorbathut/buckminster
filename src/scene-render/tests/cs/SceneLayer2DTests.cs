@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Buckminster.Os;
+using Buckminster.Rhl;
 using Buckminster.Rll;
 using Buckminster.Scene;
 using Buckminster.Stage;
@@ -134,6 +135,32 @@ public class SceneLayer2DTests
         Rgba8 half = At(image, 25, 12);
         Assert.That(new[] { half.R, half.G, half.B }, Is.All.InRange(187, 189), $"half white over black is {half}");
         rig.Stage.RemoveLayer(layer);
+    }
+
+    // What a layer and its images make is listed under their names, against the game's lines, and goes with them.
+    [Test]
+    public async Task DisposedLayerAndImages_LeaveNothingLoaded()
+    {
+        Rig rig = Compose();
+        Node2D root = new Node2D();
+        root.Add(Slot.Children, Camera());
+        root.Add(Slot.Children, new Sprite2D { Image = "white" });
+        TreeId tree = rig.Stage.Scene.Add(root, 0);
+        using EngineScope scope = new EngineScope(modules: rig.Modules);
+        for (int i = 0; i < 3; ++i)
+        {
+            using SceneImages images = new SceneImages();
+            images.Add("white", WhiteImage(2));
+            using SceneLayer2D layer = new SceneLayer2D(rig.Stage, tree, images, new SceneLayer2DSettings(Color.Linear(0f, 0f, 0f, 1f), true, RenderFilterMode.Nearest));
+            rig.Stage.AddLayer(layer, 0);
+            await Presented(rig, scope);
+            LoadedItem[] made = rig.Stage.Renderer.Loaded().Items.Where(item => item.Type != typeof(ShaderSet)).ToArray();
+            Assert.That(made.Select(item => item.Owner), Is.SupersetOf(new[] { nameof(SceneImages), nameof(SceneLayer2D) }).And.All.Not.Null);
+            Assert.That(made.Select(item => System.IO.Path.GetFileName(item.File)), Is.All.EqualTo("SceneLayer2DTests.cs"));
+            Assert.That(made.Single(item => item.Owner == nameof(SceneImages)).Name, Is.EqualTo("white"));
+            rig.Stage.RemoveLayer(layer);
+        }
+        Assert.That(rig.Stage.Renderer.Loaded().Items.Select(item => item.Type), Is.EqualTo(new[] { typeof(ShaderSet) }));
     }
 
     // A layer with no fill draws over the one beneath, so a second tree stacks over the first.

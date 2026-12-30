@@ -2194,7 +2194,7 @@ public sealed class UiInput
 public sealed class UiRenderer : IDisposable
 {
     /// A UI renderer drawing with renderer.
-    public UiRenderer(Renderer renderer);
+    public UiRenderer(Renderer renderer, string file = "", int line = 0);
 
     /// Releases the UI renderer's GPU objects: its own, and the material it made for each image texture.
     public void Dispose();

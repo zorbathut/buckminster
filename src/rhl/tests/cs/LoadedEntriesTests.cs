@@ -38,7 +38,7 @@ public class LoadedEntriesTests
         GpuObject[] objects = [new GpuObject(false), new GpuObject(true), new GpuObject(false)];
         foreach (GpuObject gpu in objects)
         {
-            entries.Own(gpu);
+            entries.Own(typeof(Texture), new LoadedSite(null, null, "", 0), 0, gpu);
         }
         entries.Close();
         Assert.Throws<InvalidOperationException>(entries.Drain);
@@ -60,7 +60,7 @@ public class LoadedEntriesTests
         {
             LoadedEntries entries = new LoadedEntries();
             GpuObject[] objects = Enumerable.Range(0, 200).Select(_ => new GpuObject(false)).ToArray();
-            LoadedHandle[] handles = objects.Select(gpu => entries.Own(gpu)).ToArray();
+            LoadedHandle[] handles = objects.Select(gpu => entries.Own(typeof(Texture), new LoadedSite(null, null, "", 0), 0, gpu)).ToArray();
             using Barrier together = new Barrier(3);
             Thread[] releasing = Enumerable.Range(0, 2).Select(_ => new Thread(() =>
             {
@@ -68,7 +68,7 @@ public class LoadedEntriesTests
                 foreach (LoadedHandle handle in handles)
                 {
                     // Not the handle's Dispose, which has the collector skip its finalizer: doing that on several threads at once can corrupt a threaded web build's heap (dotnet/runtime#137903).
-                    entries.Release(handle.Entry);
+                    entries.Release(handle.Entry, fromFinalizer: false);
                 }
             })).ToArray();
             foreach (Thread thread in releasing)

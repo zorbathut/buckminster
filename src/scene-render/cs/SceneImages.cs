@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Buckminster.Rhl;
 
 namespace Buckminster.Scene;
@@ -7,8 +8,11 @@ namespace Buckminster.Scene;
 /// <summary>The images 2D trees' sprites name by key (<see cref="Sprite2D.Image"/>), which the game reads and decodes itself and registers here: the engine names no files. Each is premultiplied and uploaded the first time a layer draws it, then its pixels are let go. One registry may serve several layers drawing with one renderer. The stage's renderer releases the uploaded images when it goes, so disposing the registry is for letting them go sooner, once nothing draws them.</summary>
 public sealed class SceneImages : IDisposable
 {
+    // An image and the game's call that registered it, which the renderer's list names.
+    private sealed record Waiting(Image<Rgba8> Image, string File, int Line);
+
     // Registered and not yet uploaded.
-    private readonly Dictionary<string, Image<Rgba8>> waiting = new Dictionary<string, Image<Rgba8>>(StringComparer.Ordinal);
+    private readonly Dictionary<string, Waiting> waiting = new Dictionary<string, Waiting>(StringComparer.Ordinal);
     private readonly Dictionary<string, Texture> uploaded = new Dictionary<string, Texture>(StringComparer.Ordinal);
     private readonly Dictionary<string, Vector2I> sizes = new Dictionary<string, Vector2I>(StringComparer.Ordinal);
     private Renderer? renderer;
@@ -24,7 +28,7 @@ public sealed class SceneImages : IDisposable
     }
 
     /// <summary>Registers <paramref name="straight"/>, straight-alpha sRGB pixels, under <paramref name="key"/>. The registry takes a copy, so the caller may reuse the image. A key is registered once.</summary>
-    public void Add(string key, Image<Rgba8> straight)
+    public void Add(string key, Image<Rgba8> straight, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentException.ThrowIfNullOrEmpty(key);
@@ -32,7 +36,7 @@ public sealed class SceneImages : IDisposable
         {
             throw new ArgumentException($"image '{key}' is already registered", nameof(key));
         }
-        waiting.Add(key, new Image<Rgba8>(straight.Width, straight.Height, straight.Pixels));
+        waiting.Add(key, new Waiting(new Image<Rgba8>(straight.Width, straight.Height, straight.Pixels), file, line));
         sizes.Add(key, new Vector2I((int)straight.Width, (int)straight.Height));
     }
 
@@ -66,9 +70,9 @@ public sealed class SceneImages : IDisposable
         {
             return texture;
         }
-        Image<Rgba8> image = waiting[key];
-        Texels.PremultiplyRgba8Srgb(image.Pixels);
-        texture = with.CreateTexture(image, TextureContents.ColorPremultiplied);
+        Waiting registered = waiting[key];
+        Texels.PremultiplyRgba8Srgb(registered.Image.Pixels);
+        texture = with.CreateTexture(registered.Image, TextureContents.ColorPremultiplied, key, nameof(SceneImages), registered.File, registered.Line);
         uploaded.Add(key, texture);
         waiting.Remove(key);
         return texture;

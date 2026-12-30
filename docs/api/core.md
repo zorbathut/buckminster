@@ -1359,7 +1359,7 @@ public static class MainLoop
     public static void Iterate();
 }
 
-/// Marks sim code running on this thread, during which the engine's live-state services refuse: sim state must follow only from its inputs, so a scene tree's tick, hooks and signal handlers read the input frame they're given, never a window's or a pad's live state. A scene tree holds it while it's busy. Covers the held-key, held-button and pad queries so far (CLAUDE-scene.md "The lockout").
+/// Marks sim code running on this thread, during which the engine's live-state services refuse: sim state must follow only from its inputs, so a scene tree's tick, hooks and signal handlers read the input frame they're given, never a window's or a pad's live state. A scene tree holds it while it's busy. Covers the held-key, held-button and pad queries and a renderer's list of what's loaded so far (CLAUDE-scene.md "The lockout").
 public static class SimLockout
 {
     /// Whether sim code is running on this thread.

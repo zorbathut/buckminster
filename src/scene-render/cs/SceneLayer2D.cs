@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Buckminster.Rhl;
 using Buckminster.Rll;
@@ -26,6 +27,9 @@ public sealed class SceneLayer2D : IStageLayer, IDisposable
     private readonly TreeId tree;
     private readonly SceneImages images;
     private readonly SceneLayer2DSettings settings;
+    // The game's call that made the layer, which the renderer's list names for what the layer makes.
+    private readonly string file;
+    private readonly int line;
     private readonly Scene2DExtractor extractor = new Scene2DExtractor();
     // Made with the renderer of the first frame drawn.
     private Renderer? renderer;
@@ -37,12 +41,14 @@ public sealed class SceneLayer2D : IStageLayer, IDisposable
     private bool disposed;
 
     /// <summary>A layer drawing <paramref name="tree"/>, a lineage among <paramref name="stage"/>'s trees, with <paramref name="images"/>.</summary>
-    public SceneLayer2D(ModuleStage stage, TreeId tree, SceneImages images, SceneLayer2DSettings settings)
+    public SceneLayer2D(ModuleStage stage, TreeId tree, SceneImages images, SceneLayer2DSettings settings, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         this.stage = stage;
         this.tree = tree;
         this.images = images;
         this.settings = settings;
+        this.file = file;
+        this.line = line;
     }
 
     /// <summary>Draws the tree into the frame.</summary>
@@ -125,7 +131,7 @@ public sealed class SceneLayer2D : IStageLayer, IDisposable
             return;
         }
         renderer = with;
-        sampler = with.CreateSampler(settings.Filter, RenderAddressMode.ClampToEdge);
+        sampler = with.CreateSampler(settings.Filter, RenderAddressMode.ClampToEdge, null, nameof(SceneLayer2D), file, line);
         Vertex[] vertices =
         [
             new Vertex { Position = new Vector2(0f, 0f), Uv = new Vector2(0f, 0f) },
@@ -133,25 +139,25 @@ public sealed class SceneLayer2D : IStageLayer, IDisposable
             new Vertex { Position = new Vector2(0f, 1f), Uv = new Vector2(0f, 1f) },
             new Vertex { Position = new Vector2(1f, 1f), Uv = new Vector2(1f, 1f) },
         ];
-        quad = with.CreateMesh<Vertex>(vertices, new VertexLayout(16, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x2, 0), new VertexElement("TEXCOORD", 0, RenderVertexFormat.Float32x2, 8)]), new ushort[] { 0, 1, 2, 1, 3, 2 });
+        quad = with.CreateMesh<Vertex>(vertices, new VertexLayout(16, [new VertexElement("POSITION", 0, RenderVertexFormat.Float32x2, 0), new VertexElement("TEXCOORD", 0, RenderVertexFormat.Float32x2, 8)]), new ushort[] { 0, 1, 2, 1, 3, 2 }, "quad", nameof(SceneLayer2D), file, line);
         // One white texel, tinted, for flat rects and the viewport fill.
-        white = with.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255 }, TextureContents.ColorPremultiplied);
-        flat = MakeMaterial(white);
+        white = with.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255 }, TextureContents.ColorPremultiplied, "white", nameof(SceneLayer2D), file, line);
+        flat = MakeMaterial(white, "white");
     }
 
     private ShaderSetSprite.Material Material(string key)
     {
         if (!materials.TryGetValue(key, out ShaderSetSprite.Material? material))
         {
-            material = MakeMaterial(images.Texture(renderer!, key));
+            material = MakeMaterial(images.Texture(renderer!, key), key);
             materials.Add(key, material);
         }
         return material;
     }
 
-    private ShaderSetSprite.Material MakeMaterial(Texture texture)
+    private ShaderSetSprite.Material MakeMaterial(Texture texture, string name)
     {
-        ShaderSetSprite.Material material = new ShaderSetSprite.Material(renderer!);
+        ShaderSetSprite.Material material = new ShaderSetSprite.Material(renderer!, name, nameof(SceneLayer2D), file, line);
         material.SetImage(texture);
         material.SetImageSampler(sampler!);
         return material;

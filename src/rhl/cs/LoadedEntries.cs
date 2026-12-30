@@ -14,18 +14,10 @@ internal sealed class LoadedEntries
     private readonly Queue<IDisposable> releases = new Queue<IDisposable>();
     private ulong nextId = 1;
     private bool closed;
-
-    /// <summary>How many RHL objects are alive.</summary>
-    public int Count
-    {
-        get
-        {
-            lock (gate)
-            {
-                return entries.Count;
-            }
-        }
-    }
+    // How many objects the garbage collector reclaimed that were never disposed.
+    private ulong collected;
+    // What tells these snapshots from another renderer's.
+    private readonly object identity = new object();
 
     /// <summary>How many GPU objects wait to be released.</summary>
     public int ReleasesQueued
@@ -39,14 +31,14 @@ internal sealed class LoadedEntries
         }
     }
 
-    /// <summary>Takes over a new RHL object's GPU side (nulls, without a GPU, are left out) and gives the object its hold on it.</summary>
-    public LoadedHandle Own(params ReadOnlySpan<IDisposable?> gpu)
+    /// <summary>Takes over a new RHL object's GPU side (nulls, without a GPU, are left out) and gives the object its hold on it. `type`, `site` and `bytes` are what the list says of it (<see cref="LoadedItem"/>).</summary>
+    public LoadedHandle Own(Type type, LoadedSite site, ulong bytes, params ReadOnlySpan<IDisposable?> gpu)
     {
         lock (gate)
         {
             // Another thread sharing a renderer without a GPU can dispose it at any time.
             ObjectDisposedException.ThrowIf(closed, typeof(Renderer));
-            LoadedEntry entry = new LoadedEntry(nextId++, Present(gpu));
+            LoadedEntry entry = new LoadedEntry(nextId++, type, site, bytes, Present(gpu));
             entries.Add(entry.Id, entry);
             return new LoadedHandle(this, entry);
         }
@@ -71,8 +63,8 @@ internal sealed class LoadedEntries
         }
     }
 
-    /// <summary>Queues the entry's GPU objects for release, once: a second call does nothing.</summary>
-    public void Release(LoadedEntry entry)
+    /// <summary>Queues the entry's GPU objects for release, once: a second call does nothing. `fromFinalizer` says nobody disposed the object, which is counted, unless it goes with another, being then nobody's to dispose.</summary>
+    public void Release(LoadedEntry entry, bool fromFinalizer)
     {
         lock (gate)
         {
@@ -82,6 +74,10 @@ internal sealed class LoadedEntries
             }
             entry.Released = true;
             entries.Remove(entry.Id);
+            if (fromFinalizer && entry.With == null)
+            {
+                ++collected;
+            }
             QueueRelease(entry);
             entry.With?.Dependents?.Remove(entry);
             // Taken off first: each dependent's own release would change the set being walked.
@@ -89,7 +85,7 @@ internal sealed class LoadedEntries
             entry.Dependents = null;
             foreach (LoadedEntry dependent in dependents ?? [])
             {
-                Release(dependent);
+                Release(dependent, fromFinalizer);
             }
         }
     }
@@ -118,8 +114,17 @@ internal sealed class LoadedEntries
             closed = true;
             foreach (LoadedEntry entry in entries.Values.OrderByDescending(entry => entry.Id).ToArray())
             {
-                Release(entry);
+                Release(entry, fromFinalizer: false);
             }
+        }
+    }
+
+    /// <summary>Everything alive now, oldest first.</summary>
+    public LoadedSnapshot Snapshot()
+    {
+        lock (gate)
+        {
+            return new LoadedSnapshot(identity, entries.Values.OrderBy(entry => entry.Id).Select(entry => entry.Describe()).ToArray(), collected);
         }
     }
 

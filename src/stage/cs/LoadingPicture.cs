@@ -31,9 +31,9 @@ internal sealed class LoadingPicture : IDisposable
         size = new Vector2F(straight.Width, straight.Height);
         Image<Rgba8> premultiplied = new Image<Rgba8>(straight.Width, straight.Height, straight.Pixels);
         Texels.PremultiplyRgba8Srgb(premultiplied.Pixels);
-        texture = renderer.CreateTexture(premultiplied, TextureContents.ColorPremultiplied);
-        sampler = renderer.CreateSampler(RenderFilterMode.Linear, RenderAddressMode.ClampToEdge);
-        material = new ShaderSetPicture.Material(renderer);
+        texture = renderer.CreateTexture(premultiplied, TextureContents.ColorPremultiplied, "loading picture", nameof(ModuleStage));
+        sampler = renderer.CreateSampler(RenderFilterMode.Linear, RenderAddressMode.ClampToEdge, null, nameof(ModuleStage));
+        material = new ShaderSetPicture.Material(renderer, "loading picture", nameof(ModuleStage));
         material.SetImage(texture);
         material.SetImageSampler(sampler);
     }

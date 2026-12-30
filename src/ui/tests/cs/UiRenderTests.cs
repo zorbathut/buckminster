@@ -673,4 +673,54 @@ public class UiRenderTests
         await RenderTest.Settle(context, demesne);
         Assert.That(pixels.AsSpan(4 * 5, 3).ToArray(), Is.EqualTo(new byte[] { 255, 0, 0 }), "the box beside the dead image still draws");
     }
+
+    // What the UI renderer makes for itself lasts no longer than it should: an image's material goes with the image at once, glyph pages dropped by a reset go with it, and disposing the UI renderer leaves nothing of its own, all without the garbage collector.
+    [Test]
+    public async Task Draw_ManyImagesAndGlyphSizes_LeavesNothingLoadedBehind()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            using Target target = new Target(context.Device, 64, 64);
+            using FontLibrary fonts = new FontLibrary();
+            UiRenderer ui = new UiRenderer(renderer);
+            void Frame(byte shade, float size)
+            {
+                using Texture texture = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { shade, 0, 0, 255 }, TextureContents.ColorPremultiplied);
+                UiRoot root = new UiRoot(new Vector2F(64, 64), 1, fonts, Theme.CreateDefault());
+                Node column = UiTest.Layer(root, Axis.Vertical);
+                UiTest.Add(column, new LayoutImage(texture));
+                UiTest.Add(column, new LayoutText("Glyphs") { Size = size, Color = Color.White });
+                using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
+                ui.Draw(root, encoder, target.View, TargetFormat, 64, 64);
+                context.Device.Queue.Submit([encoder.Finish()]);
+            }
+            Frame(0, 12);
+            LoadedSnapshot before = renderer.Loaded();
+            Assert.That(before.Items.Count(item => item.Type == typeof(Texture) && item.Name == "glyphs"), Is.EqualTo(1));
+            for (byte i = 1; i < 40; ++i)
+            {
+                Frame(i, 12);
+            }
+            LoadedDiff same = renderer.Loaded().Since(before);
+            Assert.That((same.Added.Count, same.Removed.Count), Is.EqualTo((0, 0)), string.Join("; ", same.Added));
+            // Sizes enough that the atlas fills and starts over, more than once.
+            int pages = 0;
+            for (int i = 0; i < 60; ++i)
+            {
+                Frame(0, 40 + 3 * i);
+                pages = Math.Max(pages, renderer.Loaded().Items.Count(item => item.Name == "glyphs"));
+            }
+            LoadedSnapshot after = renderer.Loaded();
+            Assert.That(after.Items.Count(item => item.Name == "glyphs"), Is.LessThanOrEqualTo(pages));
+            Assert.That(after.Items.Count(item => item.Type == typeof(Material)), Is.EqualTo(after.Items.Count(item => item.Type == typeof(Texture))), "a material for each texture still there");
+            Assert.That(after.Items.Select(item => (item.Owner, System.IO.Path.GetFileName(item.File))), Is.All.EqualTo((nameof(UiRenderer), "UiRenderTests.cs")));
+            ui.Dispose();
+            Assert.That(renderer.Loaded().Items.Select(item => item.Type), Is.EqualTo(new[] { typeof(ShaderSet) }));
+            Assert.That(renderer.Loaded().Collected, Is.EqualTo(0));
+        }
+        await RenderTest.Settle(context, demesne);
+    }
 }

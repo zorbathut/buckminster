@@ -38,12 +38,12 @@ internal sealed class LoadedHandle : IDisposable
 
     public void Dispose()
     {
-        entries.Release(Entry);
+        entries.Release(Entry, fromFinalizer: false);
         GC.SuppressFinalize(this);
     }
 
     ~LoadedHandle()
     {
-        entries.Release(Entry);
+        entries.Release(Entry, fromFinalizer: true);
     }
 }

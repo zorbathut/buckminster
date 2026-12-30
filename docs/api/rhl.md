@@ -48,6 +48,66 @@ public interface IDrawParameters
     string ShaderSetDocument { get; }
 }
 
+/// What changed between two snapshots of a renderer (Since).
+public sealed class LoadedDiff : IEquatable<LoadedDiff>
+{
+    /// What changed between two snapshots of a renderer (Since).
+    public LoadedDiff(IReadOnlyList<LoadedItem> Added, IReadOnlyList<LoadedItem> Removed);
+
+    /// What was made since and is still loaded, oldest first.
+    public IReadOnlyList<LoadedItem> Added { get; set; }
+
+    /// What has gone since, oldest first.
+    public IReadOnlyList<LoadedItem> Removed { get; set; }
+}
+
+/// One thing a renderer has loaded, as Loaded lists it.
+public sealed class LoadedItem : IEquatable<LoadedItem>
+{
+    /// One thing a renderer has loaded, as Loaded lists it.
+    public LoadedItem(ulong Id, Type Type, string? Name, string? Owner, ulong Bytes, string File, int Line);
+
+    /// How much was asked for: a texture's or depth target's texels, a mesh's vertices and indices, a material's parameters, a shader set's code. A sampler has none. A driver may use more.
+    public ulong Bytes { get; set; }
+
+    /// The source file of the call that made it, or, under an Owner, of the game's call that led to it.
+    public string File { get; set; }
+
+    /// Which one it is, never reused by its renderer, and higher the later it was made.
+    public ulong Id { get; set; }
+
+    /// The line in File.
+    public int Line { get; set; }
+
+    /// The name it was given when made, or null. A shader set's is its file.
+    public string? Name { get; set; }
+
+    /// The part of the engine that made it for the game, such as "UiRenderer", or null when the game made it itself.
+    public string? Owner { get; set; }
+
+    /// What it is: Texture, Material, Mesh, Sampler, DepthTarget or ShaderSet.
+    public Type Type { get; set; }
+
+    /// The item on one line, for a log: what it is, its size, who made it and where.
+    public override string ToString();
+}
+
+/// What a renderer had loaded at one moment (Loaded). It keeps nothing loaded: an item describes something, and holds no reference to it.
+public sealed class LoadedSnapshot
+{
+    /// The items' sizes, added up.
+    public ulong Bytes { get; }
+
+    /// How many things the garbage collector has reclaimed so far that were never disposed. Each was dropped by whatever held it, and held its memory until the collector got to it. A material that goes with a texture (DisposeWith) isn't counted, being nobody's to dispose.
+    public ulong Collected { get; }
+
+    /// Everything loaded, oldest first.
+    public IReadOnlyList<LoadedItem> Items { get; }
+
+    /// What changed between before, an earlier snapshot of the same renderer, and this one. Something disposed and made again shows as both removed and added.
+    public LoadedDiff Since(LoadedSnapshot before);
+}
+
 /// A shader set plus the values its shaders read: the material cbuffer's parameters, and its textures and samplers, all addressed by their HLSL names. A draw takes the material as it is at that moment, so changing it mid-pass affects only later draws. Released by Dispose, or once collected (Renderer).
 public sealed class Material : IDisposable
 {
@@ -134,34 +194,37 @@ public sealed class Renderer : IDisposable
     public Pass BeginPass(RenderCommandEncoder encoder, RenderTextureView target, RenderTextureFormat format, Color? clear, DepthTarget? depth, ModeRequest modes);
 
     /// A depth target for passes to test and write depth against, cleared to the far plane (1) at each pass's start.
-    public DepthTarget CreateDepthTarget(uint width, uint height);
+    public DepthTarget CreateDepthTarget(uint width, uint height, string? name = null, string? owner = null, string file = "", int line = 0);
 
     /// A mesh: vertices laid out by `layout`, whose stride must be T's size, drawn as triangles by 32-bit indices.
-    public Mesh CreateMesh<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<uint> indices) where T : unmanaged;
+    public Mesh CreateMesh<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<uint> indices, string? name = null, string? owner = null, string file = "", int line = 0) where T : unmanaged;
 
     /// A mesh: vertices laid out by `layout`, whose stride must be T's size, drawn as triangles by 16-bit indices.
-    public Mesh CreateMesh<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<ushort> indices) where T : unmanaged;
+    public Mesh CreateMesh<T>(ReadOnlySpan<T> vertices, VertexLayout layout, ReadOnlySpan<ushort> indices, string? name = null, string? owner = null, string file = "", int line = 0) where T : unmanaged;
 
     /// A sampler: how shaders filter a texture and address outside it. filter is used throughout, between mip levels too: Linear blends the two nearest levels, and Nearest takes the nearer.
-    public Sampler CreateSampler(RenderFilterMode filter, RenderAddressMode address);
+    public Sampler CreateSampler(RenderFilterMode filter, RenderAddressMode address, string? name = null, string? owner = null, string file = "", int line = 0);
 
     /// A sampler with a filter for each case: magnify where the texture is drawn larger than it is, minify where it is drawn smaller, and mip between its mip levels. Nearest, Linear and Linear are crisp close up and smooth far away.
-    public Sampler CreateSampler(RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address);
+    public Sampler CreateSampler(RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address, string? name = null, string? owner = null, string file = "", int line = 0);
 
     /// A texture shaders can sample, with one mip level holding image's pixels unchanged. contents declares what they hold, as for the other overload, and picks the format: colour, premultiplied or straight, is sRGB-encoded (Rgba8UnormSrgb), and Data is read unconverted (Rgba8Unorm). Nothing is converted: a decoded file's straight colour is premultiplied first (PremultiplyRgba8Srgb) to be created as ColorPremultiplied.
-    public Texture CreateTexture(Image<Rgba8> image, TextureContents contents);
+    public Texture CreateTexture(Image<Rgba8> image, TextureContents contents, string? name = null, string? owner = null, string file = "", int line = 0);
 
     /// A texture with mip levels, the smaller versions of itself that a sampler reads where the texture is drawn small: levels[0] is its full size, and each level after it is half the one before, rounded down but at least 1 (100x60, 50x30, 25x15, 12x7). They may stop before 1x1; drawn smaller still, the texture keeps showing the last. An atlas stops before its images blend into each other. contents is every level's, and picks the format as for one image. The levels are taken as they are, so whoever makes them averages colour in linear (LinearFromSrgb), not its encoded bytes, which would come out too dark, and after premultiplying where the texture is ColorPremultiplied.
-    public Texture CreateTexture(ReadOnlySpan<Image<Rgba8>> levels, TextureContents contents);
+    public Texture CreateTexture(ReadOnlySpan<Image<Rgba8>> levels, TextureContents contents, string? name = null, string? owner = null, string file = "", int line = 0);
 
     /// A texture shaders can sample, with one mip level holding `texels`: tightly packed rows of the format's texels, width by height. `contents` declares what they hold, which consumers may check (colour is premultiplied by convention; Texels converts straight colour before upload).
-    public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged;
+    public Texture CreateTexture<T>(uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents, string? name = null, string? owner = null, string file = "", int line = 0) where T : unmanaged;
 
     /// Releases everything the renderer made that is still alive: textures, materials, meshes, samplers, depth targets, and the shader sets with their pipelines and layouts. That is the ordinary end for them, so none of it is reported.
     public void Dispose();
 
     /// The shader set a document (a ShaderSet class's Document constant) describes, compiled the first time it's asked for and the same set after that. Sets live as long as the renderer.
-    public ShaderSet LoadShaderSet(string document);
+    public ShaderSet LoadShaderSet(string document, string? owner = null, string file = "", int line = 0);
+
+    /// Lists everything the renderer has loaded: what was made through it and neither disposed nor collected yet. Two lists compare (Since), so one from before a level and one from after show what the level left behind. Something disposed leaves the list at once, though its GPU memory goes at the next BeginPass or Pump. What a pass makes for itself isn't listed. Sim code can't read it, since when the garbage collector runs shows in it.
+    public LoadedSnapshot Loaded();
 
     /// Releases the GPU objects of RHL objects disposed or collected since the last release. Call it once a frame, outside any pass, so a frame that opens no pass still releases them.
     public void Pump();
@@ -181,7 +244,7 @@ public sealed class Sampler : IDisposable
 public sealed class ShaderSet
 {
     /// A material of this set, its parameters zeroed and its textures and samplers unset.
-    public Material CreateMaterial();
+    public Material CreateMaterial(string? name = null, string? owner = null, string file = "", int line = 0);
 }
 
 /// Conversions of texel data on the CPU, before upload.

@@ -973,7 +973,7 @@ public class RendererTests
             using Renderer renderer = new Renderer(context);
             using Renderer other = new Renderer(context);
             ShaderSet set = ShaderSetQuad.Load(renderer);
-            int before = renderer.Entries.Count;
+            int before = renderer.Loaded().Items.Count;
             Texture texture = White(renderer);
             Material first = set.CreateMaterial();
             Material second = set.CreateMaterial();
@@ -990,14 +990,14 @@ public class RendererTests
             Assert.That(second.Released, Is.True);
             Assert.Throws<ObjectDisposedException>(() => second.DisposeWith(texture));
             second.Dispose();
-            Assert.That(renderer.Entries.Count, Is.EqualTo(before));
+            Assert.That(renderer.Loaded().Items.Count, Is.EqualTo(before));
 
             MakeTiedAndDrop(renderer, set);
             await RenderTest.PumpUntil(context, () =>
             {
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
-                return renderer.Entries.Count == before;
+                return renderer.Loaded().Items.Count == before;
             }, "the texture's collection never released its material");
         }
         await RenderTest.Settle(context, demesne);

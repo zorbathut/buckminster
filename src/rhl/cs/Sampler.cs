@@ -24,10 +24,10 @@ public sealed class Sampler : IDisposable
         GpuSampler = gpuSampler;
     }
 
-    internal static Sampler Create(Renderer renderer, RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address)
+    internal static Sampler Create(Renderer renderer, RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address, LoadedSite site)
     {
         RenderSampler? sampler = renderer.CanDraw ? renderer.Device.CreateSampler(new RenderSamplerDescriptor { MagFilter = magnify, MinFilter = minify, MipmapFilter = mip, AddressModeU = address, AddressModeV = address }) : null;
-        return new Sampler(renderer.Entries.Own(sampler), sampler);
+        return new Sampler(renderer.Entries.Own(typeof(Sampler), site, 0, sampler), sampler);
     }
 
     /// <summary>Hands the sampler's GPU object to its renderer for release.</summary>

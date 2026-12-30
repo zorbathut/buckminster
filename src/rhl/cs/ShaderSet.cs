@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Text;
 using Buckminster.Rll;
 
 namespace Buckminster.Rhl;
@@ -17,6 +19,9 @@ public sealed class ShaderSet
     private readonly IReadOnlyList<IReadOnlyList<string>> shaderModes;
     private readonly Dictionary<ModeRequest, int> selections = new Dictionary<ModeRequest, int>();
     private readonly Dictionary<PipelineKey, RenderPipeline> pipelines = new Dictionary<PipelineKey, RenderPipeline>();
+
+    // Held only to stay on the renderer's list.
+    private readonly LoadedHandle loaded;
 
     internal Renderer Renderer { get; }
     internal ShaderSetDocument Document { get; }
@@ -35,8 +40,9 @@ public sealed class ShaderSet
     internal ShaderSetDocument.ResourceInfo? MaterialParameters { get; }
     internal ShaderSetDocument.ResourceInfo? DrawParameters { get; }
 
-    internal ShaderSet(Renderer renderer, ShaderSetDocument document)
+    internal ShaderSet(Renderer renderer, ShaderSetDocument document, LoadedHandle loaded)
     {
+        this.loaded = loaded;
         Renderer = renderer;
         Document = document;
         shaderModes = document.Shaders.Select(shader => shader.Modes).ToArray();
@@ -56,11 +62,17 @@ public sealed class ShaderSet
         compiled = new Compiled(modules, materialLayout, drawLayout, pipelineLayout);
     }
 
+    // How much shader code the document holds, for the renderer's list.
+    internal static ulong CodeBytes(ShaderSetDocument document)
+    {
+        return (ulong)document.Modules.Sum(code => (long)Encoding.UTF8.GetByteCount(code));
+    }
+
     /// <summary>A material of this set, its parameters zeroed and its textures and samplers unset.</summary>
-    public Material CreateMaterial()
+    public Material CreateMaterial(string? name = null, string? owner = null, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         Renderer.CheckUsable();
-        return new Material(Renderer, Renderer.Entries.Own(), this);
+        return new Material(Renderer, Renderer.Entries.Own(typeof(Material), new LoadedSite(name, owner, file, line), MaterialParameters?.Size ?? 0), this);
     }
 
     private static RenderBindGroupLayoutEntry LayoutEntry(ShaderSetDocument.ResourceInfo resource, bool dynamicOffset)

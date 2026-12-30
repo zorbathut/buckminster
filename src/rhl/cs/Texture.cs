@@ -60,15 +60,15 @@ public sealed class Texture : IDisposable
         Format = format;
     }
 
-    internal static Texture CreateSampled<T>(Renderer renderer, uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged
+    internal static Texture CreateSampled<T>(Renderer renderer, uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents, LoadedSite site) where T : unmanaged
     {
         CheckSize(width, height);
         // Ahead of the device, which refuses some of these formats in its own words.
         TexelSize(format);
-        return Create(renderer, width, height, 1, format, contents, texels, static (texture, texels) => texture.WriteLevel(0, new Rect2U(Vector2U.Zero, new Vector2U(texture.Width, texture.Height)), texels));
+        return Create(renderer, width, height, 1, format, contents, site, texels, static (texture, texels) => texture.WriteLevel(0, new Rect2U(Vector2U.Zero, new Vector2U(texture.Width, texture.Height)), texels));
     }
 
-    internal static Texture CreateSampled(Renderer renderer, ReadOnlySpan<Image<Rgba8>> levels, RenderTextureFormat format, TextureContents contents)
+    internal static Texture CreateSampled(Renderer renderer, ReadOnlySpan<Image<Rgba8>> levels, RenderTextureFormat format, TextureContents contents, LoadedSite site)
     {
         if (levels.IsEmpty)
         {
@@ -90,7 +90,7 @@ public sealed class Texture : IDisposable
                 throw new ArgumentException($"levels[{level}] is {levels[level].Width}x{levels[level].Height}, but level {level} of a {width}x{height} texture is {size.X}x{size.Y}: each level is half the one before, rounded down but at least 1", nameof(levels));
             }
         }
-        return Create(renderer, width, height, (uint)levels.Length, format, contents, levels, static (texture, levels) =>
+        return Create(renderer, width, height, (uint)levels.Length, format, contents, site, levels, static (texture, levels) =>
         {
             for (int level = 0; level < levels.Length; level++)
             {
@@ -133,11 +133,17 @@ public sealed class Texture : IDisposable
     }
 
     // The texture, once `fill` has written `source` into it.
-    private static Texture Create<TSource>(Renderer renderer, uint width, uint height, uint mipLevelCount, RenderTextureFormat format, TextureContents contents, TSource source, Action<Texture, TSource> fill) where TSource : allows ref struct
+    private static Texture Create<TSource>(Renderer renderer, uint width, uint height, uint mipLevelCount, RenderTextureFormat format, TextureContents contents, LoadedSite site, TSource source, Action<Texture, TSource> fill) where TSource : allows ref struct
     {
         RenderTexture? gpuTexture = renderer.CanDraw ? renderer.Device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, MipLevelCount = mipLevelCount, Format = format, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst }) : null;
+        ulong bytes = 0;
+        for (int level = 0; level < mipLevelCount; level++)
+        {
+            Vector2U size = LevelSize(width, height, level);
+            bytes += (ulong)size.X * size.Y * TexelSize(format);
+        }
         RenderTextureView? view = gpuTexture == null ? null : ViewOf(gpuTexture);
-        Texture texture = new Texture(renderer, renderer.Entries.Own(view, gpuTexture), gpuTexture, view, width, height, mipLevelCount, format, contents);
+        Texture texture = new Texture(renderer, renderer.Entries.Own(typeof(Texture), site, bytes, view, gpuTexture), gpuTexture, view, width, height, mipLevelCount, format, contents);
         try
         {
             fill(texture, source);

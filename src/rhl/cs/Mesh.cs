@@ -60,12 +60,13 @@ public sealed class Mesh : IDisposable
         Layout = layout;
     }
 
-    internal static Mesh Create<TVertex, TIndex>(Renderer renderer, ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices, RenderIndexFormat indexFormat) where TVertex : unmanaged where TIndex : unmanaged
+    internal static Mesh Create<TVertex, TIndex>(Renderer renderer, ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices, RenderIndexFormat indexFormat, LoadedSite site) where TVertex : unmanaged where TIndex : unmanaged
     {
         Check(vertices, layout, indices);
+        ulong bytes = (ulong)vertices.Length * (ulong)Unsafe.SizeOf<TVertex>() + (ulong)indices.Length * (ulong)Unsafe.SizeOf<TIndex>();
         if (!renderer.CanDraw)
         {
-            return new Mesh(renderer, renderer.Entries.Own(), null, null, indexFormat, (uint)indices.Length, layout);
+            return new Mesh(renderer, renderer.Entries.Own(typeof(Mesh), site, bytes), null, null, indexFormat, (uint)indices.Length, layout);
         }
         RenderBuffer vertexBuffer = Upload(renderer, vertices, RenderBufferUsage.Vertex);
         RenderBuffer indexBuffer;
@@ -78,7 +79,7 @@ public sealed class Mesh : IDisposable
             vertexBuffer.Destroy();
             throw;
         }
-        return new Mesh(renderer, renderer.Entries.Own(vertexBuffer, indexBuffer), vertexBuffer, indexBuffer, indexFormat, (uint)indices.Length, layout);
+        return new Mesh(renderer, renderer.Entries.Own(typeof(Mesh), site, bytes, vertexBuffer, indexBuffer), vertexBuffer, indexBuffer, indexFormat, (uint)indices.Length, layout);
     }
 
     internal static Mesh CreateTransient<TVertex, TIndex>(Renderer renderer, Pass pass, ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices, RenderIndexFormat indexFormat, ulong vertexOffset, ulong indexOffset) where TVertex : unmanaged where TIndex : unmanaged

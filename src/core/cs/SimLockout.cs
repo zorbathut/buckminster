@@ -2,7 +2,7 @@ using System;
 
 namespace Buckminster;
 
-/// <summary>Marks sim code running on this thread, during which the engine's live-state services refuse: sim state must follow only from its inputs, so a scene tree's tick, hooks and signal handlers read the input frame they're given, never a window's or a pad's live state. A scene tree holds it while it's busy. Covers the held-key, held-button and pad queries so far (CLAUDE-scene.md "The lockout").</summary>
+/// <summary>Marks sim code running on this thread, during which the engine's live-state services refuse: sim state must follow only from its inputs, so a scene tree's tick, hooks and signal handlers read the input frame they're given, never a window's or a pad's live state. A scene tree holds it while it's busy. Covers the held-key, held-button and pad queries and a renderer's list of what's loaded so far (CLAUDE-scene.md "The lockout").</summary>
 public static class SimLockout
 {
     // How many lockouts are entered on this thread. Entered and exited within one call (a scope), never carried from one top-level call into the next.

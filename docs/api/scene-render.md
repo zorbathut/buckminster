@@ -47,7 +47,7 @@ public sealed class SceneImages : IDisposable
     public IReadOnlyDictionary<string, Vector2I> Sizes { get; }
 
     /// Registers straight, straight-alpha sRGB pixels, under key. The registry takes a copy, so the caller may reuse the image. A key is registered once.
-    public void Add(string key, Image<Rgba8> straight);
+    public void Add(string key, Image<Rgba8> straight, string file = "", int line = 0);
 
     /// Releases the uploaded images.
     public void Dispose();
@@ -57,7 +57,7 @@ public sealed class SceneImages : IDisposable
 public sealed class SceneLayer2D : IDisposable, IStageLayer
 {
     /// A layer drawing tree, a lineage among stage's trees, with images.
-    public SceneLayer2D(ModuleStage stage, TreeId tree, SceneImages images, SceneLayer2DSettings settings);
+    public SceneLayer2D(ModuleStage stage, TreeId tree, SceneImages images, SceneLayer2DSettings settings, string file = "", int line = 0);
 
     /// Releases what the layer made with the stage's renderer; the images stay with their registry.
     public void Dispose();

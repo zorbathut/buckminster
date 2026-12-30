@@ -12,6 +12,9 @@ namespace Buckminster.Ui;
 public sealed class UiRenderer : IDisposable
 {
     private readonly Renderer renderer;
+    // The game's call that made the UI renderer, which the renderer's list names for what it makes.
+    private readonly string file;
+    private readonly int line;
     private readonly Texture white;
     private readonly Sampler sampler;
     private readonly VertexLayout layout = VertexUi.CreateLayout();
@@ -22,11 +25,13 @@ public sealed class UiRenderer : IDisposable
     private bool disposed;
 
     /// <summary>A UI renderer drawing with <paramref name="renderer"/>.</summary>
-    public UiRenderer(Renderer renderer)
+    public UiRenderer(Renderer renderer, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         this.renderer = renderer;
-        white = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255 }, TextureContents.ColorPremultiplied);
-        sampler = renderer.CreateSampler(RenderFilterMode.Linear, RenderAddressMode.ClampToEdge);
+        this.file = file;
+        this.line = line;
+        white = renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[] { 255, 255, 255, 255 }, TextureContents.ColorPremultiplied, "white", nameof(UiRenderer), file, line);
+        sampler = renderer.CreateSampler(RenderFilterMode.Linear, RenderAddressMode.ClampToEdge, null, nameof(UiRenderer), file, line);
         whiteMaterial = MaterialFor(white);
     }
 
@@ -89,7 +94,7 @@ public sealed class UiRenderer : IDisposable
         foreach (AtlasPage page in atlas.Pages)
         {
             // Coverage is data, not colour, so the atlas is linear unorm rather than sRGB.
-            page.Texture ??= renderer.CreateTexture<byte>(AtlasPage.Size, AtlasPage.Size, RenderTextureFormat.R8Unorm, new byte[AtlasPage.Size * AtlasPage.Size], TextureContents.Data);
+            page.Texture ??= renderer.CreateTexture<byte>(AtlasPage.Size, AtlasPage.Size, RenderTextureFormat.R8Unorm, new byte[AtlasPage.Size * AtlasPage.Size], TextureContents.Data, "glyphs", nameof(UiRenderer), file, line);
             foreach ((Rect2U region, byte[] texels) in page.Pending)
             {
                 page.Texture.Write<byte>(region, texels);
@@ -102,7 +107,7 @@ public sealed class UiRenderer : IDisposable
     {
         return materials.GetValue(texture, key =>
         {
-            ShaderSetUi.Material material = new ShaderSetUi.Material(renderer);
+            ShaderSetUi.Material material = new ShaderSetUi.Material(renderer, null, nameof(UiRenderer), file, line);
             material.SetImage(key);
             material.SetImageSampler(sampler);
             // The game owns most of these textures, so the material can't rely on anyone disposing it here.
