@@ -1043,6 +1043,14 @@ def build(project_dir: str, engine_root: str, dotnet: str, shader_tools: shaderg
     return layout
 
 
+def build_tests(project_dir: str, engine_root: str, dotnet: str, shader_tools: shadergen.ShaderTools) -> Layout:
+    """build's test programs alone, and the library they test: no executable, so neither a running game's files nor what only shipping one asks (the notices of its packages) can stop the tests. Raises as build does."""
+    layout = prepare(project_dir, engine_root, shader_tools)
+    for csproj in layout.tests:
+        _dotnet_build(layout, engine_root, dotnet, csproj, [])
+    return layout
+
+
 def tests_command(layout: Layout, dotnet: str, test_args: list[str]) -> list[str]:
     """The `dotnet test` of a built project's test programs, all of them, run with cwd the engine's root for its global.json. `test_args` go to every one of the programs, past the `--`, so that dotnet itself takes none: a `-c Release` would have it run what an earlier build left.
 

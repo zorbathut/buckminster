@@ -781,6 +781,53 @@ def _check_experimental_gate(context: "Context") -> bool:
     return _check_opt_in_gate(context, _EXPERIMENTAL_PROJECT, "experimental", "ExperimentalProbe")
 
 
+# The second test program's one source file, by what it holds, and how that ends a run of all the programs: dotnet's exit code, so that a run can't fail as expected for another reason, a failed build say (1).
+_SECOND_SOURCE = "using NUnit.Framework;\n\nnamespace Buckminster.Tests;\n\n[TestFixture]\npublic class SecondTests\n{{\n{body}}}\n"
+_SECOND_PASSES = _SECOND_SOURCE.format(body="    [Test]\n    public void Second_Test()\n    {\n    }\n")
+_SECOND_FAILS = _SECOND_SOURCE.format(body="    [Test]\n    public void Second_Test()\n    {\n        Assert.Fail(\"Expected: the row has this test fail.\");\n    }\n")
+_SECOND_EMPTY = _SECOND_SOURCE.format(body="")
+_TEST_FAILED, _NO_TESTS_RAN, _TOO_FEW_TESTS_RAN = 2, 8, 9
+
+
+def _check_test_project(context: "Context") -> bool:
+    """`./tool.bat test-project`, run for real on a game outside the checkout, where neither the engine's global.json nor its MSBuild files are above it: a copy of a small project, with a second test program, in a directory with a space in its name."""
+    with tempfile.TemporaryDirectory(prefix="buckminster test-project ") as parent:
+        project = os.path.join(parent, "game")
+        shutil.copytree(_EXPERIMENTAL_PROJECT, project, ignore=shutil.ignore_patterns(projectgen.GENERATED_DIR, "bin", "obj"))
+        second = os.path.join(project, "tests", "Second")
+        os.makedirs(second)
+        first = projectgen.plan(project, util.repo_root()).tests[0]
+        shutil.copyfile(first, os.path.join(second, "Buckminster.Usergame.FixtureExperimental.TestsSecond.csproj"))
+        ok = True
+        for source, test_args, expected in (
+            (_SECOND_PASSES, [], 0),
+            (_SECOND_PASSES, ["--diagnostic", "--filter", "Name~Second_"], 0),
+            (_SECOND_PASSES, ["--filter", "Name~NoSuchTest"], _NO_TESTS_RAN),
+            (_SECOND_FAILS, [], _TEST_FAILED),
+            (_SECOND_EMPTY, [], _TOO_FEW_TESTS_RAN),
+        ):
+            with open(os.path.join(second, "SecondTests.cs"), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(source)
+            command = [sys.executable, "-u", os.path.join(context.tools, "test-project.py"), "--gpu-validation", gpuvalidation.inherited_level().value, "game", *test_args]
+            print("Executing: " + " ".join(command))
+            with timing.span(timing.command_label(command, util.repo_root())) as timed:
+                code = subprocess.run(command, cwd=context.tools, env={**os.environ, util.INVOCATION_DIR_ENV: parent}).returncode
+                timed.ok = code == expected
+            if code != expected:
+                print(f"FAIL: exit {code}, not {expected}")
+                ok = False
+        generated = os.path.join(project, projectgen.GENERATED_DIR)
+        # --diagnostic's logs.
+        if not os.path.isdir(os.path.join(generated, "TestResults")) or not os.listdir(os.path.join(generated, "TestResults")):
+            print("FAIL: the programs' results aren't in the project")
+            ok = False
+        # Building it would fail on Windows while the game is open.
+        if os.path.exists(os.path.join(generated, "desktop", "bin")):
+            print("FAIL: testing the project built its executable")
+            ok = False
+    return ok
+
+
 def _check_audience_gate(context: "Context") -> bool:
     return _check_opt_in_gate(context, _AUDIENCE_PROJECT, "audiences", "IHostPlatform")
 
@@ -1154,6 +1201,8 @@ def _rows(project_dirs: list[str]) -> list[matrix.Row[Context]]:
         matrix.Row("experimental-gate", matrix.DESKTOP, _check_experimental_gate, holds=("shared-tree",)),
         # Builds a copy of the audience fixture the same way.
         matrix.Row("audience-gate", matrix.DESKTOP, _check_audience_gate, holds=("shared-tree",)),
+        # Its scons run finds the parent's targets current; the shader compiler the project build may run is cargo's.
+        matrix.Row("test-project-command", matrix.DESKTOP, _check_test_project, holds=("cargo", "shared-tree"), toolchains=frozenset({toolchains.Need.SOFTWARE_VULKAN}), scons_targets=tuple(buildtargets.desktop_targets(buildtype.DEFAULT))),
         # A raw Release build, outside any publish lane: it restores into the libraries' shared obj/.
         matrix.Row("web-variant-backstop", _WEB_RUST_THREADS, lambda context: _check_variant_backstop(context.tc.dotnet), holds=("shared-tree",)),
         *[row for variant in WEB_VARIANTS for row in _wasm_rows(variant)],
