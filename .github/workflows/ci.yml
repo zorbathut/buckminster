@@ -86,7 +86,9 @@ jobs:
             src/*/tests/cs/bin/**/golden-failures/**
             src/target/**/golden-failures/**
             demo/*/.buckminster/desktop/bin/**/golden-failures/**
+            src/test-projects/*/.buckminster/desktop/bin/**/golden-failures/**
             demo/*/.buckminster/**/smoke-failures/**
+            src/test-projects/*/.buckminster/**/smoke-failures/**
             .test-exports/**/smoke-failures/**
             src/target/browser-profiles/safari-diagnostics/**
           if-no-files-found: ignore

@@ -221,7 +221,7 @@ def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVar
 
 
 # The demo project, which the scripted smokes and the release exports run.
-_DEMO_DIR = os.path.join(util.repo_root(), "demo", "usergame")
+_DEMO_DIR = os.path.join(util.repo_root(), "src", "test-projects", "usergame")
 
 
 def _project_layout(project_dir: str) -> projectgen.Layout | None:
@@ -365,7 +365,7 @@ def _export_desktop(context: "Context") -> bool:
     with open(os.path.join(out, export.SYMBOLS_DIR, export.RECORD_FILE), encoding="utf-8") as handle:
         record = json.load(handle)
     problems = _stamp_problems(game, record, [binary["path"] for binary in record["binaries"] if "mvid" in binary])
-    problems += _content_problems(os.path.join(util.repo_root(), "demo", "usergame", projectgen.CONTENT_DIR), os.path.join(game, projectgen.CONTENT_DIR))
+    problems += _content_problems(os.path.join(util.repo_root(), "src", "test-projects", "usergame", projectgen.CONTENT_DIR), os.path.join(game, projectgen.CONTENT_DIR))
     problems += _link_set_notice_problems(context.tc.cargo, game, notices.DESKTOP_ROOT, None)
     # The headless run never reads content, so the option that finds it beside the executable is checked where it lands.
     with open(os.path.join(game, "BuckminsterDemo.runtimeconfig.json"), encoding="utf-8") as handle:
@@ -784,12 +784,12 @@ def _check_variant_backstop(dotnet: str) -> bool:
 
 
 # The projects that opt into core's experimental Probe feature, and into the host-facing API, and use what they opt into, which the gate rows build without the opt-in.
-_EXPERIMENTAL_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-experimental")
-_AUDIENCE_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-audience")
+_EXPERIMENTAL_PROJECT = os.path.join(util.repo_root(), "src", "test-projects", "fixture-experimental")
+_AUDIENCE_PROJECT = os.path.join(util.repo_root(), "src", "test-projects", "fixture-audience")
 # What the phone smokes put through what no demo is made for (androidsmoke.drive_fixture).
-_PHONE_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-phone")
+_PHONE_PROJECT = os.path.join(util.repo_root(), "src", "test-projects", "fixture-phone")
 # What the Android exports' row exports.
-_APP_PROJECT = os.path.join(util.repo_root(), "demo", "fixture-app")
+_APP_PROJECT = os.path.join(util.repo_root(), "src", "test-projects", "fixture-app")
 
 
 def _check_experimental_gate(context: "Context") -> bool:

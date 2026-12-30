@@ -29,7 +29,7 @@ from lib import wasmnative
 from lib import windowsmoke
 from lib import xsession
 
-# The demo logs this when its window is up (demo/usergame's ModuleDemoWindowed), the sign the project's code ran in the page.
+# The demo logs this when its window is up (src/test-projects/usergame's ModuleDemoWindowed), the sign the project's code ran in the page.
 WINDOW_LINE = "ModuleDemoWindowed: window "
 # The page's title while the demo runs (its window's), which names the browser window to xdotool.
 _TITLE = "^Buckminster demo"

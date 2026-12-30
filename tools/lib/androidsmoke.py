@@ -18,7 +18,7 @@ T = TypeVar("T")
 _TIMEOUT = 60.0
 # How long the app stays in the background, long enough that Android has stopped it.
 _AWAY = 3.0
-# What the demo logs (demo/usergame/ModuleDemoWindowed.cs) as it leaves the screen and as it returns.
+# What the demo logs (src/test-projects/usergame/ModuleDemoWindowed.cs) as it leaves the screen and as it returns.
 LEAVING = ["focus lost", "app suspended"]
 RETURNING = ["app resumed", "focus gained"]
 # A launch as if by a tool that wants the app anew: Android replaces its activity, over the run.
@@ -30,7 +30,7 @@ _STOPPED = re.compile(r"wm_on_stop_called: \[.*,(\d+)\]")
 # Half of what Android's UI thread waits there for a run (src/host-android/rust/app.rs), and far more than it takes without one.
 _STOP_LIMIT = 2000
 
-# The phone fixture's lines (demo/fixture-phone/ModuleFixturePhone.cs), and the host's of a save that took too long (src/host-android/rust/app.rs).
+# The phone fixture's lines (src/test-projects/fixture-phone/ModuleFixturePhone.cs), and the host's of a save that took too long (src/host-android/rust/app.rs).
 _STARTING = "a slow start"
 _DIALOG_OPEN = "a dialog is open"
 _DIALOG_CLOSED = "Back closed the dialog"
@@ -331,7 +331,7 @@ def _successor(device: androidemulator.Device, app: androidapp.RunningApp, since
 # --- An exported app ---
 
 
-# What the app fixture fills its window with (demo/fixture-app/content/decs/fill.xml).
+# What the app fixture fills its window with (src/test-projects/fixture-app/content/decs/fill.xml).
 _FILL = (40, 120, 200)
 
 

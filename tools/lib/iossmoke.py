@@ -9,7 +9,7 @@ from lib import windowsmoke
 
 # Apple's Settings, which every simulator has.
 _OTHER_APP = "com.apple.Preferences"
-# What the demo logs (demo/usergame/ModuleDemoWindowed.cs) as it leaves the screen and as it returns.
+# What the demo logs (src/test-projects/usergame/ModuleDemoWindowed.cs) as it leaves the screen and as it returns.
 LEAVING = ["focus lost", "app suspended"]
 RETURNING = ["app resumed", "focus gained"]
 # How long the app stays in the background, long enough that iOS has stopped it.
