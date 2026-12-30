@@ -554,15 +554,15 @@ def plan(project_dir: str, engine_root: str) -> Layout:
     content = os.path.join(project_dir, CONTENT_DIR)
     content_ref = _msbuild_path(content)
     has_content = os.path.isdir(content)
-    # Content.Directory for the desktop executable: the content in place, or, in an export (which sets BuckminsterContentShipped), a copy beside the executable.
+    # Content.Directory for the desktop executable: the content in place, or, in an export (which sets BuckminsterExport), a copy beside the executable.
     desktop_content = [
         "    <PropertyGroup>",
         f"        <BuckminsterContentDirectory>{content_ref}</BuckminsterContentDirectory>",
-        f"        <BuckminsterContentDirectory Condition=\"'$(BuckminsterContentShipped)' == 'true'\">{CONTENT_DIR}</BuckminsterContentDirectory>",
+        f"        <BuckminsterContentDirectory Condition=\"'$(BuckminsterExport)' == 'true'\">{CONTENT_DIR}</BuckminsterContentDirectory>",
         "    </PropertyGroup>",
         "    <ItemGroup>",
         f"        <RuntimeHostConfigurationOption Include=\"{_CONTENT_OPTION}\" Value=\"$(BuckminsterContentDirectory)\" />",
-        f"        <None Include=\"{content_ref}/**\" Link=\"{CONTENT_DIR}/%(RecursiveDir)%(Filename)%(Extension)\" CopyToPublishDirectory=\"PreserveNewest\" Condition=\"'$(BuckminsterContentShipped)' == 'true'\" />",
+        f"        <None Include=\"{content_ref}/**\" Link=\"{CONTENT_DIR}/%(RecursiveDir)%(Filename)%(Extension)\" CopyToPublishDirectory=\"PreserveNewest\" Condition=\"'$(BuckminsterExport)' == 'true'\" />",
         "    </ItemGroup>",
     ] if has_content else []
     # An app carries its content, beside the assemblies.
@@ -710,7 +710,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "        <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>",
         "    </PropertyGroup>",
         "    <!-- An export (tools/lib/androidexport.py), the one build that is the game itself rather than a development app beside it. .NET's own libraries are trimmed, and a NuGet package that says it may be, but neither the engine's code nor the game's, which reflection reaches into; the trim analyses, which would warn of that code, are off. -->",
-        "    <PropertyGroup Condition=\"'$(BuckminsterAndroidExport)' == 'true'\">",
+        "    <PropertyGroup Condition=\"'$(BuckminsterExport)' == 'true'\">",
         *([f"        <ApplicationId>{project.app.id}</ApplicationId>"] if project.app.id is not None else []),
         f"        <ApplicationTitle>{_xml_attribute(_msbuild_escape(_android_label(project.name)))}</ApplicationTitle>",
         "        <PublishTrimmed>true</PublishTrimmed>",

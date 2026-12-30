@@ -495,7 +495,7 @@ class Plan(unittest.TestCase):
             layout = projectgen.plan(project, _engine(directory))
             android = ElementTree.fromstring(layout.files[os.path.join("android", "Android.csproj")])
             groups = {group.get("Condition"): {element.tag: element.text for element in group} for group in android.iter("PropertyGroup")}
-            development, exported = groups[None], groups["'$(BuckminsterAndroidExport)' == 'true'"]
+            development, exported = groups[None], groups["'$(BuckminsterExport)' == 'true'"]
             self.assertEqual({tag: development[tag] for tag in ("ApplicationId", "ApplicationTitle", "ApplicationVersion", "ApplicationDisplayVersion")}, {"ApplicationId": projectgen.app_id(layout.executable), "ApplicationTitle": "Test Game (dev)", "ApplicationVersion": "7", "ApplicationDisplayVersion": "1.2.0"})
             # What an export makes of the same files.
             self.assertEqual((exported["ApplicationId"], exported["ApplicationTitle"]), ("com.mystudio.mygame", "Test Game"))
@@ -548,7 +548,7 @@ class Plan(unittest.TestCase):
             content = os.path.join(project, "content").replace("\\", "/")
             desktop = layout.files[os.path.join("desktop", "Desktop.csproj")]
             self.assertIn(f"<BuckminsterContentDirectory>{content}</BuckminsterContentDirectory>", desktop)
-            self.assertIn("'$(BuckminsterContentShipped)' == 'true'\">content</BuckminsterContentDirectory>", desktop)
+            self.assertIn("'$(BuckminsterExport)' == 'true'\">content</BuckminsterContentDirectory>", desktop)
             self.assertIn('RuntimeHostConfigurationOption Include="Buckminster.ContentDirectory" Value="$(BuckminsterContentDirectory)"', desktop)
             self.assertIn(f'RuntimeHostConfigurationOption Include="Buckminster.ContentDirectory" Value="{content}"', layout.files["ProjectTests.props"])
             web = layout.files[os.path.join("web", "Web.csproj")]

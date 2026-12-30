@@ -481,8 +481,8 @@ def _desktop(dotnet: str, cargo: str, layout: projectgen.Layout, target: Desktop
     game = os.path.join(partial, GAME_DIR)
     lane = lane_kind(target, symbols)
     native_dir = cargodirs.export_dir(util.repo_root(), target.triple, target.threads)
-    # Self-contained, so a player needs no .NET install; an apphost beside the assemblies rather than one file, so the native libraries and debug files sit beside it as they do in a dev build. The project's content ships beside them too (projectgen's BuckminsterContentShipped).
-    command = [dotnet, "publish", layout.desktop_project, "-c", "Release", "-r", platform.rid, "--self-contained", "true", *lanes.properties(layout.desktop_project, lane), f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/", *stamp, "-p:PublishDocumentationFiles=false", "-p:BuckminsterContentShipped=true", "-o", game]
+    # Self-contained, so a player needs no .NET install; an apphost beside the assemblies rather than one file, so the native libraries and debug files sit beside it as they do in a dev build. The project's content ships beside them too (projectgen's BuckminsterExport).
+    command = [dotnet, "publish", layout.desktop_project, "-c", "Release", "-r", platform.rid, "--self-contained", "true", *lanes.properties(layout.desktop_project, lane), f"-p:BuckminsterNativeDir={native_dir.replace(os.sep, '/')}/", *stamp, "-p:PublishDocumentationFiles=false", "-p:BuckminsterExport=true", "-o", game]
     _run(command, util.repo_root())
     try:
         notices.write_output(game, lanes.obj_root(layout.desktop_project, lane), f"{os.path.basename(layout.project_dir)} ({target.name} export)", engine=None, game=layout.notices)
@@ -503,7 +503,7 @@ def _web(dotnet: str, layout: projectgen.Layout, target: WebTarget, symbols: str
     lane = lane_kind(target, symbols)
     strips = strips_names(target, symbols)
     native_dir = cargodirs.export_dir(util.repo_root(), target.triple, target.threads)
-    flavour = wasmnative.Flavour(lane=lane, properties=(f"-p:BuckminsterWasmNativeDir={native_dir.replace(os.sep, '/')}/", *stamp), engine_notices=notices.native_notices_path(native_dir), compress=True, strip_names=strips, map_paths=True)
+    flavour = wasmnative.Flavour(lane=lane, properties=(f"-p:BuckminsterWasmNativeDir={native_dir.replace(os.sep, '/')}/", *stamp, "-p:BuckminsterExport=true"), engine_notices=notices.native_notices_path(native_dir), compress=True, strip_names=strips, map_paths=True)
     page = wasmnative.publish(dotnet, layout.web_project, projectgen.export_publish_dir(layout, lane), util.repo_root(), variant, flavour, game=layout.notices)
     shutil.copytree(page, game)
     modules = [path for path in _files(game) if os.path.basename(path).startswith("dotnet.native") and path.endswith(".wasm")]

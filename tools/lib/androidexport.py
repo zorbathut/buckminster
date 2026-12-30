@@ -74,7 +74,7 @@ def build(layout: projectgen.Layout, engine_root: str, tools: androidapp.Tools, 
     output_dir = os.path.join(work, "out")
     assets = os.path.join(work, "assets")
     os.makedirs(assets)
-    properties = ["-p:Configuration=Release", "-p:BuckminsterAndroidExport=true", f"-p:AndroidPackageFormat={format.value}", *lanes.properties(layout.android_project, lane), *stamp]
+    properties = ["-p:Configuration=Release", "-p:BuckminsterExport=true", f"-p:AndroidPackageFormat={format.value}", *lanes.properties(layout.android_project, lane), *stamp]
     androidapp.package(layout, engine_root, tools, PROCESSOR, native_dir, assets, output_dir, properties, f"{layout.executable} (Android export)")
     return Package(os.path.join(output_dir, f"{layout.app.id}.{format.value}"), output_dir)
 
