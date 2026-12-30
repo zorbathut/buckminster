@@ -40,7 +40,7 @@ public sealed class ModuleFixturePhone : IModule
             return;
         }
         root = new UiRoot(new Vector2F(window.Width, window.Height), 1, null, new Theme());
-        Layer layer = root.AddLayer("main");
+        Layer layer = root.AddLayer("main", new UiNode());
         layer.Navigation = true;
         UiNode dialog = new UiNode();
         dialog.Modal = true;

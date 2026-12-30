@@ -16,9 +16,8 @@ internal sealed class RxRig : IDisposable
     {
         Fonts = new FontLibrary();
         Root = new UiRoot(new Vector2F(400, 300), 1, Fonts, new Theme());
-        Main = Root.AddLayer("main");
-        Main.Root.Layout = new LayoutStack(Axis.Vertical);
-        Popups = Root.AddLayer("popups");
+        Main = Root.AddLayer("main", new UiNode { Layout = new LayoutStack(Axis.Vertical) });
+        Popups = Root.AddLayer("popups", new UiNode());
         Input = new UiInput();
         Surface = Input.AddSurface();
         Input.Attach(Surface, Root);

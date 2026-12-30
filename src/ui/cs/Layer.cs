@@ -9,13 +9,12 @@ public sealed class Layer
     private readonly UiRoot root;
     private readonly List<Popup> popups = new List<Popup>();
 
-    internal Layer(UiRoot root, string name, int index)
+    internal Layer(UiRoot root, string name, int index, UiNode node)
     {
         this.root = root;
         Name = name;
         Index = index;
-        Root = new UiNode();
-        root.Join(Root);
+        Root = node;
         Root.RootInfo = new RootInfo(this, null);
     }
 
@@ -41,7 +40,7 @@ public sealed class Layer
 
     private bool navigation;
 
-    /// <summary>The layer's root node, which always takes the whole surface whatever its own size rules say.</summary>
+    /// <summary>The layer's root node, as it was given (<see cref="UiRoot.AddLayer"/>), which always takes the whole surface.</summary>
     public UiNode Root { get; }
 
     /// <summary>The open popups, in the order they opened; tooltips input shows are the framework's and left out.</summary>

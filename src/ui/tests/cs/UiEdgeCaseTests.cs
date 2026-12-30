@@ -24,7 +24,7 @@ public class UiRootEdgeTests
     public void LayerRoot_RefusesSizeRulesItWouldIgnore()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Layer layer = root.AddLayer("main");
+        Layer layer = root.AddLayer("main", new UiNode());
         Assert.Throws<InvalidOperationException>(() => layer.Root.Width = SizeSpec.Fixed(10));
         Assert.Throws<InvalidOperationException>(() => layer.Root.MaxHeight = 10);
     }
@@ -33,7 +33,7 @@ public class UiRootEdgeTests
     public void ChildrenWithoutALayout_AreRefused()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Layer layer = root.AddLayer("main");
+        Layer layer = root.AddLayer("main", new UiNode());
         UiNode child = UiTest.Leaf(root, new UiBox(0, 10, 0, 10));
         Assert.Throws<InvalidOperationException>(() => layer.Root.Add(child));
         Assert.That(child.Parent, Is.Null);
@@ -67,7 +67,7 @@ public class UiPopupEdgeTests
         UiRoot root = UiTest.Root(200, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
         UiNode button = UiTest.Add(page, new UiBox(0, 50, 0, 20));
-        Layer popups = root.AddLayer("popup");
+        Layer popups = root.AddLayer("popup", new UiNode());
         Placement below = new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false);
         Popup first = popups.Open(UiTest.Leaf(root, new UiBox(0, 10, 0, 10)), button, below);
         Popup second = popups.Open(UiTest.Leaf(root, new UiBox(0, 10, 0, 10)), button, below);
@@ -85,7 +85,7 @@ public class UiPopupEdgeTests
         UiNode page = UiTest.Layer(root, Axis.Vertical);
         page.Direction = Direction.Rtl;
         UiNode button = UiTest.Add(page, new UiBox(0, 50, 0, 20));
-        Layer popups = root.AddLayer("popup");
+        Layer popups = root.AddLayer("popup", new UiNode());
         UiNode menu = UiTest.Leaf(root, new LayoutStack(Axis.Horizontal));
         menu.Width = SizeSpec.Fixed(100);
         UiNode item = UiTest.Add(menu, new UiBox(0, 30, 0, 10));

@@ -10,8 +10,7 @@ public class UiPinTests
     private static (UiRoot Root, UiNode Pins) Setup()
     {
         UiRoot root = UiTest.Root(300, 200);
-        Layer layer = root.AddLayer("main");
-        layer.Root.Layout = new LayoutPin();
+        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
         return (root, layer.Root);
     }
 
@@ -97,8 +96,7 @@ public class UiPinEdgeTests
 {
     private static UiNode PinRoot(UiRoot root)
     {
-        Layer layer = root.AddLayer("main");
-        layer.Root.Layout = new LayoutPin();
+        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
         return layer.Root;
     }
 

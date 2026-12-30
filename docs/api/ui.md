@@ -406,7 +406,7 @@ public sealed class Layer
     /// The open popups, in the order they opened; tooltips input shows are the framework's and left out.
     public IReadOnlyList<Popup> Popups { get; }
 
-    /// The layer's root node, which always takes the whole surface whatever its own size rules say.
+    /// The layer's root node, as it was given (AddLayer), which always takes the whole surface.
     public UiNode Root { get; }
 
     /// Closes popup; its content becomes a detached node again.
@@ -2083,7 +2083,7 @@ public sealed class UiNode
     /// Which of its parent's slots this node sits in, or null while it has no parent.
     public Slot? ParentSlot { get; }
 
-    /// The tree this node belongs to, for life, or null until it joins one: as it is added, with its subtree, under a node of that tree, takes in a node of that tree itself, is opened there as a popup, or by Join. A subtree is always of one root, or none.
+    /// The tree this node belongs to, for life, or null until it joins one: as it is added, with its subtree, under a node of that tree, takes in a node of that tree itself, is opened there as a popup or given to a layer, or by Join. A subtree is always of one root, or none.
     public UiRoot? Root { get; }
 
     /// What this node is to assistive tech and to tests that find nodes by role and name, over what its layout says (Describe); null for nothing of its own. A node with semantics, from either, or a focusable one, is in the surface's semantics tree (SemanticsOf). Changing it lays nothing out or paints nothing.
@@ -2205,10 +2205,10 @@ public sealed class UiRoot
     /// The looks nodes take when they name none of their own (StyleSlot), and the text style at the top of every chain. Assigning a theme checks every style it holds, refusing one that fails; a different theme lays out and repaints the whole tree.
     public Theme Theme { get; set; }
 
-    /// Adds a layer on top of the existing ones. Names are for diagnostics and must be unique.
-    public Layer AddLayer(string name);
+    /// Adds a layer on top of the existing ones, showing node, a new node of the app's choosing, as its root (Root) for as long as the layer lasts. The root always takes the whole surface, so one that sizes, aligns or zooms itself, or carries layout parameters, is refused, as is one that has a parent or is already a layer's root or a popup's content. Names are for diagnostics and must be unique.
+    public Layer AddLayer(string name, UiNode node);
 
-    /// Makes node and its subtree this tree's, for life, without adding it anywhere: from then on it shows this root's theme, and a style naming a font family this root lacks is refused as it's set. Adding a node, or opening it as a popup, does this itself. A subtree holding a node of another root, or a style this root can't show, is refused, joining none of it. A node already this tree's stays as it is.
+    /// Makes node and its subtree this tree's, for life, without adding it anywhere: from then on it shows this root's theme, and a style naming a font family this root lacks is refused as it's set. Adding a node, opening it as a popup or giving it to a layer does this itself. A subtree holding a node of another root, or a style this root can't show, is refused, joining none of it. A node already this tree's stays as it is.
     public void Join(UiNode node);
 
     /// Brings layout up to date (UpdateLayout), then repaints every node whose draw list is stale (see Painter and Paint). Nodes the layout left unplaced aren't painted. Refused from inside a layout or a paint.

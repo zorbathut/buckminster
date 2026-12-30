@@ -486,8 +486,7 @@ internal static class UiTest
     // A layer whose root is a stack along `axis`.
     public static UiNode Layer(UiRoot root, Axis axis)
     {
-        Layer layer = root.AddLayer("main");
-        layer.Root.Layout = new LayoutStack(axis);
+        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutStack(axis) });
         return layer.Root;
     }
 

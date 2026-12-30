@@ -79,8 +79,7 @@ public class UiRenderTests
             using Texture image = Ringed(renderer, [255, 200, 40, 255], [40, 200, 255, 96]);
 
             UiRoot root = new UiRoot(surface, scale, null, new Theme());
-            Layer main = root.AddLayer("main");
-            main.Root.Layout = new LayoutPin();
+            Layer main = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
             UiNode panel = UiTest.Add(main.Root, new LayoutStack(Axis.Vertical) { Gap = 2 });
             panel.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 4) }, new[] { new Pin(0, null, 0, 4) });
             panel.Width = SizeSpec.Fixed(52);
@@ -103,7 +102,7 @@ public class UiRenderTests
             outline.Width = SizeSpec.Fixed(10);
             outline.Height = SizeSpec.Fixed(10);
             outline.Painter = new PainterBox(Color.Transparent, 3, 2, Color.White);
-            Layer popups = root.AddLayer("popups");
+            Layer popups = root.AddLayer("popups", new UiNode());
             UiNode tip = new UiNode();
             tip.Width = SizeSpec.Fixed(14);
             tip.Height = SizeSpec.Fixed(8);
@@ -184,7 +183,7 @@ public class UiRenderTests
             using FontLibrary fonts = new FontLibrary();
 
             UiRoot root = new UiRoot(surface, scale, fonts, Theme.CreateDefault());
-            Layer layer = root.AddLayer("main");
+            Layer layer = root.AddLayer("main", new UiNode());
             layer.Navigation = true;
             UiNode column = layer.Root;
             column.Layout = new LayoutStack(Axis.Vertical) { Gap = 4 };
@@ -255,7 +254,7 @@ public class UiRenderTests
             using FontLibrary fonts = new FontLibrary();
 
             UiRoot root = new UiRoot(surface, scale, fonts, Theme.CreateDefault());
-            Layer layer = root.AddLayer("main");
+            Layer layer = root.AddLayer("main", new UiNode());
             layer.Navigation = true;
             UiNode columns = layer.Root;
             columns.Layout = new LayoutStack(Axis.Horizontal) { Gap = 8 };
@@ -392,7 +391,7 @@ public class UiRenderTests
             using Target target = new Target(context.Device, width, height);
             using UiRenderer ui = new UiRenderer(renderer);
             UiRoot root = new UiRoot(surface, 1, null, new Theme());
-            root.AddLayer("main").Root.Painter = new PainterOffsets();
+            root.AddLayer("main", new UiNode()).Root.Painter = new PainterOffsets();
             using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();
             using (Pass game = renderer.BeginPass(encoder, target.View, TargetFormat, Color.Black, null, ModeRequest.None))
             {
@@ -608,11 +607,11 @@ public class UiRenderTests
             using Target target = new Target(context.Device, 20, 20);
             using UiRenderer ui = new UiRenderer(renderer);
             UiRoot bigger = UiTest.Root(30, 30);
-            bigger.AddLayer("main");
+            bigger.AddLayer("main", new UiNode());
             UiRoot smaller = UiTest.Root(10, 10);
-            smaller.AddLayer("main");
+            smaller.AddLayer("main", new UiNode());
             UiRoot right = UiTest.Root(20, 20);
-            right.AddLayer("main");
+            right.AddLayer("main", new UiNode());
             void Frame()
             {
                 using RenderCommandEncoder encoder = context.Device.CreateCommandEncoder();

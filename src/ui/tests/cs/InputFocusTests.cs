@@ -147,9 +147,8 @@ public class UiFocusTests : UiInputFixture
         rig.Input.Update(0);
         rig.Input.PrimaryUser.Focus(b);
         // A dialog over the menu takes focus; closing it brings back the menu's remembered node.
-        Layer dialogs = rig.Root.AddLayer("dialogs");
+        Layer dialogs = rig.Root.AddLayer("dialogs", new UiNode { Layout = new UiPlaceLayout() });
         dialogs.Navigation = true;
-        dialogs.Root.Layout = new UiPlaceLayout();
         UiNode ok = rig.Button(dialogs.Root, "ok", 100, 100);
         rig.Layout();
         rig.Input.Update(1);
@@ -610,9 +609,8 @@ public class UiFocusEdgeTests : UiInputFixture
         Scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("was dropped"));
         UiInputRig rig = Menu();
         UiNode low = rig.Button(rig.Page, "low", 0, 0);
-        Layer dialogs = rig.Root.AddLayer("dialogs");
+        Layer dialogs = rig.Root.AddLayer("dialogs", new UiNode { Layout = new UiPlaceLayout() });
         dialogs.Navigation = true;
-        dialogs.Root.Layout = new UiPlaceLayout();
         UiNode ok = rig.Button(dialogs.Root, "ok", 100, 100);
         rig.Layout();
         rig.Input.Update(0);

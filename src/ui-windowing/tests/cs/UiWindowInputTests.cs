@@ -20,7 +20,7 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        UiNode page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main", new UiNode()).Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         UiNode panel = new UiNode();
         panel.Height = SizeSpec.Fixed(50);
@@ -78,7 +78,7 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        UiNode page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main", new UiNode()).Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         List<string> log = new List<string>();
         List<Pointer> pointers = new List<Pointer>();
@@ -145,7 +145,7 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        UiNode page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main", new UiNode()).Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         List<string> log = new List<string>();
         List<Pointer> pointers = new List<Pointer>();
@@ -195,7 +195,7 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        Layer layer = root.AddLayer("main");
+        Layer layer = root.AddLayer("main", new UiNode());
         layer.Navigation = true;
         UiNode page = layer.Root;
         page.Layout = new LayoutStack(Axis.Vertical);
@@ -306,7 +306,7 @@ public class UiWindowInputTests
     private static (UiInput Input, UiSurface Surface) HeldRig()
     {
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        Layer layer = root.AddLayer("main");
+        Layer layer = root.AddLayer("main", new UiNode());
         layer.Navigation = true;
         UiNode page = layer.Root;
         page.Layout = new LayoutStack(Axis.Vertical);
@@ -443,7 +443,7 @@ public class UiWindowInputTests
         using FontLibrary fonts = new FontLibrary();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        UiNode page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main", new UiNode()).Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         UiNode node = new UiNode();
         node.Width = SizeSpec.Grow(1);
@@ -509,7 +509,7 @@ public class UiWindowInputTests
         using EngineScope scope = harness.Boot();
         Window window = harness.ModuleWindow.CreateWindow("w", 200, 200, WindowSizeUnit.Physical);
         UiRoot root = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        UiNode page = root.AddLayer("main").Root;
+        UiNode page = root.AddLayer("main", new UiNode()).Root;
         page.Layout = new LayoutStack(Axis.Vertical);
         UiNode spacer = new UiNode();
         spacer.Height = SizeSpec.Fixed(10);

@@ -11,8 +11,7 @@ public class UiGridTests
     public void Tracks_FitFixedAndGrow()
     {
         UiRoot root = UiTest.Root(200, 100);
-        Layer layer = root.AddLayer("main");
-        layer.Root.Layout = new LayoutGrid(new[] { SizeSpec.Fit, SizeSpec.Fixed(30), SizeSpec.Grow(1) });
+        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutGrid(new[] { SizeSpec.Fit, SizeSpec.Fixed(30), SizeSpec.Grow(1) }) });
         UiNode a = UiTest.Add(layer.Root, new UiBox(10, 40, 0, 10));
         a.LayoutParams = new ParamsGrid(0, 0);
         UiNode b = UiTest.Add(layer.Root, new UiBox(0, 100, 0, 10));
@@ -71,8 +70,7 @@ public class UiGridTests
     public void Rows_AreMeasuredAtTheSpannedWidth()
     {
         UiRoot root = UiTest.Root(300, 300);
-        Layer layer = root.AddLayer("main");
-        layer.Root.Layout = new LayoutGrid(new[] { SizeSpec.Fixed(50), SizeSpec.Fixed(50) });
+        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutGrid(new[] { SizeSpec.Fixed(50), SizeSpec.Fixed(50) }) });
         UiNode text = UiTest.Add(layer.Root, new UiMonoText("aaaa bbbb cccc"));
         text.LayoutParams = new ParamsGrid(0, 0, columnSpan: 2);
         UiNode below = UiTest.Add(layer.Root, new UiBox(0, 10, 0, 10));
@@ -88,8 +86,7 @@ public class UiGridTests
     {
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(300, 300);
-        Layer layer = root.AddLayer("main");
-        layer.Root.Layout = new LayoutGrid(new[] { SizeSpec.Fit });
+        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutGrid(new[] { SizeSpec.Fit }) });
         UiNode node = UiTest.Add(layer.Root, new UiBox(0, 10, 0, 10));
         node.LayoutParams = new ParamsGrid(0, 1);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("spans columns 1..1, but the grid has 1"));

@@ -446,9 +446,8 @@ public class UiTextFieldTests : UiInputFixture
     public void AFieldBeneathAMenuHoldingFocus_DoesntEdit()
     {
         using UiFieldRig rig = new UiFieldRig();
-        Layer menu = rig.Rig.Root.AddLayer("menu");
+        Layer menu = rig.Rig.Root.AddLayer("menu", new UiNode { Layout = new UiPlaceLayout() });
         menu.Navigation = true;
-        menu.Root.Layout = new UiPlaceLayout();
         UiNode item = new UiNode();
         item.Layout = new UiPlaceLayout();
         item.LayoutParams = new UiPlaceParams(UiTest.R(0, 100, 40, 20));

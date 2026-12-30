@@ -12,7 +12,7 @@ internal sealed class UiInputRig
     public UiInputRig(float scale = 1)
     {
         Root = new UiRoot(new Vector2F(200, 200), scale, null, new Theme());
-        Layer = Root.AddLayer("main");
+        Layer = Root.AddLayer("main", new UiNode());
         Page = Layer.Root;
         Page.Layout = new UiPlaceLayout();
         Input = new UiInput();
@@ -209,7 +209,7 @@ public class UiInputHitTests : UiInputFixture
         rig.Layer.Open(popup, under, new Placement(under, PlacementSide.Bottom, Align.Start, new Vector2F(0, -30), false, false));
         // A second root attached later is above the first.
         UiRoot hud = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        UiNode hudPage = hud.AddLayer("hud").Root;
+        UiNode hudPage = hud.AddLayer("hud", new UiNode()).Root;
         hudPage.Layout = new UiPlaceLayout();
         UiNode badge = new UiNode();
         badge.Layout = new UiPlaceLayout();
@@ -750,7 +750,7 @@ public class UiInputHoverTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         UiNode low = rig.Box(rig.Page, 0, 0, 100, 100);
         UiRoot hud = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        UiNode hudPage = hud.AddLayer("hud").Root;
+        UiNode hudPage = hud.AddLayer("hud", new UiNode()).Root;
         hudPage.Layout = new UiPlaceLayout();
         UiNode high = new UiNode();
         high.Layout = new UiPlaceLayout();

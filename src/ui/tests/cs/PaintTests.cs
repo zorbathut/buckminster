@@ -140,8 +140,7 @@ public class UiPaintTests
         x.Painter = new UiCountingPainter(counter, Red(3));
         UiNode y = Probe(first, 10, 10, 5);
         y.Painter = new UiCountingPainter(counter, Red(4));
-        Layer second = root.AddLayer("second");
-        second.Root.Layout = new LayoutStack(Axis.Vertical);
+        Layer second = root.AddLayer("second", new UiNode { Layout = new LayoutStack(Axis.Vertical) });
         second.Root.Painter = new UiCountingPainter(counter, Red(6));
         UiNode popup = UiTest.Leaf(root, new UiPaintProbe(10, 10) { Shade = 8 });
         root.Layers[0].Open(popup, x, new Placement(x, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
@@ -172,8 +171,7 @@ public class UiPaintTests
     public void Repaint_MoveDoesnt_ResizeAndScaleDo()
     {
         UiRoot root = UiTest.Root(200, 100);
-        Layer layer = root.AddLayer("main");
-        layer.Root.Layout = new LayoutPin();
+        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
         UiPaintCounter counter = new UiPaintCounter();
         UiNode node = Probe(layer.Root, 40, 20, 0);
         node.Painter = new UiCountingPainter(counter, Red(1));
@@ -473,7 +471,7 @@ public class UiPaintTests
         scroll.Width = SizeSpec.Fixed(50);
         scroll.Height = SizeSpec.Fixed(30);
         UiNode button = Probe(scroll, 40, 20, 1);
-        Layer popups = root.AddLayer("popups");
+        Layer popups = root.AddLayer("popups", new UiNode());
         popups.Open(UiTest.Leaf(root, new UiPaintProbe(80, 80) { Shade = 2 }), button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         Assert.That(QuadOf(Gather(root), 2).Clip, Is.EqualTo(new Rect2F(new Vector2F(0, 0), new Vector2F(200, 200))));
     }

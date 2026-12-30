@@ -305,8 +305,7 @@ public class UiDirectionTests
     public void Rtl_MirrorsPins_AndLtrOptsOut()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Layer layer = root.AddLayer("main");
-        layer.Root.Layout = new LayoutPin();
+        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
         layer.Root.Direction = Direction.Rtl;
         UiNode pinned = UiTest.Add(layer.Root, new UiBox(0, 50, 0, 10));
         pinned.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 10) }, Array.Empty<Pin>());
@@ -417,13 +416,12 @@ public class UiPopupTests
     private static (UiRoot Root, UiNode Button, Layer Popups) Setup(float x, float y)
     {
         UiRoot root = UiTest.Root(200, 100);
-        Layer main = root.AddLayer("main");
-        main.Root.Layout = new LayoutPin();
+        Layer main = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
         UiNode button = UiTest.Add(main.Root, null);
         button.Width = SizeSpec.Fixed(50);
         button.Height = SizeSpec.Fixed(20);
         button.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, x) }, new[] { new Pin(0, null, 0, y) });
-        return (root, button, root.AddLayer("popup"));
+        return (root, button, root.AddLayer("popup", new UiNode()));
     }
 
     private static UiNode Content(UiRoot root)

@@ -107,7 +107,7 @@ public sealed class UiNode
     /// <summary>This node's id, unique within its root, which gives it out as the node joins.</summary>
     public NodeId Id { get; private set; }
 
-    /// <summary>The tree this node belongs to, for life, or null until it joins one: as it is added, with its subtree, under a node of that tree, takes in a node of that tree itself, is opened there as a popup, or by <see cref="UiRoot.Join"/>. A subtree is always of one root, or none.</summary>
+    /// <summary>The tree this node belongs to, for life, or null until it joins one: as it is added, with its subtree, under a node of that tree, takes in a node of that tree itself, is opened there as a popup or given to a layer, or by <see cref="UiRoot.Join"/>. A subtree is always of one root, or none.</summary>
     public UiRoot? Root
     {
         get
@@ -2333,6 +2333,30 @@ public sealed class UiNode
         CheckNotLayerRoot(name);
         field = value;
         SizingChanged();
+    }
+
+    // Refuses a node that can't be the root of the new layer `name`: one that's somewhere else, or sets what a layer's root can't (CheckNotLayerRoot).
+    internal void CheckLayerRoot(string name)
+    {
+        if (parent != null || RootInfo != null)
+        {
+            throw new InvalidOperationException($"UI: layer '{name}' needs a detached node for its root, and node {Id} {(parent != null ? $"has a parent (node {parent.Id})" : "is already a layer's root or a popup's content")}.");
+        }
+        string? set = width != SizeSpec.Fit ? nameof(Width)
+            : height != SizeSpec.Fit ? nameof(Height)
+            : minWidth != 0 ? nameof(MinWidth)
+            : !float.IsPositiveInfinity(maxWidth) ? nameof(MaxWidth)
+            : minHeight != 0 ? nameof(MinHeight)
+            : !float.IsPositiveInfinity(maxHeight) ? nameof(MaxHeight)
+            : alignInline != Align.Start ? nameof(AlignInline)
+            : alignBlock != Align.Start ? nameof(AlignBlock)
+            : zoom != 1 ? nameof(Zoom)
+            : layoutParams != null ? nameof(LayoutParams)
+            : null;
+        if (set != null)
+        {
+            throw new InvalidOperationException($"UI: the node given to layer '{name}' as its root sets {set}, but a layer's root always takes the whole surface.");
+        }
     }
 
     // A layer root always takes the whole surface, so size rules and layout parameters on it would be silently ignored.

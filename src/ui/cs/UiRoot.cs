@@ -239,7 +239,7 @@ public sealed class UiRoot
         }
     }
 
-    /// <summary>Makes <paramref name="node"/> and its subtree this tree's, for life, without adding it anywhere: from then on it shows this root's theme, and a style naming a font family this root lacks is refused as it's set. Adding a node, or opening it as a popup, does this itself. A subtree holding a node of another root, or a style this root can't show, is refused, joining none of it. A node already this tree's stays as it is.</summary>
+    /// <summary>Makes <paramref name="node"/> and its subtree this tree's, for life, without adding it anywhere: from then on it shows this root's theme, and a style naming a font family this root lacks is refused as it's set. Adding a node, opening it as a popup or giving it to a layer does this itself. A subtree holding a node of another root, or a style this root can't show, is refused, joining none of it. A node already this tree's stays as it is.</summary>
     public void Join(UiNode node)
     {
         CheckNotMeasuring("Join");
@@ -252,8 +252,8 @@ public sealed class UiRoot
         return new NodeId(nextNodeId++);
     }
 
-    /// <summary>Adds a layer on top of the existing ones. Names are for diagnostics and must be unique.</summary>
-    public Layer AddLayer(string name)
+    /// <summary>Adds a layer on top of the existing ones, showing <paramref name="node"/>, a new node of the app's choosing, as its root (<see cref="Layer.Root"/>) for as long as the layer lasts. The root always takes the whole surface, so one that sizes, aligns or zooms itself, or carries layout parameters, is refused, as is one that has a parent or is already a layer's root or a popup's content. Names are for diagnostics and must be unique.</summary>
+    public Layer AddLayer(string name, UiNode node)
     {
         CheckIdle(nameof(AddLayer));
         foreach (Layer existing in layers)
@@ -263,7 +263,11 @@ public sealed class UiRoot
                 throw new ArgumentException($"UI: a layer named '{name}' already exists.", nameof(name));
             }
         }
-        Layer layer = new Layer(this, name, layers.Count);
+        node.CheckLayerRoot(name);
+        Join(node);
+        // It may have been laid out and painted before, under another theme or fonts.
+        node.MarkSubtreeDirty();
+        Layer layer = new Layer(this, name, layers.Count, node);
         layers.Add(layer);
         return layer;
     }

@@ -203,7 +203,7 @@ public class UiZoomTests : UiInputFixture
         panel.Zoom = 2;
         UiNode button = Fixed(panel, 30, 10);
         UiNode plain = Fixed(column, 30, 10);
-        Layer popups = root.AddLayer("popups");
+        Layer popups = root.AddLayer("popups", new UiNode());
         UiNode content = UiTest.Leaf(root, new UiPaintProbe(20, 10));
         Popup popup = popups.Open(content, button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.UpdateLayout();
@@ -221,7 +221,7 @@ public class UiZoomTests : UiInputFixture
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiNode target = Fixed(column, 30, 10);
         target.Zoom = 2;
-        Layer popups = root.AddLayer("popups");
+        Layer popups = root.AddLayer("popups", new UiNode());
         UiNode content = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
         popups.Open(content, column, new Placement(target, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.Update();
@@ -256,7 +256,7 @@ public class UiZoomTests : UiInputFixture
         UiRoot root = UiTest.Root(400, 400);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiNode button = Fixed(column, 30, 10);
-        Layer popups = root.AddLayer("popups");
+        Layer popups = root.AddLayer("popups", new UiNode());
         UiNode content = UiTest.Leaf(root, new UiPaintProbe(20, 10));
         content.Zoom = 3;
         popups.Open(content, button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));

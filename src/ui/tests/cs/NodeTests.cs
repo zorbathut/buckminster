@@ -229,4 +229,27 @@ public class UiJoinTests
         Assert.That(() => page.Add(child), Throws.InvalidOperationException);
         Assert.That(child.Root, Is.Null);
     }
+
+    [Test]
+    public void ALayersRoot_IsTheNodeItWasGiven_UnlessThatCantBeOne()
+    {
+        UiRoot root = UiTest.Root(100, 100);
+        UiNode page = new UiNode { Layout = new LayoutStack(Axis.Vertical), Padding = new Thickness(1, 1, 1, 1) };
+        Layer layer = root.AddLayer("main", page);
+        Assert.That((layer.Root, page.Root), Is.EqualTo((page, (UiRoot?)root)));
+        UiNode child = new UiNode();
+        page.Add(child);
+        Assert.That(() => root.AddLayer("child", child), Throws.InvalidOperationException.With.Message.Contains("has a parent"));
+        Assert.That(() => root.AddLayer("again", page), Throws.InvalidOperationException.With.Message.Contains("already"));
+        foreach (UiNode sized in new[]
+        {
+            new UiNode { Width = SizeSpec.Fixed(5) }, new UiNode { Height = SizeSpec.Grow(1) }, new UiNode { MinWidth = 1 }, new UiNode { MaxWidth = 1 }, new UiNode { MinHeight = 1 }, new UiNode { MaxHeight = 1 },
+            new UiNode { AlignInline = Align.End }, new UiNode { AlignBlock = Align.End }, new UiNode { Zoom = 2 }, new UiNode { LayoutParams = new ParamsPin([], []) },
+        })
+        {
+            Assert.That(() => root.AddLayer("sized", sized), Throws.InvalidOperationException.With.Message.Contains("whole surface"));
+            Assert.That(sized.Root, Is.Null);
+        }
+        Assert.That(root.Layers, Has.Count.EqualTo(1));
+    }
 }

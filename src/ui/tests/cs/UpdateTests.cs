@@ -164,7 +164,7 @@ public class UiUpdateTests : UiInputFixture
     public void SizeObserver_OpeningAPopup_IsLaidOutInTheSameUpdate()
     {
         (UiRoot root, UiNode row) = Rig();
-        Layer popups = root.AddLayer("popups");
+        Layer popups = root.AddLayer("popups", new UiNode());
         UiNode anchor = Box(row, 20, 10);
         UiNode menu = new UiNode();
         menu.Width = SizeSpec.Fixed(40);

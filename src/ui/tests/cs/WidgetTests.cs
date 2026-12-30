@@ -191,7 +191,7 @@ public class UiTooltipTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
-        Layer top = rig.Root.AddLayer("top");
+        Layer top = rig.Root.AddLayer("top", new UiNode());
         UiNode near = rig.Box(rig.Page, 0, 0, 40, 40);
         near.Tooltip = new Tooltip(() => new UiNode());
         rig.Layout();
