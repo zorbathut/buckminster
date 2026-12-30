@@ -429,6 +429,8 @@ class Page:
         self._client.command("Input.insertText", {"text": text}, session=self._session)
 
     def reload_with_preload(self, source: str) -> None:
+        # Without it Chrome takes the script and never runs it.
+        self._client.command("Page.enable", session=self._session)
         self._client.command("Page.addScriptToEvaluateOnNewDocument", {"source": source}, session=self._session)
         self._client.command("Page.reload", {}, session=self._session)
 
