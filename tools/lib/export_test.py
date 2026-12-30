@@ -205,6 +205,29 @@ class Placeholders(unittest.TestCase):
         self.assertEqual(self._check(tracked=False, allowed=False), "")
 
 
+class UnsafeThreads(unittest.TestCase):
+    """The threaded web build is refused, and only that one, unless asked for by name."""
+
+    @staticmethod
+    def _check(target: export.Target, allowed: bool) -> str:
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            export.check_threads(target, allowed)
+        return output.getvalue()
+
+    def test_exactly_the_threaded_web_exports_are_refused(self) -> None:
+        refused: list[export.Target] = []
+        for target in export.all_targets():
+            try:
+                self.assertEqual(self._check(target, allowed=False), "")
+            except export.ExportError:
+                refused.append(target)
+        self.assertEqual([target.name for target in refused], ["web-release-aot-threads"])
+
+    def test_allowed_it_passes_and_warns(self) -> None:
+        threaded = export.WebTarget(webvariant.WebVariant(release=True, aot=True, threads=True))
+        self.assertNotEqual(self._check(threaded, allowed=True), "")
+
+
 class DebugFiles(unittest.TestCase):
     def test_the_native_pdb_beside_its_library_isnt_read_as_an_assemblys(self) -> None:
         windows = next(platform for platform in platforms.PLATFORMS if platform.debug_split == platforms.DebugSplit.PDB)

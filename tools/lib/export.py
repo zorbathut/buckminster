@@ -272,6 +272,15 @@ def check_placeholders(engine_root: str, project_dir: str, allowed: bool) -> Non
     print(f"Exporting with placeholder text left in the engine or this project:\n{listed}")
 
 
+def check_threads(target: Target, allowed: bool) -> None:
+    """Refuses to export a web build with threads, which .NET can crash at random (WAITING.md ".NET's threaded wasm runtime: finalizable objects made while another thread allocates corrupt the heap"), or with `allowed` only warns."""
+    if not (isinstance(target, WebTarget) and target.variant.threads):
+        return
+    if not allowed:
+        raise ExportError(f"{target.name} isn't safe to ship yet: a bug in .NET crashes web builds with threads at random, mostly once C# runs on more than one of them (dotnet/runtime#137903). Export web-release-aot instead, or, to try it anyway, pass --allow-unsafe-threads.")
+    print(f"Warning: a {target.name} build can crash at random, mostly once C# runs on more than one thread (dotnet/runtime#137903), so don't ship it.")
+
+
 def begin(out_dir: str, guarded: list[str]) -> str:
     """Creates the export's working folder and returns it: `out_dir` plus .partial, renamed into place only once the export is complete (finish), so a killed export never leaves a folder that looks complete. Refuses what check_out_dir refuses."""
     check_out_dir(out_dir, guarded)

@@ -48,7 +48,8 @@ SYMBOLS = cli.Option("--symbols", "where", f"where the debug files go: {export.S
 KEYSTORE = cli.Option("--keystore", "file", "for Android, the keystore holding the key to sign with, relative to where you ran the tool", cli.text)
 KEY_ALIAS = cli.Option("--key-alias", "name", "for Android, that key's alias in the keystore", cli.text)
 ALLOW_PLACEHOLDERS = cli.Flag("--allow-placeholders", "export one of this repository's own projects though draft text is left in it or in the engine (`./tool.bat placeholders`); any other project exports whatever text there is")
-CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, TARGET, OUT_DIR, SYMBOLS, KEYSTORE, KEY_ALIAS, ALLOW_PLACEHOLDERS), runs_on=tuple(matrix.Platform), installs=True)
+ALLOW_UNSAFE_THREADS = cli.Flag("--allow-unsafe-threads", "export a web build with threads, which a bug in .NET can crash at random; for trying one out, never for players")
+CLI = cli.Command(doc=__doc__, arguments=(PROJECT_DIR, TARGET, OUT_DIR, SYMBOLS, KEYSTORE, KEY_ALIAS, ALLOW_PLACEHOLDERS, ALLOW_UNSAFE_THREADS), runs_on=tuple(matrix.Platform), installs=True)
 
 
 def run(arguments: cli.Arguments) -> None:
@@ -62,8 +63,9 @@ def run(arguments: cli.Arguments) -> None:
         raise RuntimeError("BUCKMINSTER_INVOCATION_DIR is not set -- run this via ./tool.bat export, which records the directory it was invoked from")
     project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
     out_dir = os.path.abspath(os.path.join(invocation_dir, arguments[OUT_DIR]))
-    # Here rather than in export_project, which test-all's export rows call: those test exporting, whatever text there is.
+    # Here rather than in export_project, which test-all's export rows call: those test exporting, whatever may be shipped.
     try:
+        export.check_threads(target, allowed=arguments[ALLOW_UNSAFE_THREADS])
         export.check_placeholders(util.repo_root(), project_dir, allowed=arguments[ALLOW_PLACEHOLDERS])
         # Before the password is asked for.
         export.check_project(project_dir, target, symbols)
