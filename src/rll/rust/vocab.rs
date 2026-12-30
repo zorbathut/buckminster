@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use buckminster_core::ffi::desc::DescList;
-use buckminster_core::ffi::{Flags, buckminster_descriptor, buckminster_enum};
+use buckminster_core::ffi::{Flags, buckminster_descriptor, buckminster_enum, buckminster_export};
 use buckminster_core::rid::Rid;
 use buckminster_general::Color;
 use buckminster_general::vector::{Vector4I, Vector4U};
@@ -184,6 +184,12 @@ impl RenderTextureFormat {
             _ => ClearKind::Float,
         }
     }
+}
+
+/// Bytes per texel of an uncompressed color format, the unit a texture write's rows are measured in; 0 for depth, stencil and block-compressed formats. A fact about the format, so any thread may ask, with no engine or render device.
+#[buckminster_export(ret_names(bytes))]
+fn render_texture_format_texel_bytes(format: RenderTextureFormat) -> u32 {
+    format.texel_bytes().unwrap_or(0)
 }
 
 wgpu_vocabulary! {

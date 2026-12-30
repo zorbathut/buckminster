@@ -1758,6 +1758,13 @@ public enum RenderTextureFormat : uint
     Astc12x12UnormSrgb = 101,
 }
 
+/// Facts about texture formats.
+public static class RenderTextureFormatExtensions
+{
+    /// Bytes per texel of an uncompressed color format; null for a depth, stencil or block-compressed one. Any thread may ask, with no engine running.
+    public static uint? TexelBytes(this RenderTextureFormat format);
+}
+
 /// What a sampled texture binding's texels read as.
 public enum RenderTextureSampleType : uint
 {

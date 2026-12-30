@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - A phone app's version and orientation, and on Android its icon (`<app>` in `project.xml`).
 - Stating the license of a NuGet package whose own license information the build refuses (`<nugetLicenses>` in `project.xml`).
 - Frames shown while a game loads, which tests waiting for its first frame pass over (`RenderFrame.PresentLoading`).
+- A texture format's texel size (`RenderTextureFormat.TexelBytes`).
 - Modules whose start takes several frames, which the engine's readiness and a game's setup wait for (`IModuleStart`).
 - Host-facing API for what a phone's game presents to its window through, for where a host puts a game's content and storage, and for putting an app in the background (`buckminster_rll::windowsurfaces`, `HostContent`, `HostStorage`, `IPlatformBackground`).
 - Mip levels for textures, and separate filters for magnifying, minifying and going between mip levels (`Renderer.CreateTexture`, `Renderer.CreateSampler`, `RenderMipmapFilterMode`).
@@ -34,6 +35,7 @@ All notable changes to this project will be documented in this file.
 - Exports incorrectly refused over build paths inside NuGet packages, as on GitHub's runners.
 - In the iOS Simulator, a suspension and return incorrectly reported to a game whose app was hidden before its first frame.
 - Game time incorrectly jumping ahead by up to 8 ticks right after a slow start.
+- Textures garbled, with no error, when given more texel data than their size and format take.
 - Leaked GPU texture when `Renderer.CreateTexture` refused its texels.
 - Testing: a logged error lost when the match given to `EngineScope.Expect` throws on it.
 

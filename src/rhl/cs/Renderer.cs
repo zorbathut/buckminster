@@ -71,6 +71,10 @@ public sealed class Renderer : IDisposable
     public DepthTarget CreateDepthTarget(uint width, uint height)
     {
         CheckUsable();
+        if (width == 0 || height == 0)
+        {
+            throw new ArgumentException($"a depth target can't be {width}x{height}");
+        }
         return new DepthTarget(this, width, height);
     }
 
@@ -90,6 +94,10 @@ public sealed class Renderer : IDisposable
     public Sampler CreateSampler(RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address)
     {
         CheckUsable();
+        CheckDefined(magnify, nameof(magnify));
+        CheckDefined(minify, nameof(minify));
+        CheckDefined(mip, nameof(mip));
+        CheckDefined(address, nameof(address));
         return new Sampler(this, magnify, minify, mip, address);
     }
 
@@ -179,6 +187,14 @@ public sealed class Renderer : IDisposable
         get
         {
             return releases.Count;
+        }
+    }
+
+    private static void CheckDefined<T>(T value, string parameter) where T : struct, Enum
+    {
+        if (!Enum.IsDefined(value))
+        {
+            throw new ArgumentOutOfRangeException(parameter, value, $"not a {typeof(T).Name} value");
         }
     }
 

@@ -162,7 +162,7 @@ public class RendererTests
             texture.Write<byte>(new Rect2U(new Vector2U(1, 0), new Vector2U(2, 1)), new byte[] { 255, 0, 0, 255 });
             Assert.Throws<ArgumentOutOfRangeException>(() => texture.Write<byte>(new Rect2U(new Vector2U(1, 1), new Vector2U(3, 2)), new byte[8]));
             // Short of a texel: refused at the call on every host, rather than by WebGPU validation that reaches the browser only later.
-            Assert.Throws<InvalidOperationException>(() => texture.Write<byte>(new Rect2U(new Vector2U(0, 0), new Vector2U(1, 1)), new byte[3]));
+            Assert.Throws<ArgumentException>(() => texture.Write<byte>(new Rect2U(new Vector2U(0, 0), new Vector2U(1, 1)), new byte[3]));
             using Sampler nearest = renderer.CreateSampler(RenderFilterMode.Nearest, RenderAddressMode.ClampToEdge);
             using ShaderSetQuad.Material material = new ShaderSetQuad.Material(renderer);
             material.SetImage(texture);
@@ -234,7 +234,7 @@ public class RendererTests
         Assert.That(Pixel(drawn[2], 2, 0, 0), Is.EqualTo(new[] { dataGrey, dataGrey, dataGrey }).Within(1), "data, opaque");
     }
 
-    // Three bytes for one RGBA8 texel pass the RHL's own check of rows and are refused only by the write, once the GPU texture exists.
+    // Three bytes for one RGBA8 texel are refused by the write, once the GPU texture exists.
     [Test]
     public async Task Texture_RefusedByItsWrite_IsReleased()
     {
@@ -243,7 +243,7 @@ public class RendererTests
         RenderContext context = await RenderTest.ReadyContext(demesne);
         {
             using Renderer renderer = new Renderer(context);
-            Assert.Throws<InvalidOperationException>(() => renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[3], TextureContents.ColorPremultiplied));
+            Assert.Throws<ArgumentException>(() => renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[3], TextureContents.ColorPremultiplied));
             Assert.That(renderer.ReleasesQueued, Is.EqualTo(2), "the refused texture and its view");
         }
         await RenderTest.Settle(context, demesne);

@@ -53,6 +53,8 @@ public sealed class Texture : IDisposable
     internal static Texture CreateSampled<T>(Renderer renderer, uint width, uint height, RenderTextureFormat format, ReadOnlySpan<T> texels, TextureContents contents) where T : unmanaged
     {
         CheckSize(width, height);
+        // Ahead of the device, which refuses some of these formats in its own words.
+        TexelSize(format);
         return Create(renderer, width, height, 1, format, contents, texels, static (texture, texels) => texture.WriteLevel(0, new Rect2U(Vector2U.Zero, new Vector2U(texture.Width, texture.Height)), texels));
     }
 
@@ -95,6 +97,12 @@ public sealed class Texture : IDisposable
         }
     }
 
+    // Bytes per texel, refusing a format that has none.
+    private static uint TexelSize(RenderTextureFormat format)
+    {
+        return format.TexelBytes() ?? throw new ArgumentException($"{format} isn't an uncompressed color format, the only kind a texture is made from texels in", nameof(format));
+    }
+
     private static Vector2U LevelSize(uint width, uint height, int level)
     {
         return new Vector2U(Math.Max(1, width >> level), Math.Max(1, height >> level));
@@ -135,10 +143,12 @@ public sealed class Texture : IDisposable
     private void WriteLevel<T>(uint level, Rect2U region, ReadOnlySpan<T> texels) where T : unmanaged
     {
         Vector2U size = region.Size;
+        // Checked here, not left to the RLL, so it is checked with no GPU too.
         ulong bytes = (ulong)texels.Length * (ulong)Unsafe.SizeOf<T>();
-        if (bytes % size.Y != 0 || bytes / size.Y % size.X != 0)
+        ulong needed = (ulong)size.X * size.Y * TexelSize(Format);
+        if (bytes != needed)
         {
-            throw new ArgumentException($"{bytes} bytes of texels don't divide into {size.Y} rows of {size.X} texels", nameof(texels));
+            throw new ArgumentException($"{size.X}x{size.Y} texels of {Format} take {needed} bytes, but these are {bytes}", nameof(texels));
         }
         renderer.Device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = GpuTexture, MipLevel = level, Origin = new RenderOrigin3D { X = region.Min.X, Y = region.Min.Y } }, texels, new RenderTexelCopyBufferLayout { BytesPerRow = (uint)(bytes / size.Y), RowsPerImage = size.Y }, new RenderExtent3D { Width = size.X, Height = size.Y, DepthOrArrayLayers = 1 });
     }
