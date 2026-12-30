@@ -144,7 +144,7 @@ public class Paddle : Node2D
         Add(BodySlot, new Probe("body"));
     }
 
-    protected override void DeclareSlots(SlotDeclarations slots)
+    protected override void DeclareSlots(SlotDeclarations<Node> slots)
     {
         base.DeclareSlots(slots);
         slots.Declare<Probe>(BodySlot);
@@ -155,7 +155,7 @@ public class Paddle : Node2D
 // A kind narrowing its inherited children slot to probes.
 public class ProbeShelf : Node2D
 {
-    protected override void DeclareSlots(SlotDeclarations slots)
+    protected override void DeclareSlots(SlotDeclarations<Node> slots)
     {
         base.DeclareSlots(slots);
         slots.Narrow<Probe>(Slot.Children);
@@ -165,7 +165,7 @@ public class ProbeShelf : Node2D
 // A kind that tries to widen its inherited slot back out.
 public class WideningShelf : ProbeShelf
 {
-    protected override void DeclareSlots(SlotDeclarations slots)
+    protected override void DeclareSlots(SlotDeclarations<Node> slots)
     {
         base.DeclareSlots(slots);
         slots.Narrow<Node2D>(Slot.Children);
@@ -287,7 +287,7 @@ public class Receiver : Node2D
 // A non-spatial kind that declares a spatial slot.
 public class SpatialSlotGroup : Group
 {
-    protected override void DeclareSlots(SlotDeclarations slots)
+    protected override void DeclareSlots(SlotDeclarations<Node> slots)
     {
         base.DeclareSlots(slots);
         slots.Declare<Node2D>(Slot.Many("things"));

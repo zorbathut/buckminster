@@ -26,6 +26,7 @@ All notable changes to this project will be documented in this file.
 - With the stage, `IUsergame.Started`, the scene trees added before it and the first tick wait for the GPU, and events may come before them: the window's, and `Engine.Lifecycle`'s `Suspended`, when a game has nothing loaded to save.
 - Exporting as `web-release-aot-threads`, and `./tool.bat serve --threads`, need `--allow-unsafe-threads`, since a bug in .NET can crash threaded web builds at random.
 - `Material.Set`, `SetTexture` and `SetSampler` refuse a disposed material.
+- Scenes: `Slot` and `SlotDeclaration` are in namespace `Buckminster`, and `Node.DeclareSlots` takes a `SlotDeclarations<Node>`.
 - Rust: `buckminster_windowing::phone::PhoneApp` takes the host's own ids for keys and mouse buttons as type parameters, beside a finger's.
 - A project's tests no longer get an engine started and stopped around each one, or a check on what their async tests use; a suite that relied on the first adds `[assembly: Buckminster.Tests.EngineScopeAfterEachTest]`.
 

@@ -137,7 +137,7 @@ public abstract class Node : Dec.IRecordable
     }
 
     /// <summary>Declares the kind's child slots, in the order its children tick and traverse. An override calls the base first, then declares or narrows slots.</summary>
-    protected virtual void DeclareSlots(SlotDeclarations slots)
+    protected virtual void DeclareSlots(SlotDeclarations<Node> slots)
     {
     }
 
@@ -196,8 +196,16 @@ public abstract class Node : Dec.IRecordable
     /// <summary>The kind's slots, as <see cref="DeclareSlots"/> declares them.</summary>
     public IReadOnlyList<SlotDeclaration> Slots()
     {
-        SlotDeclarations declarations = new SlotDeclarations(Space);
+        SlotDeclarations<Node> declarations = new SlotDeclarations<Node>();
         DeclareSlots(declarations);
+        foreach (SlotDeclaration declaration in declarations.All)
+        {
+            NodeSpace accepted = NodeSpaces.Of(declaration.Accepts);
+            if (accepted != NodeSpace.None && accepted != Space)
+            {
+                throw new InvalidOperationException($"slot '{declaration.Slot}' accepts {declaration.Accepts.Name}, which is placed in {accepted} space, but its node is in {Space}: a child lives in its parent's space");
+            }
+        }
         return declarations.All;
     }
 

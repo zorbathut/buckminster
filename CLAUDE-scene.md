@@ -7,7 +7,7 @@ The scenegraph (`src/scene`, namespace `Buckminster.Scene`): one hierarchical no
 - `SceneTree.cs` — the tree: the environment unit. Node table, signal queue, random stream, the tick and its phases (the Areas phase included), clone/checksum/save, and the thread's active-tree stack that handles resolve against.
 - `SceneTrees.cs` — a run's trees as their owner (the stage, src/stage) holds them: lineage ids, when trees are built, the tree-major tick.
 - `Node.cs` — the abstract node: slots and children, lifecycle hooks, attachments, signal connections, and recording (`RecordState`).
-- `Slots.cs` — `Slot`, slot declarations, a kind's space, and the stored per-slot children.
+- `Slots.cs` — a kind's space, and the stored per-slot children. `Slot` and the slot declarations are General's (src/general/cs/Slot.cs), shared with the UI.
 - `Signals.cs` — `Signal` and `Signal<T>`, the keys kinds declare signals with.
 - `Ids.cs` — `TreeId`, `NodeId`, `Handle<T>`.
 - `Group.cs`, `Node2D.cs`, `Area2D.cs` — the plain holder, the positioned holder (with its visibility and tint), and the overlap-reporting rect.

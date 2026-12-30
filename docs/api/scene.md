@@ -60,7 +60,7 @@ public class ColorRect : Node2D
 public class Group : Node
 {
     public Group();
-    protected override void DeclareSlots(SlotDeclarations slots);
+    protected override void DeclareSlots(SlotDeclarations<Node> slots);
 }
 
 /// A reference to a node that survives cloning: its tree's lineage and its id there, resolved against whichever clone of that lineage is active on the thread (Activate).
@@ -144,7 +144,7 @@ public abstract class Node : Dec.IRecordable
     public void Connect<T>(Signal<T> signal, Node target, string method);
 
     /// Declares the kind's child slots, in the order its children tick and traverse. An override calls the base first, then declares or narrows slots.
-    protected virtual void DeclareSlots(SlotDeclarations slots);
+    protected virtual void DeclareSlots(SlotDeclarations<Node> slots);
 
     /// Destroys the node and its subtree now: ExitingTree runs bottom-up, then the subtree leaves its parent and its ids die, so handles, connections and queued signals naming it resolve to nothing. Destroying a destroyed node does nothing.
     public void Destroy();
@@ -220,7 +220,7 @@ public class Node2D : Node
 
     /// Whether the node and its subtree draw; a hidden node hides its whole subtree.
     public bool Visible { get; set; }
-    protected override void DeclareSlots(SlotDeclarations slots);
+    protected override void DeclareSlots(SlotDeclarations<Node> slots);
     protected override void RecordState(Dec.Recorder recorder);
 }
 
@@ -336,51 +336,6 @@ public sealed class Signal<T>
     /// The signal's name, which connections record.
     public string Name { get; }
     public override string ToString();
-}
-
-/// A named place for a node's children, holding one child or a list. A kind declares the slots it has (DeclareSlots), and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; Children is the name the engine's kinds use.
-public sealed class Slot : IEquatable<Slot>
-{
-    /// The list of children Group and Node2D hold.
-    public static Slot Children { get; }
-
-    /// Whether the slot holds any number of children rather than at most one.
-    public bool IsMany { get; }
-
-    /// The slot's name, unique among its kind's slots.
-    public string Name { get; }
-    public bool Equals(Slot? other);
-    public override bool Equals(object? obj);
-    public override int GetHashCode();
-
-    /// A slot named name holding any number of children, in order.
-    public static Slot Many(string name);
-
-    /// A slot named name holding at most one child.
-    public static Slot One(string name);
-    public override string ToString();
-    public static bool operator ==(Slot? a, Slot? b);
-    public static bool operator !=(Slot? a, Slot? b);
-}
-
-/// One of a kind's declared slots and the type of child it accepts.
-public sealed class SlotDeclaration
-{
-    /// The type a child must be to go in the slot.
-    public Type Accepts { get; }
-
-    /// The slot.
-    public Slot Slot { get; }
-}
-
-/// The slots a kind declares (DeclareSlots), in order: the order a node's children tick and traverse in, slot by slot. A subclass adds slots or narrows inherited ones, never widens them.
-public sealed class SlotDeclarations
-{
-    /// Declares slot, accepting children of type T.
-    public void Declare<T>(Slot slot) where T : Node;
-
-    /// Narrows the inherited slot to accept only T, which must derive from what it accepted.
-    public void Narrow<T>(Slot slot) where T : Node;
 }
 
 /// An image drawn at the node: its image's size in tree units, centred on the node's origin or with its top-left there, shifted by Offset, tinted by the modulates down to it. The image is named by a key the drawing side resolves (src/scene-render's SceneImages); the node never holds the image itself, which isn't sim state.

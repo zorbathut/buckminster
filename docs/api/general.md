@@ -579,6 +579,56 @@ public sealed class RngStream
     public ulong NextUInt64();
 }
 
+/// A named place for a node's children, holding one child or a list. A kind of node declares the slots it has, and a child a slot can't take is refused when it's added. Slots are the same slot when their names are, ordinally; Children is the name the engine's kinds use for a plain list.
+public sealed class Slot : IEquatable<Slot>
+{
+    /// The list of children a plain container holds.
+    public static Slot Children { get; }
+
+    /// Whether the slot holds any number of children rather than at most one.
+    public bool IsMany { get; }
+
+    /// The slot's name, unique among its kind's slots.
+    public string Name { get; }
+    public bool Equals(Slot? other);
+    public override bool Equals(object? obj);
+    public override int GetHashCode();
+
+    /// A slot named name holding any number of children, in order.
+    public static Slot Many(string name);
+
+    /// A slot named name holding at most one child.
+    public static Slot One(string name);
+    public override string ToString();
+    public static bool operator ==(Slot? a, Slot? b);
+    public static bool operator !=(Slot? a, Slot? b);
+}
+
+/// One of a kind's declared slots and the type of child it accepts.
+public sealed class SlotDeclaration
+{
+    /// The type a child must be to go in the slot.
+    public Type Accepts { get; }
+
+    /// The slot.
+    public Slot Slot { get; }
+}
+
+/// The slots a kind declares, in order: the order a node's children are walked in, slot by slot. A subclass adds slots or narrows inherited ones, never widens them.
+public sealed class SlotDeclarations<TNode>
+{
+    public SlotDeclarations();
+
+    /// The slots declared so far.
+    public IReadOnlyList<SlotDeclaration> All { get; }
+
+    /// Declares slot, accepting children of type T.
+    public void Declare<T>(Slot slot) where T : SlotDeclarations.TNode;
+
+    /// Narrows the inherited slot to accept only T, which must derive from what it accepted.
+    public void Narrow<T>(Slot slot) where T : SlotDeclarations.TNode;
+}
+
 /// A 2D affine transform: the images of the unit axes and of the origin. Applying it to a point gives X * p.X + Y * p.Y + Origin.
 public readonly struct Transform2F : IEquatable<Transform2F>
 {

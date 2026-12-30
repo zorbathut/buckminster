@@ -107,7 +107,7 @@ public class Node2D : Node
         }
     }
 
-    protected override void DeclareSlots(SlotDeclarations slots)
+    protected override void DeclareSlots(SlotDeclarations<Node> slots)
     {
         base.DeclareSlots(slots);
         slots.Declare<Node>(Slot.Children);
