@@ -268,9 +268,8 @@ public sealed partial class UiBuilder
         UiPopupGroup? group = entry as UiPopupGroup;
         if (group == null)
         {
-            UiNode content = Widgets.Panel();
+            UiStack content = new UiStack(Axis.Vertical) { StyleSlot = StyleSlot.Panel };
             Root.Join(content);
-            content.Layout = new LayoutStack(Axis.Vertical);
             reactive.Made(content);
             group = new UiPopupGroup(content) { Site = site };
             Place(entry, group);

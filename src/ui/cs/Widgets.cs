@@ -43,17 +43,9 @@ public sealed class InputButton : InputBehavior
     }
 }
 
-/// <summary>Factories for the basic widgets. A widget is a plain <see cref="UiNode"/> set up for its part: its look (a <see cref="StyleSlot"/>, so it follows the root's theme unless given a <see cref="UiNode.Style"/>), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as <see cref="InputButton"/>). Content is the caller's: give the node a layout, then add children to its slots, as for any node. Sizing, placement and look overrides are the caller's too, and a factory leaves them at the bare node's defaults, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.</summary>
+/// <summary>The basic widgets. A button and a radio group are a setup for a container of any kind: its look (a <see cref="StyleSlot"/>, so it follows the root's theme unless given a <see cref="UiNode.Style"/>), its hit-testing, focus and semantics, and a behaviour that the caller makes and keeps (such as <see cref="InputButton"/>). The rest are made whole. Sizing, placement and look overrides are the caller's, and nothing here sets them, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.</summary>
 public static class Widgets
 {
-    /// <summary>A panel: a node in the theme's panel look, which a pointer passes through.</summary>
-    public static UiNode Panel()
-    {
-        UiNode node = new UiNode();
-        node.StyleSlot = StyleSlot.Panel;
-        return node;
-    }
-
     /// <summary>A label: <paramref name="text"/> in the text style it inherits (its parent's, such as its button's, else the theme's).</summary>
     public static UiNode Label(string text)
     {
@@ -62,16 +54,14 @@ public static class Widgets
         return node;
     }
 
-    /// <summary>A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that <paramref name="input"/> makes activate. Give it a layout, then content as children (a label, an icon, anything).</summary>
-    public static UiNode Button(InputButton input)
+    /// <summary>Makes <paramref name="container"/>, a node of any kind, a button: in the theme's button look, hit by a pointer, focusable by navigation (a click doesn't take focus from the game), a button named from its content to assistive tech, and activated by <paramref name="input"/>. Its kind arranges its content (a label, an icon, anything), as it would otherwise.</summary>
+    public static void Button(UiNode container, InputButton input)
     {
-        UiNode node = new UiNode();
-        node.StyleSlot = StyleSlot.Button;
-        node.Hit = HitMode.Self;
-        node.Focusable = Focusable.Navigation;
-        node.Semantics = new Semantics { Role = SemanticRole.Button };
-        node.Behaviors.Add(input);
-        return node;
+        container.StyleSlot = StyleSlot.Button;
+        container.Hit = HitMode.Self;
+        container.Focusable = Focusable.Navigation;
+        container.Semantics = new Semantics { Role = SemanticRole.Button };
+        container.Behaviors.Add(input);
     }
 
     /// <summary>A check box: a node laid out by <paramref name="check"/> (an indicator, then the node's one child as its label) in the theme's check box look, that a pointer hits, navigation can focus, and assistive tech sees as a check box named from its content.</summary>
@@ -80,16 +70,14 @@ public static class Widgets
         return Interactive(StyleSlot.CheckBox, check);
     }
 
-    /// <summary>A radio group: a node <paramref name="group"/> is bound to (a group binds to one node), whose radio buttons (<see cref="Radio{T}"/>) go inside it, laid out as the caller likes. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.</summary>
-    public static UiNode RadioGroup<T>(RadioGroup<T> group)
+    /// <summary>Makes <paramref name="container"/>, a node of any kind, a radio group: <paramref name="group"/> is bound to it (a group binds to one node), and the radio buttons (<see cref="Radio{T}"/>) go inside it, arranged by its kind. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.</summary>
+    public static void RadioGroup<T>(UiNode container, RadioGroup<T> group)
     {
-        UiNode node = new UiNode();
-        node.FocusScope = true;
-        node.NavEdge = NavEdge.Exit;
-        node.Semantics = new Semantics { Role = SemanticRole.RadioGroup };
-        node.Behaviors.Add(new RadioGroupInput<T>(group));
-        group.Bind(node);
-        return node;
+        group.Bind(container);
+        container.FocusScope = true;
+        container.NavEdge = NavEdge.Exit;
+        container.Semantics = new Semantics { Role = SemanticRole.RadioGroup };
+        container.Behaviors.Add(new RadioGroupInput<T>(group));
     }
 
     /// <summary>A radio button: a node laid out by <paramref name="radio"/> (an indicator, then the node's one child as its label) in the theme's radio look, that a pointer hits, navigation can focus, and assistive tech sees as a radio button named from its content. Put it inside its group's node.</summary>

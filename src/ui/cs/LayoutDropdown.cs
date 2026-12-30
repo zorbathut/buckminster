@@ -320,9 +320,8 @@ public sealed class LayoutDropdown<T> : Layout
             // Expected: an activation arriving as the list opened, or after the dropdown left the tree.
             return;
         }
-        UiNode list = new UiNode();
+        UiStack list = new UiStack(Axis.Vertical);
         list.StyleSlot = StyleSlot.DropdownList;
-        list.Layout = new LayoutStack(Axis.Vertical);
         list.Semantics = new Semantics { Role = SemanticRole.List };
         // A press on the list's own padding is inside it, not an outside press that closes it.
         list.Hit = HitMode.Self;
@@ -356,10 +355,10 @@ public sealed class LayoutDropdown<T> : Layout
         foreach (DropdownOption<T> option in options)
         {
             T value = option.Value;
-            UiNode item = Widgets.Button(new InputButton { Activated = user => Choose(value) });
+            UiStack item = new UiStack(Axis.Vertical);
+            Widgets.Button(item, new InputButton { Activated = user => Choose(value) });
             item.StyleSlot = StyleSlot.DropdownItem;
             item.Width = SizeSpec.Grow(1);
-            item.Layout = new LayoutStack(Axis.Vertical);
             item.Add(Widgets.Label(option.Label));
             list.Add(item);
             items.Add((item, value));

@@ -14,7 +14,7 @@ public class UiZoomTests : UiInputFixture
 {
     private static UiNode Fixed(UiNode parent, float width, float height)
     {
-        UiNode node = UiTest.Add(parent, new LayoutStack(Axis.Vertical));
+        UiStack node = UiTest.Add(parent, new UiStack(Axis.Vertical));
         node.Width = SizeSpec.Fixed(width);
         node.Height = SizeSpec.Fixed(height);
         return node;
@@ -71,7 +71,7 @@ public class UiZoomTests : UiInputFixture
     {
         UiRoot root = UiTest.Root(400, 400);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode row = UiTest.Add(column, new LayoutStack(Axis.Horizontal));
+        UiStack row = UiTest.Add(column, new UiStack(Axis.Horizontal));
         row.Zoom = 1.5f;
         UiNode first = Fixed(row, 7, 7);
         UiNode second = Fixed(row, 7, 7);
@@ -87,7 +87,7 @@ public class UiZoomTests : UiInputFixture
         {
             UiRoot root = new UiRoot(new Vector2F(4000, 400), 1, fonts, new Theme());
             UiNode column = UiTest.Layer(root, Axis.Vertical);
-            UiNode row = UiTest.Add(column, new LayoutStack(Axis.Horizontal));
+            UiStack row = UiTest.Add(column, new UiStack(Axis.Horizontal));
             UiNode text = UiTest.Add(row, new LayoutText("Several words of text") { Families = [fonts.Default] });
             root.UpdateLayout();
             float oneLine = text.Bounds.Size.Y;
@@ -102,7 +102,7 @@ public class UiZoomTests : UiInputFixture
     {
         UiRoot root = UiTest.Root(400, 400);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        UiNode row = UiTest.Add(column, new LayoutStack(Axis.Horizontal));
+        UiStack row = UiTest.Add(column, new UiStack(Axis.Horizontal));
         row.Width = SizeSpec.Fixed(200);
         row.Direction = Direction.Rtl;
         UiNode child = Fixed(row, 20, 10);
@@ -177,11 +177,11 @@ public class UiZoomTests : UiInputFixture
     {
         UiRoot root = UiTest.Root(200, 200);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        LayoutScroll scrolling = new LayoutScroll();
+        UiScroll scrolling = new UiScroll();
         UiNode scroll = UiTest.Add(column, scrolling);
         scroll.Width = SizeSpec.Fixed(100);
         scroll.Height = SizeSpec.Fixed(100);
-        UiNode content = UiTest.Add(scroll, new LayoutStack(Axis.Vertical));
+        UiStack content = UiTest.Add(scroll, new UiStack(Axis.Vertical));
         content.Zoom = 2;
         UiNode last = null!;
         for (int i = 0; i < 4; i++)
@@ -222,7 +222,7 @@ public class UiZoomTests : UiInputFixture
         UiNode target = Fixed(column, 30, 10);
         target.Zoom = 2;
         Layer popups = root.AddLayer("popups", new UiNode());
-        UiNode content = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
+        UiStack content = UiTest.Leaf(root, new UiStack(Axis.Vertical));
         popups.Open(content, column, new Placement(target, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));
         root.Update();
         Assert.That(content.EffectiveScale, Is.EqualTo(2f));

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Buckminster.Ui;
 
-/// <summary>Where a child sits in a <see cref="LayoutGrid"/>: its first row and column, and how many of each it spans (at least 1).</summary>
+/// <summary>Where a child sits in a <see cref="UiGrid"/>: its first row and column, and how many of each it spans (at least 1).</summary>
 public sealed record ParamsGrid : ILayoutParams
 {
     /// <summary>A cell at <paramref name="row"/>, <paramref name="column"/> spanning <paramref name="rowSpan"/> rows and <paramref name="columnSpan"/> columns.</summary>
@@ -37,7 +37,7 @@ public sealed record ParamsGrid : ILayoutParams
 }
 
 /// <summary>Lays children out in cells given by their <see cref="ParamsGrid"/>s. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is <see cref="SizeSpec.Fit"/> (by content), <see cref="SizeSpec.Fixed"/>, or <see cref="SizeSpec.Grow"/> (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.</summary>
-public sealed class LayoutGrid : Layout
+public class UiGrid : UiNode
 {
     private SizeSpec[] columns;
     private SizeSpec[] rows = Array.Empty<SizeSpec>();
@@ -45,7 +45,7 @@ public sealed class LayoutGrid : Layout
     private float rowGap;
 
     /// <summary>A grid with one column per entry of <paramref name="columns"/>.</summary>
-    public LayoutGrid(IReadOnlyList<SizeSpec> columns)
+    public UiGrid(IReadOnlyList<SizeSpec> columns)
     {
         this.columns = CopyTracks(columns, nameof(columns));
     }
@@ -117,7 +117,7 @@ public sealed class LayoutGrid : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
+    protected override Type? ParamsType
     {
         get
         {
@@ -126,23 +126,21 @@ public sealed class LayoutGrid : Layout
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<Slot> Slots
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return [Slot.Children];
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Slot.Children);
     }
 
     /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         Track[] tracks = ColumnTracks(context.Children(Slot.Children));
         return Sum(tracks, columnGap);
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         float[] columnSizes = Distribute(ColumnTracks(context.Children(Slot.Children)), width, columnGap);
         Track[] rowTracks = RowTracks(context.Children(Slot.Children), columnSizes);
@@ -151,7 +149,7 @@ public sealed class LayoutGrid : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         float[] columnSizes = Distribute(ColumnTracks(context.Children(Slot.Children)), size.X, columnGap);
         float[] rowSizes = Distribute(RowTracks(context.Children(Slot.Children), columnSizes), size.Y, rowGap);

@@ -86,7 +86,7 @@ public class UiPopupEdgeTests
         page.Direction = Direction.Rtl;
         UiNode button = UiTest.Add(page, new UiBox(0, 50, 0, 20));
         Layer popups = root.AddLayer("popup", new UiNode());
-        UiNode menu = UiTest.Leaf(root, new LayoutStack(Axis.Horizontal));
+        UiStack menu = UiTest.Leaf(root, new UiStack(Axis.Horizontal));
         menu.Width = SizeSpec.Fixed(100);
         UiNode item = UiTest.Add(menu, new UiBox(0, 30, 0, 10));
         popups.Open(menu, button, new Placement(button, PlacementSide.Bottom, Align.Start, Vector2F.Zero, false, false));

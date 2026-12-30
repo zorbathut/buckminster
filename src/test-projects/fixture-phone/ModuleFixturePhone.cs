@@ -42,9 +42,8 @@ public sealed class ModuleFixturePhone : IModule
         root = new UiRoot(new Vector2F(window.Width, window.Height), 1, null, new Theme());
         Layer layer = root.AddLayer("main", new UiNode());
         layer.Navigation = true;
-        UiNode dialog = new UiNode();
+        UiStack dialog = new UiStack(Axis.Vertical);
         dialog.Modal = true;
-        dialog.Layout = new LayoutStack(Axis.Vertical);
         UiNode button = new UiNode();
         button.Focusable = Focusable.Navigation;
         dialog.Add(button);

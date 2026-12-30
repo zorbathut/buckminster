@@ -16,7 +16,7 @@ internal sealed class RxRig : IDisposable
     {
         Fonts = new FontLibrary();
         Root = new UiRoot(new Vector2F(400, 300), 1, Fonts, new Theme());
-        Main = Root.AddLayer("main", new UiNode { Layout = new LayoutStack(Axis.Vertical) });
+        Main = Root.AddLayer("main", new UiStack(Axis.Vertical));
         Popups = Root.AddLayer("popups", new UiNode());
         Input = new UiInput();
         Surface = Input.AddSurface();
@@ -210,8 +210,7 @@ internal static class RxWidgets
     {
         UiWidget<RxTabsState> tabs = ui.Widget(static (UiWidgetContext context) =>
         {
-            UiNode node = new UiNode();
-            node.Layout = new LayoutStack(Axis.Horizontal);
+            UiStack node = new UiStack(Axis.Horizontal);
             return (node, new RxTabsState());
         }, file, line);
         tabs.State.Name = name;
@@ -246,10 +245,9 @@ internal static class RxWidgets
     // A container when `open`, holding one label, and a leaf otherwise; `twice` opens it twice in one run.
     public static void RxSwitch(this UiBuilder ui, bool open, bool twice, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<UiNode> widget = ui.Widget(static (UiWidgetContext context) =>
+        UiWidget<UiStack> widget = ui.Widget(static (UiWidgetContext context) =>
         {
-            UiNode node = new UiNode();
-            node.Layout = new LayoutStack(Axis.Vertical);
+            UiStack node = new UiStack(Axis.Vertical);
             return (node, node);
         }, file, line);
         if (!open)
@@ -317,15 +315,12 @@ internal sealed class RxFrameParts
 
     public static (UiNode Node, RxFrameParts State) Make()
     {
-        UiNode frame = Widgets.Panel();
-        frame.Layout = new LayoutStack(Axis.Vertical);
+        UiStack frame = new UiStack(Axis.Vertical) { StyleSlot = StyleSlot.Panel };
         UiNode title = Widgets.Label("");
         frame.Add(title);
-        UiNode body = new UiNode();
-        body.Layout = new LayoutStack(Axis.Vertical);
+        UiStack body = new UiStack(Axis.Vertical);
         frame.Add(body);
-        UiNode aside = new UiNode();
-        aside.Layout = new LayoutStack(Axis.Vertical);
+        UiStack aside = new UiStack(Axis.Vertical);
         frame.Add(aside);
         return (frame, new RxFrameParts((LayoutText)title.Layout!, body, aside));
     }

@@ -7,8 +7,10 @@ namespace Buckminster.Ui;
 // The builder's vocabulary, each call a widget (Widget) like any an app writes: made once by a static create function from the call's arguments, then given this run's values.
 public sealed partial class UiBuilder
 {
-    // A widget's part (its layout, or a radio group) and its controlled value.
+    // A widget's layout and its controlled value.
     private sealed record Valued<TPart, TValue>(TPart Part, UiValue<TValue> Value) where TPart : class;
+
+    private sealed record RadioGroupParts<T>(UiStack Stack, RadioGroup<T> Group, UiValue<T> Value);
 
     private static readonly UiCreate<Func<UiNode>, UiNode> CreateIsland = static (UiWidgetContext context, in Func<UiNode> create) =>
     {
@@ -31,12 +33,10 @@ public sealed partial class UiBuilder
     /// <summary>A stack of what's built inside, along <paramref name="axis"/> with <paramref name="gap"/> between items.</summary>
     public UiScope Stack(Axis axis, float gap = 0, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<LayoutStack> stack = Widget(axis, static (UiWidgetContext context, in Axis axis) =>
+        UiWidget<UiStack> stack = Widget(axis, static (UiWidgetContext context, in Axis axis) =>
         {
-            LayoutStack layout = new LayoutStack(axis);
-            UiNode node = new UiNode();
-            node.Layout = layout;
-            return (node, layout);
+            UiStack node = new UiStack(axis);
+            return (node, node);
         }, file, line);
         stack.State.Axis = axis;
         stack.State.Gap = gap;
@@ -46,27 +46,23 @@ public sealed partial class UiBuilder
     /// <summary>A panel (the theme's panel look) stacking what's built inside along <paramref name="axis"/>, with <paramref name="gap"/> between items.</summary>
     public UiScope Panel(Axis axis, float gap = 0, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<LayoutStack> panel = Widget(axis, static (UiWidgetContext context, in Axis axis) =>
+        UiWidget<UiStack> panel = Widget(axis, static (UiWidgetContext context, in Axis axis) =>
         {
-            LayoutStack layout = new LayoutStack(axis);
-            UiNode node = Widgets.Panel();
-            node.Layout = layout;
-            return (node, layout);
+            UiStack node = new UiStack(axis) { StyleSlot = StyleSlot.Panel };
+            return (node, node);
         }, file, line);
         panel.State.Axis = axis;
         panel.State.Gap = gap;
         return panel.Open(null);
     }
 
-    /// <summary>A vertical scroll view of what's built inside. Its offset is the user's (<see cref="LayoutScroll.Offset"/>, on the returned node's layout).</summary>
+    /// <summary>A vertical scroll view of what's built inside. Its offset is the user's (<see cref="UiScroll.Offset"/>, on the returned node).</summary>
     public UiScope Scroll([CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<LayoutScroll> scroll = Widget(static (UiWidgetContext context) =>
+        UiWidget<UiScroll> scroll = Widget(static (UiWidgetContext context) =>
         {
-            LayoutScroll layout = new LayoutScroll();
-            UiNode node = new UiNode();
-            node.Layout = layout;
-            return (node, layout);
+            UiScroll node = new UiScroll();
+            return (node, node);
         }, file, line);
         return scroll.Open(null);
     }
@@ -79,8 +75,8 @@ public sealed partial class UiBuilder
             UiHandler handler = context.Handler();
             InputButton input = new InputButton();
             input.Activated = user => handler.Invoke();
-            UiNode node = Widgets.Button(input);
-            node.Layout = new LayoutStack(Axis.Horizontal);
+            UiStack node = new UiStack(Axis.Horizontal);
+            Widgets.Button(node, input);
             return (node, handler);
         }, file, line);
         button.State.Set(activated);
@@ -102,16 +98,16 @@ public sealed partial class UiBuilder
     /// <summary>A radio group whose chosen value is <paramref name="value"/>, controlled as <see cref="CheckBox"/> is, its buttons (<see cref="Radio{T}"/>) built inside and stacked along <paramref name="axis"/>, which is also the axis its arrows move along.</summary>
     public UiScope RadioGroup<T>(T value, Action<T> changed, Axis axis, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
-        UiWidget<Valued<RadioGroup<T>, T>> radios = Widget((value, axis), static (UiWidgetContext context, in (T Value, Axis Axis) args) =>
+        UiWidget<RadioGroupParts<T>> radios = Widget((value, axis), static (UiWidgetContext context, in (T Value, Axis Axis) args) =>
         {
             RadioGroup<T> group = new RadioGroup<T>(args.Value);
-            UiNode node = Widgets.RadioGroup(group);
-            node.Layout = new LayoutStack(args.Axis);
-            return (node, new Valued<RadioGroup<T>, T>(group, context.Value(group.Value)));
+            UiStack node = new UiStack(args.Axis);
+            Widgets.RadioGroup(node, group);
+            return (node, new RadioGroupParts<T>(node, group, context.Value(group.Value)));
         }, file, line);
-        RadioGroup<T> group = radios.State.Part;
+        RadioGroup<T> group = radios.State.Group;
         group.Axis = axis;
-        ((LayoutStack)radios.Node.Layout!).Axis = axis;
+        radios.State.Stack.Axis = axis;
         radios.State.Value.Set(value, changed);
         return radios.Open(group);
     }

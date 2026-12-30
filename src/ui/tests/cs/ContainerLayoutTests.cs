@@ -11,7 +11,7 @@ public class UiGridTests
     public void Tracks_FitFixedAndGrow()
     {
         UiRoot root = UiTest.Root(200, 100);
-        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutGrid(new[] { SizeSpec.Fit, SizeSpec.Fixed(30), SizeSpec.Grow(1) }) });
+        Layer layer = root.AddLayer("main", new UiGrid(new[] { SizeSpec.Fit, SizeSpec.Fixed(30), SizeSpec.Grow(1) }));
         UiNode a = UiTest.Add(layer.Root, new UiBox(10, 40, 0, 10));
         a.LayoutParams = new ParamsGrid(0, 0);
         UiNode b = UiTest.Add(layer.Root, new UiBox(0, 100, 0, 10));
@@ -29,7 +29,7 @@ public class UiGridTests
     [RequiresCoreClr]
     public void Tracks_EqualOnesAllocateNothing()
     {
-        LayoutGrid layout = new LayoutGrid(new[] { SizeSpec.Fit, SizeSpec.Fixed(30) });
+        UiGrid layout = new UiGrid(new[] { SizeSpec.Fit, SizeSpec.Fixed(30) });
         SizeSpec[] same = [SizeSpec.Fit, SizeSpec.Fixed(30)];
         layout.Columns = same;
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -40,7 +40,7 @@ public class UiGridTests
     [Test]
     public void Tracks_NullIsRefused()
     {
-        LayoutGrid layout = new LayoutGrid(new[] { SizeSpec.Fit });
+        UiGrid layout = new UiGrid(new[] { SizeSpec.Fit });
         Assert.Throws<ArgumentNullException>(() => layout.Columns = null!);
         Assert.Throws<ArgumentNullException>(() => layout.Rows = null!);
     }
@@ -50,7 +50,7 @@ public class UiGridTests
     {
         UiRoot root = UiTest.Root(300, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        LayoutGrid layout = new LayoutGrid(new[] { SizeSpec.Fit, SizeSpec.Fit });
+        UiGrid layout = new UiGrid(new[] { SizeSpec.Fit, SizeSpec.Fit });
         layout.ColumnGap = 10;
         UiNode grid = UiTest.Add(page, layout);
         UiNode a = UiTest.Add(grid, new UiBox(20, 20, 0, 10));
@@ -70,7 +70,7 @@ public class UiGridTests
     public void Rows_AreMeasuredAtTheSpannedWidth()
     {
         UiRoot root = UiTest.Root(300, 300);
-        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutGrid(new[] { SizeSpec.Fixed(50), SizeSpec.Fixed(50) }) });
+        Layer layer = root.AddLayer("main", new UiGrid(new[] { SizeSpec.Fixed(50), SizeSpec.Fixed(50) }));
         UiNode text = UiTest.Add(layer.Root, new UiMonoText("aaaa bbbb cccc"));
         text.LayoutParams = new ParamsGrid(0, 0, columnSpan: 2);
         UiNode below = UiTest.Add(layer.Root, new UiBox(0, 10, 0, 10));
@@ -86,7 +86,7 @@ public class UiGridTests
     {
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(300, 300);
-        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutGrid(new[] { SizeSpec.Fit }) });
+        Layer layer = root.AddLayer("main", new UiGrid(new[] { SizeSpec.Fit }));
         UiNode node = UiTest.Add(layer.Root, new UiBox(0, 10, 0, 10));
         node.LayoutParams = new ParamsGrid(0, 1);
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("spans columns 1..1, but the grid has 1"));
@@ -103,7 +103,7 @@ public class UiFlowTests
     {
         UiRoot root = UiTest.Root(100, 300);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        LayoutFlow layout = new LayoutFlow();
+        UiFlow layout = new UiFlow();
         layout.Gap = 10;
         layout.LineGap = 5;
         UiNode flow = UiTest.Add(page, layout);
@@ -124,7 +124,7 @@ public class UiFlowTests
     {
         UiRoot root = UiTest.Root(100, 300);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiNode flow = UiTest.Add(page, new LayoutFlow());
+        UiFlow flow = UiTest.Add(page, new UiFlow());
         flow.Width = SizeSpec.Grow(1);
         UiNode text = UiTest.Add(flow, new UiMonoText("aaaa bbbb cccc"));
         root.UpdateLayout();
@@ -136,11 +136,11 @@ public class UiFlowTests
 [TestFixture]
 public class UiScrollTests
 {
-    private static (UiRoot Root, UiNode Scroll, LayoutScroll Layout) Setup(float height)
+    private static (UiRoot Root, UiNode Scroll, UiScroll Layout) Setup(float height)
     {
         UiRoot root = UiTest.Root(300, 300);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        LayoutScroll layout = new LayoutScroll();
+        UiScroll layout = new UiScroll();
         layout.BarThickness = 15;
         UiNode scroll = UiTest.Add(page, layout);
         scroll.Width = SizeSpec.Fixed(100);
@@ -151,7 +151,7 @@ public class UiScrollTests
     [Test]
     public void ContentThatFits_GetsNoBar()
     {
-        (UiRoot root, UiNode scroll, LayoutScroll layout) = Setup(40);
+        (UiRoot root, UiNode scroll, UiScroll layout) = Setup(40);
         UiNode text = UiTest.Add(scroll, new UiMonoText("aaaa bbbb cccc"));
         root.UpdateLayout();
         // Two lines at the full 100: it fits, so no bar, even though it would need three at the narrower width.
@@ -162,7 +162,7 @@ public class UiScrollTests
     [Test]
     public void OverflowingContent_ReservesTheBarAndRewraps()
     {
-        (UiRoot root, UiNode scroll, LayoutScroll layout) = Setup(30);
+        (UiRoot root, UiNode scroll, UiScroll layout) = Setup(30);
         UiNode text = UiTest.Add(scroll, new UiMonoText("aaaa bbbb cccc"));
         root.UpdateLayout();
         // Two lines at 100 overflow 30, so the bar takes 15 and the text rewraps to three lines at 85.
@@ -174,7 +174,7 @@ public class UiScrollTests
     [Test]
     public void Offset_MovesContentWithinTheScrollableRange()
     {
-        (UiRoot root, UiNode scroll, LayoutScroll layout) = Setup(30);
+        (UiRoot root, UiNode scroll, UiScroll layout) = Setup(30);
         UiNode text = UiTest.Add(scroll, new UiMonoText("aaaa bbbb cccc"));
         layout.Offset.Value = 10;
         root.UpdateLayout();
@@ -194,7 +194,7 @@ public class UiFitSlackTests
     {
         UiRoot root = UiTest.Root(500, 500);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        LayoutFlow layout = new LayoutFlow();
+        UiFlow layout = new UiFlow();
         layout.Gap = 9.7f;
         UiNode flow = UiTest.Add(page, layout);
         UiTest.Add(flow, new UiBox(0, 74.6f, 0, 10));
@@ -209,7 +209,7 @@ public class UiFitSlackTests
     {
         UiRoot root = UiTest.Root(500, 500);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        LayoutScroll layout = new LayoutScroll();
+        UiScroll layout = new UiScroll();
         layout.BarThickness = 10;
         UiNode scroll = UiTest.Add(page, layout);
         scroll.Width = SizeSpec.Fixed(100);
@@ -228,7 +228,7 @@ public class UiGridSpanTests
     {
         UiRoot root = UiTest.Root(300, 300);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiNode grid = UiTest.Add(page, new LayoutGrid(new[] { SizeSpec.Fit, SizeSpec.Fit }));
+        UiGrid grid = UiTest.Add(page, new UiGrid(new[] { SizeSpec.Fit, SizeSpec.Fit }));
         UiNode tall = UiTest.Add(grid, new UiBox(0, 10, 0, 60));
         tall.LayoutParams = new ParamsGrid(0, 0, rowSpan: 2);
         UiNode top = UiTest.Add(grid, new UiBox(0, 10, 0, 10));

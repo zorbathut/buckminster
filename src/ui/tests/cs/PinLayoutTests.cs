@@ -10,7 +10,7 @@ public class UiPinTests
     private static (UiRoot Root, UiNode Pins) Setup()
     {
         UiRoot root = UiTest.Root(300, 200);
-        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
+        Layer layer = root.AddLayer("main", new UiPin());
         return (root, layer.Root);
     }
 
@@ -70,7 +70,7 @@ public class UiPinTests
     public void NonSiblingTarget_IsRefused()
     {
         (UiRoot root, UiNode pins) = Setup();
-        UiNode holder = UiTest.Add(pins, new LayoutStack(Axis.Vertical));
+        UiStack holder = UiTest.Add(pins, new UiStack(Axis.Vertical));
         UiNode nested = UiTest.Add(holder, new UiBox(0, 10, 0, 10));
         UiNode node = UiTest.Add(pins, new UiBox(0, 10, 0, 10));
         Assert.Throws<InvalidOperationException>(() => node.LayoutParams = Pins(new[] { new Pin(0, nested, 1, 0) }, Array.Empty<Pin>()));
@@ -82,7 +82,7 @@ public class UiPinTests
         using EngineScope scope = new EngineScope();
         UiRoot root = UiTest.Root(300, 200);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiNode pins = UiTest.Add(page, new LayoutPin());
+        UiPin pins = UiTest.Add(page, new UiPin());
         UiTest.Add(pins, new UiBox(0, 10, 0, 10));
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("give it a Fixed or Grow width"));
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("give it a Fixed or Grow height"));
@@ -96,7 +96,7 @@ public class UiPinEdgeTests
 {
     private static UiNode PinRoot(UiRoot root)
     {
-        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
+        Layer layer = root.AddLayer("main", new UiPin());
         return layer.Root;
     }
 

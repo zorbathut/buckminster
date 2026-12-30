@@ -35,8 +35,12 @@ internal sealed class UiInputRig
     // A node at (x, y, width, height) in its parent's content box; a hit target unless told otherwise.
     public UiNode Box(UiNode parent, float x, float y, float width, float height, HitMode hit = HitMode.Self)
     {
-        UiNode node = new UiNode();
-        node.Layout = new UiPlaceLayout();
+        return Box(parent, new UiNode { Layout = new UiPlaceLayout() }, x, y, width, height, hit);
+    }
+
+    // The same for a node the test made.
+    public T Box<T>(UiNode parent, T node, float x, float y, float width, float height, HitMode hit = HitMode.Self) where T : UiNode
+    {
         node.LayoutParams = new UiPlaceParams(UiTest.R(x, y, width, height));
         node.Hit = hit;
         parent.Add(node);
@@ -209,8 +213,7 @@ public class UiInputHitTests : UiInputFixture
         rig.Layer.Open(popup, under, new Placement(under, PlacementSide.Bottom, Align.Start, new Vector2F(0, -30), false, false));
         // A second root attached later is above the first.
         UiRoot hud = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        UiNode hudPage = hud.AddLayer("hud", new UiNode()).Root;
-        hudPage.Layout = new UiPlaceLayout();
+        UiNode hudPage = hud.AddLayer("hud", new UiNode { Layout = new UiPlaceLayout() }).Root;
         UiNode badge = new UiNode();
         badge.Layout = new UiPlaceLayout();
         badge.LayoutParams = new UiPlaceParams(UiTest.R(140, 140, 20, 20));
@@ -273,9 +276,8 @@ public class UiInputHitTests : UiInputFixture
     public void HitTesting_FollowsTheScrollOffset()
     {
         UiInputRig rig = new UiInputRig();
-        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
-        LayoutScroll scroll = new LayoutScroll();
-        viewport.Layout = scroll;
+        UiScroll scroll = new UiScroll();
+        UiNode viewport = rig.Box(rig.Page, scroll, 0, 0, 100, 100, HitMode.Children);
         UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
@@ -464,9 +466,8 @@ public class UiInputSequenceTests : UiInputFixture
     public void TouchDragInAScroll_CancelsTheButton_ButAMouseDragNeverScrolls()
     {
         UiInputRig rig = new UiInputRig();
-        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
-        LayoutScroll scroll = new LayoutScroll();
-        viewport.Layout = scroll;
+        UiScroll scroll = new UiScroll();
+        UiNode viewport = rig.Box(rig.Page, scroll, 0, 0, 100, 100, HitMode.Children);
         UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
@@ -750,8 +751,7 @@ public class UiInputHoverTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         UiNode low = rig.Box(rig.Page, 0, 0, 100, 100);
         UiRoot hud = new UiRoot(new Vector2F(200, 200), 1, null, new Theme());
-        UiNode hudPage = hud.AddLayer("hud", new UiNode()).Root;
-        hudPage.Layout = new UiPlaceLayout();
+        UiNode hudPage = hud.AddLayer("hud", new UiNode { Layout = new UiPlaceLayout() }).Root;
         UiNode high = new UiNode();
         high.Layout = new UiPlaceLayout();
         high.LayoutParams = new UiPlaceParams(UiTest.R(50, 50, 50, 50));
@@ -777,19 +777,17 @@ public class UiInputWheelTests : UiInputFixture
     public void Wheel_ScrollsTheNearestScroll_ThenChainsOutward()
     {
         UiInputRig rig = new UiInputRig();
-        UiNode outerViewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
-        LayoutScroll outer = new LayoutScroll();
-        outerViewport.Layout = outer;
+        UiScroll outer = new UiScroll();
+        UiNode outerViewport = rig.Box(rig.Page, outer, 0, 0, 100, 100, HitMode.Children);
         UiNode outerContent = new UiNode();
         outerContent.Layout = new UiPlaceLayout();
         outerContent.Height = SizeSpec.Fixed(200);
         outerViewport.Add(outerContent);
         // A target under everything, so the outermost edge still lands on UI.
         rig.Box(outerContent, 0, 0, 100, 200);
-        UiNode innerViewport = rig.Box(outerContent, 0, 0, 100, 50, HitMode.Children);
-        LayoutScroll inner = new LayoutScroll();
+        UiScroll inner = new UiScroll();
+        UiNode innerViewport = rig.Box(outerContent, inner, 0, 0, 100, 50, HitMode.Children);
         inner.WheelStep = 10;
-        innerViewport.Layout = inner;
         UiNode innerContent = new UiNode();
         innerContent.Layout = new UiPlaceLayout();
         innerContent.Height = SizeSpec.Fixed(65);
@@ -820,11 +818,10 @@ public class UiInputWheelTests : UiInputFixture
     public void WheelNotchesOnAControlledScroll_BuildOnThePendingValue()
     {
         UiInputRig rig = new UiInputRig();
-        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
-        LayoutScroll scroll = new LayoutScroll();
+        UiScroll scroll = new UiScroll();
+        UiNode viewport = rig.Box(rig.Page, scroll, 0, 0, 100, 100, HitMode.Children);
         scroll.WheelStep = 10;
         scroll.Offset.Controlled = true;
-        viewport.Layout = scroll;
         UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
@@ -846,10 +843,9 @@ public class UiInputWheelTests : UiInputFixture
     public void UserScrolling_StartsFromTheShownOffset()
     {
         UiInputRig rig = new UiInputRig();
-        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
-        LayoutScroll scroll = new LayoutScroll();
+        UiScroll scroll = new UiScroll();
+        UiNode viewport = rig.Box(rig.Page, scroll, 0, 0, 100, 100, HitMode.Children);
         scroll.WheelStep = 10;
-        viewport.Layout = scroll;
         UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
@@ -938,9 +934,8 @@ public class UiInputEdgeTests : UiInputFixture
     public void TwoTouchesOnOneScroll_EachDragOnItsOwn()
     {
         UiInputRig rig = new UiInputRig();
-        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
-        LayoutScroll scroll = new LayoutScroll();
-        viewport.Layout = scroll;
+        UiScroll scroll = new UiScroll();
+        UiNode viewport = rig.Box(rig.Page, scroll, 0, 0, 100, 100, HitMode.Children);
         UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
@@ -1017,8 +1012,7 @@ public class UiInputEdgeTests : UiInputFixture
     public void PressedClears_WhenAMoveClaims()
     {
         UiInputRig rig = new UiInputRig();
-        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
-        viewport.Layout = new LayoutScroll();
+        UiScroll viewport = rig.Box(rig.Page, new UiScroll(), 0, 0, 100, 100, HitMode.Children);
         UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);

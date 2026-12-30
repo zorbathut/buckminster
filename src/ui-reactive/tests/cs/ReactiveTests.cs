@@ -638,10 +638,10 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Assert.That(((LayoutStack)stack!.Layout!).Gap, Is.EqualTo(5));
+        Assert.That(((UiStack)stack!).Gap, Is.EqualTo(5));
         model.Flag = false;
         rig.Rerun();
-        Assert.That(((LayoutStack)stack.Layout!).Gap, Is.Zero);
+        Assert.That(((UiStack)stack).Gap, Is.Zero);
     }
 
     [Test]
@@ -660,8 +660,7 @@ public class UiReactiveTests
                 }
                 island = ui.Island(static () =>
                 {
-                    UiNode node = new UiNode();
-                    node.Layout = new LayoutStack(Axis.Vertical);
+                    UiStack node = new UiStack(Axis.Vertical);
                     return node;
                 }).Node;
             }
@@ -850,8 +849,7 @@ public class UiReactiveTests
             {
                 using (ui.Container(static () =>
                 {
-                    UiNode node = new UiNode();
-                    node.Layout = new LayoutPin();
+                    UiPin node = new UiPin();
                     node.Width = SizeSpec.Fixed(200);
                     node.Height = SizeSpec.Fixed(200);
                     return node;

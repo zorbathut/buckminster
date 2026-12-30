@@ -115,12 +115,10 @@ public sealed partial class UiInput
     {
         UiRoot root = target.Root!;
         StyleTooltip look = root.Theme.Tooltip;
-        UiNode box = new UiNode();
-        box.StyleSlot = StyleSlot.Tooltip;
-        box.Hit = HitMode.None;
+        UiNode box;
         if (tooltip.Text != null)
         {
-            box.Layout = new LayoutText(tooltip.Text) { WrapWidth = look.WrapWidth };
+            box = new UiNode { Layout = new LayoutText(tooltip.Text) { WrapWidth = look.WrapWidth } };
         }
         else
         {
@@ -143,9 +141,11 @@ public sealed partial class UiInput
                 Log.Error($"UI input: node {target.Id}'s tooltip built {(content == null ? "nothing" : $"node {content.Id}, which isn't a detached node of its root")}; it shows nothing until the pointer moves on.", "ui");
                 return null;
             }
-            box.Layout = new LayoutStack(Axis.Vertical);
+            box = new UiStack(Axis.Vertical);
             box.Add(content);
         }
+        box.StyleSlot = StyleSlot.Tooltip;
+        box.Hit = HitMode.None;
         Layer top = root.Layers[^1];
         return top.OpenTransient(box, target, new Placement(target, PlacementSide.Bottom, Align.Start, look.Offset, Flip: true, Clamp: true));
     }

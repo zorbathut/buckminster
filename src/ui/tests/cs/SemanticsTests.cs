@@ -136,8 +136,7 @@ public class UiSemanticsTests : UiInputFixture
     {
         using UiFieldRig field = new UiFieldRig();
         field.Node.Semantics = new Semantics { Label = "Name" };
-        UiNode scroll = field.Rig.Box(field.Rig.Page, 0, 50, 100, 100);
-        scroll.Layout = new LayoutScroll();
+        field.Rig.Box(field.Rig.Page, new UiScroll(), 0, 50, 100, 100);
         SemanticTree tree = Tree(field.Rig);
         SemanticNode input = tree.Get(SemanticRole.TextInput, "Name");
         Assert.That(input.Selection, Is.Null, "nothing is editing it");

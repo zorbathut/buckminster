@@ -107,7 +107,7 @@ public sealed class LayoutTextField : Layout
         }
     }
 
-    /// <summary>Whether the field holds a paragraph: Enter inserts a line break, and lines wrap at the field's width. A multi-line field reveals its caret through an enclosing <see cref="LayoutScroll"/>; a single line scrolls itself.</summary>
+    /// <summary>Whether the field holds a paragraph: Enter inserts a line break, and lines wrap at the field's width. A multi-line field reveals its caret through an enclosing <see cref="UiScroll"/>; a single line scrolls itself.</summary>
     public bool Multiline
     {
         get

@@ -31,7 +31,7 @@ public class UiLayoutCacheTests
         UiNode column = UiTest.Layer(root, Axis.Vertical);
         UiBox sibling = new UiBox(0, 10, 0, 10);
         UiTest.Add(column, sibling);
-        UiNode panel = UiTest.Add(column, boundary == "pin" ? new LayoutPin() : new LayoutStack(Axis.Vertical));
+        UiNode panel = UiTest.Add(column, (UiNode)(boundary == "pin" ? new UiPin() : new UiStack(Axis.Vertical)));
         panel.Width = SizeSpec.Fixed(100);
         panel.Height = SizeSpec.Fixed(100);
         UiBox inner = new UiBox(0, 10, 0, 10);
@@ -146,8 +146,9 @@ public class UiLayoutScopeTests
     {
         using EngineScope scope = new EngineScope();
         (UiRoot root, UiNode _, UiNode probe, UiProbeLayout layout, UiNode child, UiNode _) = Setup();
-        LayoutStack stack = new LayoutStack(Axis.Vertical);
-        child.Layout = stack;
+        UiStack stack = new UiStack(Axis.Vertical);
+        probe.Remove(child);
+        probe.Add(stack);
         layout.OnArrange = _ => stack.Gap = 5;
         ExpectFailure(scope, probe, "Gap changed on node");
         root.UpdateLayout();
@@ -305,11 +306,11 @@ public class UiDirectionTests
     public void Rtl_MirrorsPins_AndLtrOptsOut()
     {
         UiRoot root = UiTest.Root(300, 100);
-        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
+        Layer layer = root.AddLayer("main", new UiPin());
         layer.Root.Direction = Direction.Rtl;
         UiNode pinned = UiTest.Add(layer.Root, new UiBox(0, 50, 0, 10));
         pinned.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 10) }, Array.Empty<Pin>());
-        UiNode panel = UiTest.Add(layer.Root, new LayoutStack(Axis.Horizontal));
+        UiStack panel = UiTest.Add(layer.Root, new UiStack(Axis.Horizontal));
         panel.Direction = Direction.Ltr;
         panel.Width = SizeSpec.Fixed(100);
         panel.LayoutParams = new ParamsPin(new[] { new Pin(0, null, 0, 0) }, new[] { new Pin(0, null, 0, 50) });
@@ -344,7 +345,7 @@ public class UiDirectionTests
         column.SetInherited(property, 100f);
         UiInheritReader inheriting = new UiInheritReader(property);
         UiNode inheritingNode = UiTest.Add(column, inheriting);
-        UiNode shielded = UiTest.Add(column, new LayoutStack(Axis.Vertical));
+        UiStack shielded = UiTest.Add(column, new UiStack(Axis.Vertical));
         shielded.SetInherited(property, 50f);
         UiInheritReader own = new UiInheritReader(property);
         UiNode ownNode = UiTest.Add(shielded, own);
@@ -400,7 +401,7 @@ public class UiSnappingTests
         UiNode row = UiTest.Layer(root, Axis.Horizontal);
         UiBox lead = new UiBox(0, 10.3f, 0, 10);
         UiTest.Add(row, lead);
-        UiNode panel = UiTest.Add(row, new LayoutStack(Axis.Horizontal));
+        UiStack panel = UiTest.Add(row, new UiStack(Axis.Horizontal));
         UiNode inner = UiTest.Add(panel, new UiBox(0, 20, 0, 10));
         root.UpdateLayout();
         lead.WidthExtent = new Extent(0, 10.7f);
@@ -416,7 +417,7 @@ public class UiPopupTests
     private static (UiRoot Root, UiNode Button, Layer Popups) Setup(float x, float y)
     {
         UiRoot root = UiTest.Root(200, 100);
-        Layer main = root.AddLayer("main", new UiNode { Layout = new LayoutPin() });
+        Layer main = root.AddLayer("main", new UiPin());
         UiNode button = UiTest.Add(main.Root, null);
         button.Width = SizeSpec.Fixed(50);
         button.Height = SizeSpec.Fixed(20);
@@ -486,8 +487,7 @@ public class UiPopupTests
     public void TargetInALaterLayer_IsRefused()
     {
         (UiRoot root, UiNode button, Layer popups) = Setup(10, 10);
-        popups.Root.Layout = new LayoutStack(Axis.Vertical);
-        UiNode above = UiTest.Add(popups.Root, null);
+        UiNode above = popups.Root;
         Assert.Throws<InvalidOperationException>(() => root.Layers[0].Open(Content(root), button, Below(above)));
     }
 

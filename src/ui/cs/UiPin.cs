@@ -6,7 +6,7 @@ namespace Buckminster.Ui;
 /// <summary>One pin on one axis: the point at fraction <see cref="Mine"/> along the child (0 its start, 1 its end) sits at fraction <see cref="Theirs"/> along <see cref="Target"/>, plus <see cref="Offset"/>. A null target means the parent's content box. Fractions on the inline axis are logical, so they mirror in right-to-left content.</summary>
 public readonly record struct Pin(float Mine, UiNode? Target, float Theirs, float Offset);
 
-/// <summary>A child's pins within a <see cref="LayoutPin"/>: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.</summary>
+/// <summary>A child's pins within a <see cref="UiPin"/>: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.</summary>
 public sealed record ParamsPin : ILayoutParams
 {
     /// <summary>Pins for the inline (<paramref name="inline"/>) and block (<paramref name="block"/>) axes, at most two each, at distinct <see cref="Pin.Mine"/> fractions.</summary>
@@ -88,10 +88,10 @@ public sealed record ParamsPin : ILayoutParams
 }
 
 /// <summary>Places children by pinning points on them to points on the parent or on siblings, WoW/Frames style. The container's own size never depends on its children, so it must not be <see cref="SizeSpec.Fit"/> on either axis. Pins targeting anything but the parent or a sibling, or closing a cycle, are refused when set; a pin left dangling later (its target removed) fails only the children that depend on it, with an error.</summary>
-public sealed class LayoutPin : Layout
+public class UiPin : UiNode
 {
     /// <inheritdoc/>
-    public override Type? ParamsType
+    protected override Type? ParamsType
     {
         get
         {
@@ -100,16 +100,14 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<Slot> Slots
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return [Slot.Children];
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Slot.Children);
     }
 
     /// <inheritdoc/>
-    public override bool MeasuresWithoutChildren
+    protected override bool MeasuresWithoutChildren
     {
         get
         {
@@ -118,7 +116,7 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         if (context.Width.Kind == SizeKind.Fit)
         {
@@ -128,7 +126,7 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         if (context.Height.Kind == SizeKind.Fit)
         {
@@ -138,25 +136,25 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         LayoutChildren children = context.Children(Slot.Children);
         int count = children.Count;
         Span[] inline = new Span[count];
         Span[] block = new Span[count];
-        State[] state = new State[count];
+        ResolveState[] state = new ResolveState[count];
         List<string> problems = new List<string>();
         for (int i = 0; i < count; i++)
         {
             Resolve(children, i, Axis.Horizontal, size.X, inline, inline, state, new List<int>(), problems);
         }
-        State[] inlineState = (State[])state.Clone();
+        ResolveState[] inlineState = (ResolveState[])state.Clone();
         Array.Clear(state);
         for (int i = 0; i < count; i++)
         {
-            if (inlineState[i] == State.Failed)
+            if (inlineState[i] == ResolveState.Failed)
             {
-                state[i] = State.Failed;
+                state[i] = ResolveState.Failed;
             }
         }
         for (int i = 0; i < count; i++)
@@ -166,7 +164,7 @@ public sealed class LayoutPin : Layout
         for (int i = 0; i < count; i++)
         {
             LayoutChild child = children[i];
-            if (state[i] == State.Failed)
+            if (state[i] == ResolveState.Failed)
             {
                 child.Skip();
             }
@@ -182,7 +180,7 @@ public sealed class LayoutPin : Layout
     }
 
     /// <inheritdoc/>
-    protected internal override void ValidateChildParams(UiNode child, ILayoutParams parameters)
+    protected override void ValidateChildParams(UiNode child, ILayoutParams parameters)
     {
         if (parameters is ParamsPin pins)
         {
@@ -190,7 +188,7 @@ public sealed class LayoutPin : Layout
         }
     }
 
-    private enum State
+    private enum ResolveState
     {
         Unvisited,
         InProgress,
@@ -201,25 +199,25 @@ public sealed class LayoutPin : Layout
     private readonly record struct Span(float Start, float Length);
 
     // Resolves child `index` on `axis`, resolving the siblings it pins to first. A child whose pins dangle or form a cycle fails, and so does every child pinned to it.
-    private static void Resolve(LayoutChildren children, int index, Axis axis, float extent, Span[] spans, Span[] inlineSpans, State[] state, List<int> chain, List<string> problems)
+    private static void Resolve(LayoutChildren children, int index, Axis axis, float extent, Span[] spans, Span[] inlineSpans, ResolveState[] state, List<int> chain, List<string> problems)
     {
-        if (state[index] == State.Done || state[index] == State.Failed)
+        if (state[index] == ResolveState.Done || state[index] == ResolveState.Failed)
         {
             return;
         }
         LayoutChild child = children[index];
         chain.Add(index);
-        if (state[index] == State.InProgress)
+        if (state[index] == ResolveState.InProgress)
         {
             problems.Add($"pin cycle on the {axis} axis: {Chain(children, chain)}");
             foreach (int member in chain)
             {
-                state[member] = State.Failed;
+                state[member] = ResolveState.Failed;
             }
             chain.RemoveAt(chain.Count - 1);
             return;
         }
-        state[index] = State.InProgress;
+        state[index] = ResolveState.InProgress;
         ParamsPin? parameters = child.ParamsOrNull<ParamsPin>();
         IReadOnlyList<Pin> pins = parameters == null ? Array.Empty<Pin>() : parameters.On(axis);
         float[] edges = new float[pins.Count];
@@ -238,7 +236,7 @@ public sealed class LayoutPin : Layout
                     return;
                 }
                 Resolve(children, target, axis, extent, spans, inlineSpans, state, chain, problems);
-                if (state[target] == State.Failed)
+                if (state[target] == ResolveState.Failed)
                 {
                     Fail(state, index, chain);
                     return;
@@ -270,13 +268,13 @@ public sealed class LayoutPin : Layout
         }
         float start = pins.Count == 0 ? 0 : edges[0] - pins[0].Mine * length;
         spans[index] = new Span(start, length);
-        state[index] = State.Done;
+        state[index] = ResolveState.Done;
         chain.RemoveAt(chain.Count - 1);
     }
 
-    private static void Fail(State[] state, int index, List<int> chain)
+    private static void Fail(ResolveState[] state, int index, List<int> chain)
     {
-        state[index] = State.Failed;
+        state[index] = ResolveState.Failed;
         chain.RemoveAt(chain.Count - 1);
     }
 

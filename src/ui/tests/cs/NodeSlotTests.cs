@@ -111,53 +111,6 @@ public class UiNodeSlotTests
     }
 
     [Test]
-    public void SwapToALayoutWithTheSameSlots_KeepsTheChildren()
-    {
-        UiRoot root = UiTest.Root(200, 100);
-        UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiNode a = UiTest.Add(page, new UiBox(0, 10, 0, 10));
-        UiNode b = UiTest.Add(page, new UiBox(0, 10, 0, 10));
-        page.Layout = new LayoutFlow();
-        Assert.That(page.ChildrenIn(Slot.Children), Is.EqualTo(new[] { a, b }));
-        root.UpdateLayout();
-        Assert.That(b.Bounds.Min.X, Is.EqualTo(10));
-    }
-
-    [Test]
-    public void SwapThatWouldStrandChildren_IsRefused()
-    {
-        UiRoot root = UiTest.Root(200, 100);
-        UiNode node = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
-        LayoutStack stack = (LayoutStack)node.Layout!;
-        UiNode child = Box(root, 10);
-        node.Add(child);
-        Assert.Throws<InvalidOperationException>(() => node.Layout = new LayoutScroll());
-        Assert.Throws<InvalidOperationException>(() => node.Layout = new LayoutText("text"));
-        Assert.Throws<InvalidOperationException>(() => node.Layout = null);
-        Assert.That(node.Layout, Is.SameAs(stack));
-        Assert.That(node.Slots, Is.EqualTo(new[] { Slot.Children }));
-        Assert.That(node.Children, Is.EqualTo(new[] { child }));
-        Assert.That(child.Parent, Is.SameAs(node));
-        Assert.That(child.ParentSlot, Is.SameAs(Slot.Children));
-        node.Remove(child);
-        node.Layout = new LayoutText("text");
-        Assert.That(node.Layout, Is.InstanceOf<LayoutText>());
-    }
-
-    [Test]
-    public void SwapToALayoutThatDoesntReadTheChildrensParams_IsRefused()
-    {
-        UiRoot root = UiTest.Root(200, 100);
-        UiNode node = UiTest.Leaf(root, new LayoutPin());
-        UiNode child = Box(root, 10);
-        child.LayoutParams = new ParamsPin([new Pin(0, null, 0, 0)], []);
-        node.Add(child);
-        Assert.Throws<InvalidOperationException>(() => node.Layout = new LayoutGrid([SizeSpec.Fit]));
-        Assert.Throws<InvalidOperationException>(() => node.Layout = new LayoutStack(Axis.Vertical));
-        Assert.That(node.Layout, Is.InstanceOf<LayoutPin>());
-    }
-
-    [Test]
     public void SlotsNamedAlike_InOneLayout_AreRefused()
     {
         UiRoot root = UiTest.Root(200, 100);
@@ -210,8 +163,8 @@ public class UiNodeSlotTests
     public void ParamsTheLayoutDoesntRead_AreRefusedWhenAddedOrSet()
     {
         UiRoot root = UiTest.Root(200, 100);
-        UiNode stack = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
-        UiNode pins = UiTest.Leaf(root, new LayoutPin());
+        UiStack stack = UiTest.Leaf(root, new UiStack(Axis.Vertical));
+        UiPin pins = UiTest.Leaf(root, new UiPin());
         UiNode pinned = Box(root, 10);
         pinned.LayoutParams = new ParamsPin([new Pin(0, null, 0, 0)], []);
         Assert.Throws<InvalidOperationException>(() => stack.Add(pinned));
@@ -223,74 +176,6 @@ public class UiNodeSlotTests
         stack.Add(stacked);
         Assert.Throws<InvalidOperationException>(() => stacked.LayoutParams = new ParamsPin([], []));
         Assert.That(stacked.LayoutParams, Is.Null);
-    }
-
-    [Test]
-    public void SlotsNamedAlike_AreTheSameSlot_SoASwapKeepsTheirChildren()
-    {
-        UiRoot root = UiTest.Root(200, 100);
-        UiNode node = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
-        UiNode child = Box(root, 10);
-        node.Add(child);
-        Slot own = Slot.Many("children");
-        node.Layout = new UiProbeLayout { SlotList = [own] };
-        Assert.That(node.Children, Is.EqualTo(new[] { child }));
-        Assert.That(node.ChildrenIn(Slot.Children), Is.EqualTo(new[] { child }));
-        Assert.That(child.ParentSlot, Is.SameAs(own));
-    }
-
-    [Test]
-    public void SwapToASingleSlotOfTheSameName_KeepsOneChild_AndRefusesSeveral()
-    {
-        UiRoot root = UiTest.Root(200, 100);
-        UiNode node = UiTest.Leaf(root, new LayoutStack(Axis.Vertical));
-        UiNode first = Box(root, 10);
-        UiNode second = Box(root, 10);
-        node.Add(first);
-        node.Add(second);
-        Slot single = Slot.One("children");
-        Assert.Throws<InvalidOperationException>(() => node.Layout = new UiProbeLayout { SlotList = [single] });
-        Assert.That(node.Layout, Is.InstanceOf<LayoutStack>());
-        node.Remove(second);
-        node.Layout = new UiProbeLayout { SlotList = [single] };
-        Assert.Throws<InvalidOperationException>(() => node.Add(Slot.Children, second));
-        Assert.That(first.ParentSlot!.IsMany, Is.False);
-    }
-
-    [Test]
-    public void Swap_ReleasesWhatTheOldLayoutRealized()
-    {
-        UiRoot root = UiTest.Root(200, 100);
-        UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiProbeLayout layout = new UiProbeLayout();
-        UiNode probe = UiTest.Add(page, layout);
-        UiNode realized = Box(root, 10);
-        layout.OnArrange = context =>
-        {
-            if (realized.Parent == null)
-            {
-                context.Realize(Slot.Children, realized);
-            }
-        };
-        root.UpdateLayout();
-        probe.Layout = new UiBox(0, 10, 0, 10);
-        Assert.That(realized.Parent, Is.Null);
-        Assert.That(realized.IsRealized, Is.False);
-        Assert.That(probe.Children, Is.Empty);
-    }
-
-    [Test]
-    public void Swap_AsksTheNewLayoutAboutTheChildrensParams()
-    {
-        UiRoot root = UiTest.Root(200, 100);
-        UiNode node = UiTest.Leaf(root, new UiProbeLayout { ParamsOf = typeof(UiPlaceParams) });
-        UiNode child = Box(root, 10);
-        child.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 10, 10));
-        node.Add(child);
-        Assert.Throws<InvalidOperationException>(() => node.Layout = new UiProbeLayout { ParamsOf = typeof(UiPlaceParams), RefuseParams = true });
-        Assert.That(((UiProbeLayout)node.Layout!).RefuseParams, Is.False);
-        node.Layout = new UiProbeLayout { ParamsOf = typeof(UiPlaceParams) };
-        Assert.That(node.Children, Is.EqualTo(new[] { child }));
     }
 
     [Test]

@@ -68,7 +68,7 @@ public sealed class UiBuilder
     /// A radio group whose chosen value is value, controlled as CheckBox is, its buttons (Radio) built inside and stacked along axis, which is also the axis its arrows move along.
     public UiScope RadioGroup<T>(T value, Action<T> changed, Axis axis, string file = "", int line = 0);
 
-    /// A vertical scroll view of what's built inside. Its offset is the user's (Offset, on the returned node's layout).
+    /// A vertical scroll view of what's built inside. Its offset is the user's (Offset, on the returned node).
     public UiScope Scroll(string file = "", int line = 0);
 
     /// A slider over range showing value, controlled as CheckBox is: changed hears every step of a drag.

@@ -99,9 +99,9 @@ public class UiTreeTests
     {
         UiRoot root = UiTest.Root(300, 100);
         UiNode row = UiTest.Layer(root, Axis.Horizontal);
-        UiNode first = UiTest.Add(row, new LayoutStack(Axis.Vertical));
+        UiStack first = UiTest.Add(row, new UiStack(Axis.Vertical));
         UiTest.Add(row, new UiBox(0, 50, 0, 10));
-        UiNode second = UiTest.Add(row, new LayoutStack(Axis.Vertical));
+        UiStack second = UiTest.Add(row, new UiStack(Axis.Vertical));
         UiNode moving = UiTest.Add(first, new UiBox(0, 40, 0, 10));
         root.UpdateLayout();
         first.Remove(moving);
@@ -116,14 +116,13 @@ public class UiTreeTests
     {
         UiRoot root = UiTest.Root(100, 100);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiNode child = UiTest.Add(page, new LayoutStack(Axis.Vertical));
+        UiStack child = UiTest.Add(page, new UiStack(Axis.Vertical));
         UiNode grandchild = UiTest.Add(child, null);
         // Already parented, an ancestor under its descendant, a node of another root, and a layer root.
         Assert.Throws<InvalidOperationException>(() => page.Add(grandchild));
         child.Remove(grandchild);
         Assert.Throws<InvalidOperationException>(() => grandchild.Add(grandchild));
-        UiNode detached = new UiNode();
-        detached.Layout = new LayoutStack(Axis.Vertical);
+        UiStack detached = new UiStack(Axis.Vertical);
         detached.Add(grandchild);
         Assert.Throws<InvalidOperationException>(() => grandchild.Add(detached));
         UiNode foreign = new UiNode();
@@ -154,8 +153,7 @@ public class UiJoinTests
     [Test]
     public void ANodeWithNoRoot_TakesItsSettingsAndChildren_AndKeepsThemAsItJoins()
     {
-        UiNode box = new UiNode();
-        box.Layout = new LayoutStack(Axis.Vertical);
+        UiStack box = new UiStack(Axis.Vertical);
         box.StyleSlot = StyleSlot.Panel;
         box.Direction = Direction.Rtl;
         box.Enabled = false;
@@ -188,7 +186,7 @@ public class UiJoinTests
         UiRoot root = UiTest.Root(100, 100);
         root.Fonts = fonts;
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiNode box = new UiNode { Layout = new LayoutStack(Axis.Vertical) };
+        UiNode box = new UiStack(Axis.Vertical);
         UiNode sound = new UiNode();
         UiNode bad = new UiNode { TextStyle = new StyleText { Family = "Nowhere Sans" } };
         box.Add(sound);
@@ -211,7 +209,7 @@ public class UiJoinTests
         NodeId id = node.Id;
         root.Join(node);
         Assert.That(node.Id, Is.EqualTo(id), "joining its own root again does nothing");
-        UiNode holder = new UiNode { Layout = new LayoutStack(Axis.Vertical) };
+        UiNode holder = new UiStack(Axis.Vertical);
         holder.Add(node);
         Assert.That(() => other.Join(holder), Throws.InvalidOperationException.With.Message.Contains("another UiRoot"));
         Assert.That(holder.Root, Is.SameAs(root), "taking in a node of a root joins the whole subtree to it");
@@ -234,7 +232,7 @@ public class UiJoinTests
     public void ALayersRoot_IsTheNodeItWasGiven_UnlessThatCantBeOne()
     {
         UiRoot root = UiTest.Root(100, 100);
-        UiNode page = new UiNode { Layout = new LayoutStack(Axis.Vertical), Padding = new Thickness(1, 1, 1, 1) };
+        UiNode page = new UiStack(Axis.Vertical) { Padding = new Thickness(1, 1, 1, 1) };
         Layer layer = root.AddLayer("main", page);
         Assert.That((layer.Root, page.Root), Is.EqualTo((page, (UiRoot?)root)));
         UiNode child = new UiNode();

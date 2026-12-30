@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Buckminster.Ui;
 
 /// <summary>Lays children out left to right (start to end), wrapping to a new line when the next one doesn't fit. Each child takes its natural width capped by the line's width; a line is as tall as its tallest child.</summary>
-public sealed class LayoutFlow : Layout
+public class UiFlow : UiNode
 {
     private float gap;
     private float lineGap;
@@ -36,25 +36,14 @@ public sealed class LayoutFlow : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return null;
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Slot.Children);
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<Slot> Slots
-    {
-        get
-        {
-            return [Slot.Children];
-        }
-    }
-
-    /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         LayoutChildren children = context.Children(Slot.Children);
         float min = 0;
@@ -73,7 +62,7 @@ public sealed class LayoutFlow : Layout
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         List<Line> lines = Lines(context.Children(Slot.Children), width);
         float min = 0;
@@ -88,7 +77,7 @@ public sealed class LayoutFlow : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         LayoutChildren children = context.Children(Slot.Children);
         List<Line> lines = Lines(children, size.X);

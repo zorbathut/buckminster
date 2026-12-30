@@ -524,7 +524,7 @@ public readonly struct LayoutChild
     /// Gives the child a rectangle. The framework sizes the child within it (filling it on an axis where the child grows, otherwise at its natural size capped by the rectangle) and aligns it by its own alignment.
     public void Place(float inlineStart, float blockStart, float width, float height);
 
-    /// Gives the child exactly this rectangle, ignoring its size rule and alignment. For layouts that compute sizes themselves, such as LayoutPin.
+    /// Gives the child exactly this rectangle, ignoring its size rule and alignment. For layouts that compute sizes themselves, such as UiPin.
     public void PlaceExact(float inlineStart, float blockStart, float width, float height);
 
     /// Leaves the child unplaced this pass: it isn't shown and has no current rectangle.
@@ -580,47 +580,6 @@ public sealed class LayoutDropdown<T> : Layout
     public override void Paint(PaintContext context, Vector2F size);
 }
 
-/// Lays children out left to right (start to end), wrapping to a new line when the next one doesn't fit. Each child takes its natural width capped by the line's width; a line is as tall as its tallest child.
-public sealed class LayoutFlow : Layout
-{
-    public LayoutFlow();
-
-    /// The space between children on a line. Finite and non-negative.
-    public float Gap { get; set; }
-
-    /// The space between lines. Finite and non-negative.
-    public float LineGap { get; set; }
-    public Type? ParamsType { get; }
-    public IReadOnlyList<Slot> Slots { get; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-}
-
-/// Lays children out in cells given by their ParamsGrids. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is Fit (by content), Fixed, or Grow (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.
-public sealed class LayoutGrid : Layout
-{
-    /// A grid with one column per entry of columns.
-    public LayoutGrid(IReadOnlyList<SizeSpec> columns);
-
-    /// The space between columns. Finite and non-negative.
-    public float ColumnGap { get; set; }
-
-    /// The column rules; children may not reach past the last column.
-    public IReadOnlyList<SizeSpec> Columns { get; set; }
-    public Type? ParamsType { get; }
-
-    /// The space between rows. Finite and non-negative.
-    public float RowGap { get; set; }
-
-    /// Rules for the first rows; rows past the list, and all rows by default, are Fit.
-    public IReadOnlyList<SizeSpec> Rows { get; set; }
-    public IReadOnlyList<Slot> Slots { get; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-}
-
 /// A leaf showing an image as its content. Its natural width is the texture's width in texels, taken as logical units, and it can shrink to nothing; its height follows its width at the texture's aspect ratio. Children are reported as an error and never placed.
 public sealed class LayoutImage : Layout
 {
@@ -641,19 +600,6 @@ public sealed class LayoutImage : Layout
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
     public override void Paint(PaintContext context, Vector2F size);
-}
-
-/// Places children by pinning points on them to points on the parent or on siblings, WoW/Frames style. The container's own size never depends on its children, so it must not be Fit on either axis. Pins targeting anything but the parent or a sibling, or closing a cycle, are refused when set; a pin left dangling later (its target removed) fails only the children that depend on it, with an error.
-public sealed class LayoutPin : Layout
-{
-    public LayoutPin();
-    public bool MeasuresWithoutChildren { get; }
-    public Type? ParamsType { get; }
-    public IReadOnlyList<Slot> Slots { get; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    protected internal override void ValidateChildParams(UiNode child, ILayoutParams parameters);
 }
 
 /// A progress bar: a track filled from the inline start as far as Value goes from Min to Max. Display only: nothing the user does changes it. Each is kept as set and the fill applies the value clamped, so they can be set in any order; while Max is no more than Min, it shows empty. It has no children, and paints from Style in its node's interaction state. Set a node up as one with Progress.
@@ -711,46 +657,6 @@ public sealed class LayoutRadio<T> : Layout
     public override void Paint(PaintContext context, Vector2F size);
 }
 
-/// A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, the scroll bar's width (BarThickness, else its style's) is reserved at the inline end and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -Offset, clamped to the scrollable range, and clipped to the viewport when drawn. The bar is painted from Style: a track, and a thumb as long as the share of the content in view.
-public sealed class LayoutScroll : Layout
-{
-    public LayoutScroll();
-
-    /// The offset the content is placed at: Offset clamped to the scrollable range of the last arrange.
-    public float AppliedOffset { get; }
-
-    /// Whether the last arrange reserved the scrollbar.
-    public bool BarShown { get; }
-
-    /// The width reserved for the scroll bar when the content overflows, over its style's (Thickness); null (the default) for the style's. Finite and non-negative.
-    public float? BarThickness { get; set; }
-
-    /// Scrolling: the wheel over the viewport, dragging the content with touch or a pen, and the bar: its thumb dragged, its track pressed to move a page. A mouse drag on the content never scrolls, so dragging an item out of a scrolling list is never taken from it.
-    public InputBehavior? Behavior { get; }
-    public bool ClipsChildren { get; }
-
-    /// The content's height in the last arrange.
-    public float ContentHeight { get; }
-
-    /// How far the content is scrolled, from its top, which the user changes by scrolling and the app may set too. Applied clamped to the scrollable range; the stored value is kept as set.
-    public UserValue<float> Offset { get; }
-    public Type? ParamsType { get; }
-    public IReadOnlyList<Slot> Slots { get; }
-
-    /// The bar's look, or null (the default) for the theme's (ScrollBar).
-    public StyleScrollBar? Style { get; set; }
-
-    /// How far one wheel notch scrolls, in logical units. Finite and non-negative; default 48 (three lines of 16-unit text).
-    public float WheelStep { get; set; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override Semantics? Describe();
-    public override bool HitsContent(Vector2F point);
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
-    public override void Paint(PaintContext context, Vector2F size);
-    public override Vector2F Reveal(Rect2F rect);
-}
-
 /// A horizontal slider: a thumb along a track, filled from the inline start to the thumb, choosing a number in Range. It has no children.
 public sealed class LayoutSlider : Layout
 {
@@ -779,24 +685,6 @@ public sealed class LayoutSlider : Layout
     public override ExtentHeight MeasureHeight(MeasureContext context, float width);
     public override Extent MeasureWidth(MeasureContext context);
     public override void Paint(PaintContext context, Vector2F size);
-}
-
-/// Lays children out in a row (Horizontal) or a column (Vertical), Gap apart. Space along the axis is shared by Distribute; across it, each child gets the full content size and sits by its own alignment, or fills it if it grows.
-public sealed class LayoutStack : Layout
-{
-    /// A stack along axis.
-    public LayoutStack(Axis axis);
-
-    /// The direction children follow each other.
-    public Axis Axis { get; set; }
-
-    /// The space between adjacent children. Finite and non-negative.
-    public float Gap { get; set; }
-    public Type? ParamsType { get; }
-    public IReadOnlyList<Slot> Slots { get; }
-    public override void Arrange(ArrangeContext context, Vector2F size);
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width);
-    public override Extent MeasureWidth(MeasureContext context);
 }
 
 /// A leaf showing a paragraph of text: shaped, broken into lines at the width it is given, and aligned. Its minimum width is its widest word, and its natural width the unwrapped text, capped at WrapWidth ems so a long paragraph asks for a readable measure rather than one line. Its height follows from the width, and its baseline is its first line's. Characters are set in the first of Families that covers them, then the library's default font. Children are reported as an error and never placed.
@@ -867,7 +755,7 @@ public sealed class LayoutTextField : Layout
     public int? MaxLength { get; set; }
     public bool MeasuresWithoutChildren { get; }
 
-    /// Whether the field holds a paragraph: Enter inserts a line break, and lines wrap at the field's width. A multi-line field reveals its caret through an enclosing LayoutScroll; a single line scrolls itself.
+    /// Whether the field holds a paragraph: Enter inserts a line break, and lines wrap at the field's width. A multi-line field reveals its caret through an enclosing UiScroll; a single line scrolls itself.
     public bool Multiline { get; set; }
     public Type? ParamsType { get; }
 
@@ -1073,7 +961,7 @@ public sealed class PainterImage : Painter, IEquatable<PainterImage>
     public override void Paint(PaintContext context, Vector2F size);
 }
 
-/// Where a child sits in a LayoutGrid: its first row and column, and how many of each it spans (at least 1).
+/// Where a child sits in a UiGrid: its first row and column, and how many of each it spans (at least 1).
 public sealed class ParamsGrid : IEquatable<ParamsGrid>, ILayoutParams
 {
     /// A cell at row, column spanning rowSpan rows and columnSpan columns.
@@ -1092,7 +980,7 @@ public sealed class ParamsGrid : IEquatable<ParamsGrid>, ILayoutParams
     public int RowSpan { get; }
 }
 
-/// A child's pins within a LayoutPin: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.
+/// A child's pins within a UiPin: up to two per axis. Two pins on an axis fix the child's size on it; one pin positions it at its own size; none puts it at the start.
 public sealed class ParamsPin : IEquatable<ParamsPin>, ILayoutParams
 {
     /// Pins for the inline (inline) and block (block) axes, at most two each, at distinct Mine fractions.
@@ -1610,7 +1498,7 @@ public sealed class StyleProgress : IEquatable<StyleProgress>
     public float Width { get; set; }
 }
 
-/// A scroll view's bar (LayoutScroll): a track along its inline end and a thumb whose length shows how much of the content is in view. The track takes the node's disabled state; the thumb its own, pressed while dragged and hovered while a pointer is over it.
+/// A scroll view's bar (UiScroll): a track along its inline end and a thumb whose length shows how much of the content is in view. The track takes the node's disabled state; the thumb its own, pressed while dragged and hovered while a pointer is over it.
 public sealed class StyleScrollBar : IEquatable<StyleScrollBar>
 {
     public StyleScrollBar();
@@ -1872,6 +1760,46 @@ public sealed class Tooltip : IEquatable<Tooltip>
 
     /// The text shown, or null for built content.
     public string? Text { get; }
+}
+
+/// Lays children out left to right (start to end), wrapping to a new line when the next one doesn't fit. Each child takes its natural width capped by the line's width; a line is as tall as its tallest child.
+public class UiFlow : UiNode
+{
+    public UiFlow();
+
+    /// The space between children on a line. Finite and non-negative.
+    public float Gap { get; set; }
+
+    /// The space between lines. Finite and non-negative.
+    public float LineGap { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots);
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+}
+
+/// Lays children out in cells given by their ParamsGrids. Columns are sized first, from the children's widths; rows then from the children's heights at their cells' widths. A track's rule is Fit (by content), Fixed, or Grow (content, plus a weighted share of spare space). A child spanning several tracks spreads whatever its size exceeds the tracks' total over the non-fixed tracks it spans, equally.
+public class UiGrid : UiNode
+{
+    /// A grid with one column per entry of columns.
+    public UiGrid(IReadOnlyList<SizeSpec> columns);
+
+    /// The space between columns. Finite and non-negative.
+    public float ColumnGap { get; set; }
+
+    /// The column rules; children may not reach past the last column.
+    public IReadOnlyList<SizeSpec> Columns { get; set; }
+    protected Type? ParamsType { get; }
+
+    /// The space between rows. Finite and non-negative.
+    public float RowGap { get; set; }
+
+    /// Rules for the first rows; rows past the list, and all rows by default, are Fit.
+    public IReadOnlyList<SizeSpec> Rows { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots);
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
 }
 
 /// The input context for a set of UI roots: its users and their pointers, the interactions under way, and hover. Input arrives through its calls, synchronously, against the roots' current arranged geometry, and each says whether the UI used the event; whatever it didn't use belongs to the game. Ownership is per press: a press the UI didn't take is the game's until its last button comes up, whatever it passes over. The wheel isn't a press: it goes by where it is, whatever press is under way. App code (behaviours) runs only inside these calls, never during layout, paint or drawing. Nothing is static, so contexts never interfere; a root is in one context at a time.
@@ -2210,6 +2138,19 @@ public class UiNode
     protected virtual void ValidateRoot(UiRoot root);
 }
 
+/// Places children by pinning points on them to points on the parent or on siblings, WoW/Frames style. The container's own size never depends on its children, so it must not be Fit on either axis. Pins targeting anything but the parent or a sibling, or closing a cycle, are refused when set; a pin left dangling later (its target removed) fails only the children that depend on it, with an error.
+public class UiPin : UiNode
+{
+    public UiPin();
+    protected bool MeasuresWithoutChildren { get; }
+    protected Type? ParamsType { get; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots);
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void ValidateChildParams(UiNode child, ILayoutParams parameters);
+}
+
 /// Draws UiRoots with an RHL Renderer. Each Draw is a pass of its own over what the target already holds, so the caller orders the UI among its own passes (usually last) and must have ended its own pass first. Its GPU objects go with its renderer; disposing it lets go of them sooner. Like everything that draws, it runs on its renderer's demesne thread, and it rasterizes text there into its glyph atlas, calling each text's FontLibrary, which other threads may be using too.
 public sealed class UiRenderer : IDisposable
 {
@@ -2273,6 +2214,64 @@ public sealed class UiRoot
 
     /// Lays out everything that changed since the last call. Refused from inside a layout.
     public void UpdateLayout();
+}
+
+/// A vertical scroll viewport over at most one child. The content is laid out at the viewport's width; if it is then taller than the viewport, the scroll bar's width (BarThickness, else its style's) is reserved at the inline end and the content is laid out again at the narrower width. That decision is made once per arrange, so a bar can't flicker on and off. The content is placed at -Offset, clamped to the scrollable range, and clipped to the viewport when drawn. The bar is painted from PartsStyle: a track, and a thumb as long as the share of the content in view.
+public class UiScroll : UiNode
+{
+    /// A scroll view with nothing in it yet.
+    public UiScroll();
+
+    /// The offset the content is placed at: Offset clamped to the scrollable range of the last arrange.
+    public float AppliedOffset { get; }
+
+    /// Whether the last arrange reserved the scrollbar.
+    public bool BarShown { get; }
+
+    /// The width reserved for the scroll bar when the content overflows, over its style's (Thickness); null (the default) for the style's. Finite and non-negative.
+    public float? BarThickness { get; set; }
+    protected bool ClipsChildren { get; }
+
+    /// The content's height in the last arrange.
+    public float ContentHeight { get; }
+
+    /// How far the content is scrolled, from its top, which the user changes by scrolling and the app may set too. Applied clamped to the scrollable range; the stored value is kept as set.
+    public UserValue<float> Offset { get; }
+
+    /// Scrolling: the wheel over the viewport, dragging the content with touch or a pen, and the bar: its thumb dragged, its track pressed to move a page. A mouse drag on the content never scrolls, so dragging an item out of a scrolling list is never taken from it.
+    protected internal InputBehavior? OwnBehavior { get; }
+
+    /// The bar's look, or null (the default) for the theme's (ScrollBar).
+    public StyleScrollBar? PartsStyle { get; set; }
+
+    /// How far one wheel notch scrolls, in logical units. Finite and non-negative; default 48 (three lines of 16-unit text).
+    public float WheelStep { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots);
+    protected internal override Semantics? Describe();
+    protected override bool HitsContent(Vector2F point);
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
+    protected override void Paint(PaintContext context, Vector2F size);
+    protected internal override Vector2F Reveal(Rect2F rect);
+    protected override void ValidateRoot(UiRoot root);
+}
+
+/// Lays children out in a row (Horizontal) or a column (Vertical), Gap apart. Space along the axis is shared by Distribute; across it, each child gets the full content size and sits by its own alignment, or fills it if it grows.
+public class UiStack : UiNode
+{
+    /// A stack along axis.
+    public UiStack(Axis axis);
+
+    /// The direction children follow each other.
+    public Axis Axis { get; set; }
+
+    /// The space between adjacent children. Finite and non-negative.
+    public float Gap { get; set; }
+    protected override void Arrange(ArrangeContext context, Vector2F size);
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots);
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width);
+    protected override Extent MeasureWidth(MeasureContext context);
 }
 
 /// Something input arrives on in pixels: a window, or a render target. Roots attached to it are hit in reverse attach order (the last attached is topmost), each drawn at its own origin (Origin).
@@ -2397,11 +2396,11 @@ public sealed class WheelTurn
     public void Use();
 }
 
-/// Factories for the basic widgets. A widget is a plain UiNode set up for its part: its look (a StyleSlot, so it follows the root's theme unless given a Style), its hit-testing, focus and semantics, and for an interactive one, a behaviour that the caller makes and keeps (such as InputButton). Content is the caller's: give the node a layout, then add children to its slots, as for any node. Sizing, placement and look overrides are the caller's too, and a factory leaves them at the bare node's defaults, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.
+/// The basic widgets. A button and a radio group are a setup for a container of any kind: its look (a StyleSlot, so it follows the root's theme unless given a Style), its hit-testing, focus and semantics, and a behaviour that the caller makes and keeps (such as InputButton). The rest are made whole. Sizing, placement and look overrides are the caller's, and nothing here sets them, so a caller that stops setting one (a reactive layer, say) can put it back without knowing the widget.
 public static class Widgets
 {
-    /// A button: a node in the theme's button look that a pointer hits, that navigation can focus (a click doesn't take focus from the game), that assistive tech sees as a button named from its content, and that input makes activate. Give it a layout, then content as children (a label, an icon, anything).
-    public static UiNode Button(InputButton input);
+    /// Makes container, a node of any kind, a button: in the theme's button look, hit by a pointer, focusable by navigation (a click doesn't take focus from the game), a button named from its content to assistive tech, and activated by input. Its kind arranges its content (a label, an icon, anything), as it would otherwise.
+    public static void Button(UiNode container, InputButton input);
 
     /// A check box: a node laid out by check (an indicator, then the node's one child as its label) in the theme's check box look, that a pointer hits, navigation can focus, and assistive tech sees as a check box named from its content.
     public static UiNode CheckBox(LayoutCheck check);
@@ -2412,17 +2411,14 @@ public static class Widgets
     /// A label: text in the text style it inherits (its parent's, such as its button's, else the theme's).
     public static UiNode Label(string text);
 
-    /// A panel: a node in the theme's panel look, which a pointer passes through.
-    public static UiNode Panel();
-
     /// A progress bar: a node laid out by progress, which a pointer passes through.
     public static UiNode Progress(LayoutProgress progress);
 
     /// A radio button: a node laid out by radio (an indicator, then the node's one child as its label) in the theme's radio look, that a pointer hits, navigation can focus, and assistive tech sees as a radio button named from its content. Put it inside its group's node.
     public static UiNode Radio<T>(LayoutRadio<T> radio);
 
-    /// A radio group: a node group is bound to (a group binds to one node), whose radio buttons (Radio) go inside it, laid out as the caller likes. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
-    public static UiNode RadioGroup<T>(RadioGroup<T> group);
+    /// Makes container, a node of any kind, a radio group: group is bound to it (a group binds to one node), and the radio buttons (Radio) go inside it, arranged by its kind. It is a focus scope that navigation leaves at its edges, and assistive tech sees a radio group.
+    public static void RadioGroup<T>(UiNode container, RadioGroup<T> group);
 
     /// A slider: a node laid out by slider in the theme's slider look, that a pointer hits, navigation can focus, and assistive tech sees as a slider.
     public static UiNode Slider(LayoutSlider slider);

@@ -176,8 +176,9 @@ public class UiRadioTests : UiInputFixture
         UiInputRig rig = UiWidgetLooks.Rig(navigation: true);
         UiNode before = rig.Button(rig.Page, "before", 0, 0, 40, 10);
         RadioGroup<string> group = new RadioGroup<string>(initial);
-        UiNode node = UiWidgetLooks.Place(rig, Widgets.RadioGroup(group), 0, 20, 60, 60);
-        node.Layout = new LayoutStack(Axis.Vertical);
+        UiStack node = new UiStack(Axis.Vertical);
+        Widgets.RadioGroup(node, group);
+        UiWidgetLooks.Place(rig, node, 0, 20, 60, 60);
         string[] values = ["a", "b", "c"];
         UiNode[] buttons = values.Select(value =>
         {
@@ -249,7 +250,7 @@ public class UiRadioTests : UiInputFixture
         rig.Layout();
         Assert.That(((LayoutRadio<string>)again.Layout!).IsChecked, Is.True);
         Assert.That(((LayoutRadio<string>)buttons[1].Layout!).IsChecked, Is.False, "outside its group's node, a button shows nothing");
-        Assert.Throws<InvalidOperationException>(() => Widgets.RadioGroup(group), "a group binds once");
+        Assert.Throws<InvalidOperationException>(() => Widgets.RadioGroup(new UiStack(Axis.Vertical), group), "a group binds once");
     }
 
     [Test]
@@ -423,12 +424,11 @@ public class UiSliderTests : UiInputFixture
 public class UiScrollBarTests : UiInputFixture
 {
     // A 100x100 viewport over 400 of content: the thumb is 25 long and travels 75 for 300 of offset.
-    private static (UiInputRig Rig, UiNode Scroll, LayoutScroll Layout) Scroll()
+    private static (UiInputRig Rig, UiNode Scroll, UiScroll Layout) Scroll()
     {
         UiInputRig rig = UiWidgetLooks.Rig();
-        LayoutScroll layout = new LayoutScroll();
-        UiNode scroll = new UiNode();
-        scroll.Layout = layout;
+        UiScroll layout = new UiScroll();
+        UiScroll scroll = layout;
         UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
         UiNode content = new UiNode();
         content.Height = SizeSpec.Fixed(400);
@@ -441,7 +441,7 @@ public class UiScrollBarTests : UiInputFixture
     [Test]
     public void ScrollBar_IsReservedAndPaintedAtTheThemesWidth_UnlessTheViewSetsItsOwn()
     {
-        (UiInputRig rig, UiNode scroll, LayoutScroll layout) = Scroll();
+        (UiInputRig rig, UiNode scroll, UiScroll layout) = Scroll();
         Assert.That(layout.BarShown, Is.True);
         Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Track), Is.EqualTo(UiTest.R(90, 0, 10, 100)));
         Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Thumb), Is.EqualTo(UiTest.R(90, 0, 10, 25)));
@@ -458,9 +458,8 @@ public class UiScrollBarTests : UiInputFixture
     {
         UiInputRig rig = UiWidgetLooks.Rig();
         UiNode under = rig.Box(rig.Page, 0, 0, 200, 200);
-        LayoutScroll layout = new LayoutScroll();
-        UiNode scroll = new UiNode();
-        scroll.Layout = layout;
+        UiScroll layout = new UiScroll();
+        UiScroll scroll = layout;
         UiWidgetLooks.Place(rig, scroll, 0, 0, 100, 100);
         UiNode content = new UiNode();
         content.Height = SizeSpec.Fixed(400);
@@ -481,7 +480,7 @@ public class UiScrollBarTests : UiInputFixture
     [Test]
     public void ScrollBar_TheThumbDragsInProportion_AndAMouseDragOnTheContentDoesNot()
     {
-        (UiInputRig rig, UiNode _, LayoutScroll layout) = Scroll();
+        (UiInputRig rig, UiNode _, UiScroll layout) = Scroll();
         rig.Press(95, 10);
         rig.Move(95, 25);
         Assert.That(layout.Offset.Value, Is.EqualTo(60).Within(1e-4), "15 of 75 travel is a fifth of 300");
@@ -497,7 +496,7 @@ public class UiScrollBarTests : UiInputFixture
     [Test]
     public void ScrollBar_ShowsOnceTheContentGrowsPastTheView_AtAnUnchangedSize()
     {
-        (UiInputRig rig, UiNode scroll, LayoutScroll layout) = Scroll();
+        (UiInputRig rig, UiNode scroll, UiScroll layout) = Scroll();
         scroll.Children[0].Height = SizeSpec.Fixed(50);
         rig.Layout();
         Assert.That(UiWidgetLooks.Fills(scroll), Is.Empty);
@@ -509,7 +508,7 @@ public class UiScrollBarTests : UiInputFixture
     [Test]
     public void ScrollBar_LeavesPressesOnContentOverIt_ToTheContent()
     {
-        (UiInputRig rig, UiNode scroll, LayoutScroll layout) = Scroll();
+        (UiInputRig rig, UiNode scroll, UiScroll layout) = Scroll();
         scroll.Children[0].Layout = new UiPlaceLayout();
         UiNode wide = rig.Box(scroll.Children[0], 0, 0, 100, 100);
         wide.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 100, 100));
@@ -575,8 +574,7 @@ public class UiDropdownTests : UiInputFixture
         rig.Root.Theme = Theme.CreateDefault();
         LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
         // In a row, so it takes the width it asks for.
-        UiNode row = UiWidgetLooks.Place(rig, new UiNode(), 10, 10, 180, 40);
-        row.Layout = new LayoutStack(Axis.Horizontal);
+        UiNode row = UiWidgetLooks.Place(rig, new UiStack(Axis.Horizontal), 10, 10, 180, 40);
         UiNode node = Widgets.Dropdown(dropdown);
         row.Add(node);
         rig.Layout();
@@ -599,8 +597,7 @@ public class UiDropdownTests : UiInputFixture
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
         LayoutDropdown<int> dropdown = new LayoutDropdown<int>(1) { Options = Qualities };
-        UiNode row = UiWidgetLooks.Place(rig, new UiNode(), 10, 10, 180, 40);
-        row.Layout = new LayoutStack(Axis.Horizontal);
+        UiNode row = UiWidgetLooks.Place(rig, new UiStack(Axis.Horizontal), 10, 10, 180, 40);
         row.Zoom = 0.5f;
         UiNode node = Widgets.Dropdown(dropdown);
         node.Width = SizeSpec.Fixed(300);

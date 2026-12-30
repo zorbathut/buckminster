@@ -41,7 +41,7 @@ public class UiStackTests
     {
         UiRoot root = UiTest.Root(100, 300);
         UiNode column = UiTest.Layer(root, Axis.Vertical);
-        ((LayoutStack)column.Layout!).Gap = 5;
+        ((UiStack)column).Gap = 5;
         UiNode a = UiTest.Add(column, new UiBox(10, 40, 10, 20));
         UiNode b = UiTest.Add(column, new UiBox(10, 40, 10, 20));
         UiNode c = UiTest.Add(column, new UiBox(10, 40, 10, 20));
@@ -58,7 +58,7 @@ public class UiStackTests
     {
         UiRoot root = UiTest.Root(300, 300);
         UiNode outer = UiTest.Layer(root, Axis.Vertical);
-        UiNode panel = UiTest.Add(outer, new LayoutStack(Axis.Vertical));
+        UiStack panel = UiTest.Add(outer, new UiStack(Axis.Vertical));
         panel.Padding = new Thickness(5, 6, 7, 8);
         UiNode inner = UiTest.Add(panel, new UiBox(0, 40, 0, 20));
         root.UpdateLayout();
@@ -98,7 +98,7 @@ public class UiStackTests
         // In a 120-wide row, "dd ee" (min 20, natural 50) has the smaller gap and reaches its natural width; "aaa bbb ccc" (min 30, natural 110) gets the other 70 and wraps to two lines. The row's height comes out right without a second pass.
         UiRoot root = UiTest.Root(120, 500);
         UiNode page = UiTest.Layer(root, Axis.Vertical);
-        UiNode row = UiTest.Add(page, new LayoutStack(Axis.Horizontal));
+        UiStack row = UiTest.Add(page, new UiStack(Axis.Horizontal));
         UiNode first = UiTest.Add(row, new UiMonoText("aaa bbb ccc"));
         UiNode second = UiTest.Add(row, new UiMonoText("dd ee"));
         root.UpdateLayout();

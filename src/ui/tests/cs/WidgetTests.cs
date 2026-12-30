@@ -17,7 +17,8 @@ public class UiWidgetTests : UiInputFixture
         UiInputRig rig = new UiInputRig();
         rig.Layer.Navigation = navigation;
         List<UiUser> activations = new List<UiUser>();
-        UiNode button = Widgets.Button(new InputButton { Activated = activations.Add });
+        UiStack button = new UiStack(Axis.Vertical);
+        Widgets.Button(button, new InputButton { Activated = activations.Add });
         button.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 50, 50));
         rig.Page.Add(button);
         rig.Layout();
@@ -78,7 +79,6 @@ public class UiWidgetTests : UiInputFixture
         (UiInputRig rig, UiNode button, List<UiUser> _) = Button();
         rig.Root.Fonts = fonts;
         rig.Root.Theme = Theme.CreateDefault();
-        button.Layout = new LayoutStack(Axis.Vertical);
         button.Add(Widgets.Label("Start"));
         rig.Layout();
         SemanticTree tree = rig.Input.SemanticsOf(rig.Surface);
@@ -86,7 +86,7 @@ public class UiWidgetTests : UiInputFixture
         Assert.That(found.Node, Is.SameAs(button));
         Assert.That(button.EffectiveStyle, Is.SameAs(rig.Root.Theme.Button));
         Assert.That((button.Hit, button.Focusable), Is.EqualTo((HitMode.Self, Focusable.Navigation)));
-        UiNode panel = Widgets.Panel();
+        UiStack panel = new UiStack(Axis.Vertical) { StyleSlot = StyleSlot.Panel };
         rig.Root.Join(panel);
         Assert.That(panel.EffectiveStyle, Is.SameAs(rig.Root.Theme.Panel));
     }

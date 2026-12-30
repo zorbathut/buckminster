@@ -394,9 +394,8 @@ public class UiNavigationTests : UiInputFixture
     public void MovingFocus_RevealsItInAScroll()
     {
         UiInputRig rig = Menu();
-        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
-        LayoutScroll scroll = new LayoutScroll();
-        viewport.Layout = scroll;
+        UiScroll scroll = new UiScroll();
+        UiNode viewport = rig.Box(rig.Page, scroll, 0, 0, 100, 100, HitMode.Children);
         UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);
@@ -665,9 +664,8 @@ public class UiFocusEdgeTests : UiInputFixture
     public void RevealBetweenLayouts_ScrollsOnlyAsFarAsNeeded()
     {
         UiInputRig rig = Menu();
-        UiNode viewport = rig.Box(rig.Page, 0, 0, 100, 100, HitMode.Children);
-        LayoutScroll scroll = new LayoutScroll();
-        viewport.Layout = scroll;
+        UiScroll scroll = new UiScroll();
+        UiNode viewport = rig.Box(rig.Page, scroll, 0, 0, 100, 100, HitMode.Children);
         UiNode content = new UiNode();
         content.Layout = new UiPlaceLayout();
         content.Height = SizeSpec.Fixed(400);

@@ -4,13 +4,13 @@ using System.Collections.Generic;
 namespace Buckminster.Ui;
 
 /// <summary>Lays children out in a row (<see cref="Axis.Horizontal"/>) or a column (<see cref="Axis.Vertical"/>), <see cref="Gap"/> apart. Space along the axis is shared by <see cref="Distribution.Distribute"/>; across it, each child gets the full content size and sits by its own alignment, or fills it if it grows.</summary>
-public sealed class LayoutStack : Layout
+public class UiStack : UiNode
 {
     private Axis axis;
     private float gap;
 
     /// <summary>A stack along <paramref name="axis"/>.</summary>
-    public LayoutStack(Axis axis)
+    public UiStack(Axis axis)
     {
         this.axis = axis;
     }
@@ -42,25 +42,14 @@ public sealed class LayoutStack : Layout
     }
 
     /// <inheritdoc/>
-    public override Type? ParamsType
+    protected override void DeclareSlots(SlotDeclarations<UiNode> slots)
     {
-        get
-        {
-            return null;
-        }
+        base.DeclareSlots(slots);
+        slots.Declare<UiNode>(Slot.Children);
     }
 
     /// <inheritdoc/>
-    public override IReadOnlyList<Slot> Slots
-    {
-        get
-        {
-            return [Slot.Children];
-        }
-    }
-
-    /// <inheritdoc/>
-    public override Extent MeasureWidth(MeasureContext context)
+    protected override Extent MeasureWidth(MeasureContext context)
     {
         LayoutChildren children = context.Children(Slot.Children);
         float min = 0;
@@ -89,7 +78,7 @@ public sealed class LayoutStack : Layout
     }
 
     /// <inheritdoc/>
-    public override ExtentHeight MeasureHeight(MeasureContext context, float width)
+    protected override ExtentHeight MeasureHeight(MeasureContext context, float width)
     {
         LayoutChildren children = context.Children(Slot.Children);
         int count = children.Count;
@@ -119,7 +108,7 @@ public sealed class LayoutStack : Layout
     }
 
     /// <inheritdoc/>
-    public override void Arrange(ArrangeContext context, Vector2F size)
+    protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         LayoutChildren children = context.Children(Slot.Children);
         int count = children.Count;

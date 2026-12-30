@@ -252,10 +252,10 @@ public sealed record class StyleSlider
     }
 }
 
-/// <summary>A scroll view's bar (<see cref="LayoutScroll"/>): a track along its inline end and a thumb whose length shows how much of the content is in view. The track takes the node's disabled state; the thumb its own, pressed while dragged and hovered while a pointer is over it.</summary>
+/// <summary>A scroll view's bar (<see cref="UiScroll"/>): a track along its inline end and a thumb whose length shows how much of the content is in view. The track takes the node's disabled state; the thumb its own, pressed while dragged and hovered while a pointer is over it.</summary>
 public sealed record class StyleScrollBar
 {
-    /// <summary>The bar's width, reserved beside the content when it overflows, unless the scroll view sets its own <see cref="LayoutScroll.BarThickness"/>. Finite and non-negative.</summary>
+    /// <summary>The bar's width, reserved beside the content when it overflows, unless the scroll view sets its own <see cref="UiScroll.BarThickness"/>. Finite and non-negative.</summary>
     public float Thickness { get; init; } = 8;
 
     /// <summary>The shortest the thumb gets, however long the content. Finite and non-negative.</summary>

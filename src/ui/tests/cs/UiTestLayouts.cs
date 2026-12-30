@@ -486,7 +486,7 @@ internal static class UiTest
     // A layer whose root is a stack along `axis`.
     public static UiNode Layer(UiRoot root, Axis axis)
     {
-        Layer layer = root.AddLayer("main", new UiNode { Layout = new LayoutStack(axis) });
+        Layer layer = root.AddLayer("main", new UiStack(axis));
         return layer.Root;
     }
 
@@ -502,6 +502,19 @@ internal static class UiTest
     {
         UiNode node = new UiNode();
         node.Layout = layout;
+        parent.Add(node);
+        return node;
+    }
+
+    // The same for a kind, which is the node itself.
+    public static T Leaf<T>(UiRoot root, T node) where T : UiNode
+    {
+        root.Join(node);
+        return node;
+    }
+
+    public static T Add<T>(UiNode parent, T node) where T : UiNode
+    {
         parent.Add(node);
         return node;
     }

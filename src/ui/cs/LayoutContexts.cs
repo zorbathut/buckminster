@@ -308,7 +308,7 @@ public readonly struct LayoutChild
         Arranging().Decide(node, new ArrangeContext.ChildRect(inlineStart, blockStart, width, height, false));
     }
 
-    /// <summary>Gives the child exactly this rectangle, ignoring its size rule and alignment. For layouts that compute sizes themselves, such as <see cref="LayoutPin"/>.</summary>
+    /// <summary>Gives the child exactly this rectangle, ignoring its size rule and alignment. For layouts that compute sizes themselves, such as <see cref="UiPin"/>.</summary>
     public void PlaceExact(float inlineStart, float blockStart, float width, float height)
     {
         Arranging().Decide(node, new ArrangeContext.ChildRect(inlineStart, blockStart, width, height, true));
