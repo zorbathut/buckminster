@@ -56,9 +56,18 @@ public sealed class Texture : IDisposable
         {
             throw new ArgumentException($"{bytes} bytes of texels don't divide into {height} rows of {width} texels", nameof(texels));
         }
-        RenderTexture texture = renderer.Device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = format, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst });
-        renderer.Device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = texture, MipLevel = 0, Origin = new RenderOrigin3D() }, texels, new RenderTexelCopyBufferLayout { BytesPerRow = (uint)(bytes / height), RowsPerImage = height }, new RenderExtent3D { Width = width, Height = height, DepthOrArrayLayers = 1 });
-        return new Texture(renderer, texture, contents);
+        Texture texture = new Texture(renderer, renderer.Device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, Format = format, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst }), contents);
+        try
+        {
+            renderer.Device.Queue.WriteTexture(new RenderTexelCopyTextureInfo { Texture = texture.GpuTexture, MipLevel = 0, Origin = new RenderOrigin3D() }, texels, new RenderTexelCopyBufferLayout { BytesPerRow = (uint)(bytes / height), RowsPerImage = height }, new RenderExtent3D { Width = width, Height = height, DepthOrArrayLayers = 1 });
+        }
+        catch
+        {
+            // The write refuses what doesn't fit the format, and the caller never gets the texture to dispose.
+            texture.Dispose();
+            throw;
+        }
+        return texture;
     }
 
     /// <summary>Replaces the texels in <paramref name="region"/> with <paramref name="texels"/>, tightly packed rows of the format's texels. The write is queued: it lands before the next submit, so a draw already recorded but not yet submitted that samples this region sees the new texels.</summary>

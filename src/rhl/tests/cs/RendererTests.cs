@@ -234,6 +234,21 @@ public class RendererTests
         Assert.That(Pixel(drawn[2], 2, 0, 0), Is.EqualTo(new[] { dataGrey, dataGrey, dataGrey }).Within(1), "data, opaque");
     }
 
+    // Three bytes for one RGBA8 texel pass the RHL's own check of rows and are refused only by the write, once the GPU texture exists.
+    [Test]
+    public async Task Texture_RefusedByItsWrite_IsReleased()
+    {
+        using EngineScope scope = new EngineScope();
+        using Demesne demesne = new Demesne();
+        RenderContext context = await RenderTest.ReadyContext(demesne);
+        {
+            using Renderer renderer = new Renderer(context);
+            Assert.Throws<InvalidOperationException>(() => renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[3], TextureContents.ColorPremultiplied));
+            Assert.That(renderer.ReleasesQueued, Is.EqualTo(2), "the refused texture and its view");
+        }
+        await RenderTest.Settle(context, demesne);
+    }
+
     // A cube turned toward the camera under a perspective projection, its faces in solid colors, drawn with the depth test, so a golden pins the transform's convention and that near faces hide far ones.
     [Test]
     public async Task Cube_Golden()
