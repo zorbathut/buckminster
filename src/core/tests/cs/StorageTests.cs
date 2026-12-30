@@ -36,6 +36,7 @@ public class StorageTests
         Assert.Throws<InvalidOperationException>(() => _ = Storage.SavesDirectory);
         Assert.Throws<InvalidOperationException>(() => _ = Storage.DeviceDirectory);
         Assert.Throws<InvalidOperationException>(() => _ = Storage.CacheDirectory);
+        Assert.Throws<InvalidOperationException>(() => Storage.Write(Path.GetFullPath("x"), "x"u8));
     }
 
     // Where players' files are: a change to any of these paths loses them. Resolved without making them, among the tester's own.
@@ -106,6 +107,66 @@ public class StorageTests
             Assert.That(Path.IsPathFullyQualified(folder), Is.True);
             Assert.That(Directory.Exists(folder), Is.True);
         }
+    }
+
+    [Test]
+    public void Write_ReplacesTheFile()
+    {
+        using TemporaryStorage storage = new TemporaryStorage();
+        string save = Path.Combine(Storage.SavesDirectory, "slots", "one");
+        Storage.Write(save, "first, and longer"u8);
+        Storage.Write(save, "second"u8);
+        Assert.That(File.ReadAllText(save), Is.EqualTo("second"));
+        Assert.That(Directory.GetFileSystemEntries(Path.GetDirectoryName(save)!), Has.Length.EqualTo(1));
+    }
+
+    [Test]
+    public void Write_ThatFails_LeavesTheOldFile()
+    {
+        using TemporaryStorage storage = new TemporaryStorage();
+        string save = Path.Combine(Storage.SavesDirectory, "one");
+        Storage.Write(save, "first"u8);
+        // Nothing can be written where a folder is.
+        Directory.CreateDirectory(save + Storage.PartialSuffix);
+        Assert.Throws<UnauthorizedAccessException>(() => Storage.Write(save, "second"u8));
+        Assert.That(File.ReadAllText(save), Is.EqualTo("first"));
+    }
+
+    [Test]
+    public void Write_ThatCannotReplace_LeavesNoPartialFile()
+    {
+        using TemporaryStorage storage = new TemporaryStorage();
+        string folder = Path.Combine(Storage.SavesDirectory, "one");
+        Directory.CreateDirectory(Path.Combine(folder, "inside"));
+        Assert.Catch<Exception>(() => Storage.Write(folder, "x"u8));
+        Assert.That(Directory.GetFileSystemEntries(Storage.SavesDirectory), Is.EqualTo(new[] { folder }));
+    }
+
+    // As another process of the game would have it, which finishes its own.
+    [Test]
+    public void Write_WhileAnotherDoes_LeavesTheOthersFile()
+    {
+        IgnoreOffDesktop();
+        using TemporaryStorage storage = new TemporaryStorage();
+        string save = Path.Combine(Storage.SavesDirectory, "one");
+        using (FileStream other = new FileStream(save + Storage.PartialSuffix, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            Assert.Throws<IOException>(() => Storage.Write(save, "x"u8));
+            Assert.That(File.Exists(save + Storage.PartialSuffix), Is.True);
+        }
+    }
+
+    [Test]
+    public void Write_NotAFileInTheFolders_Throws()
+    {
+        using TemporaryStorage storage = new TemporaryStorage();
+        string saves = Storage.SavesDirectory;
+        foreach (string path in new[] { "relative", saves, Path.Combine(saves, "..", "beside"), Path.Combine(saves, "..", "..", "far"), saves + "-beside", Path.Combine(saves, "one") + Path.DirectorySeparatorChar, Path.Combine(saves, "one" + Storage.PartialSuffix) })
+        {
+            Assert.Throws<ArgumentException>(() => Storage.Write(path, "x"u8), path);
+        }
+        // A name may start with dots and still be inside.
+        Storage.Write(Path.Combine(saves, "..name"), "x"u8);
     }
 
     [Test]

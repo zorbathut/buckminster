@@ -1377,6 +1377,9 @@ public static class Storage
 
     /// The folder for what should follow the player: saves, and options that suit any machine. Android backs it up to the player's Google account and moves it to a new phone, and restores it whenever the game is installed again; above 25 MB it stops backing the game up. A store's cloud saves can be pointed at it.
     public static string SavesDirectory { get; }
+
+    /// Replaces the file at `path`, or makes it, only once the new one is complete, so a game that dies partway leaves the old one. `path` is absolute and inside one of the three folders; folders missing on the way are made. On Windows it fails while anything holds the old one open for long, the game itself included.
+    public static void Write(string path, ReadOnlySpan<byte> contents);
 }
 
 /// What the host hands a usergame when asking for its modules.

@@ -31,6 +31,12 @@ internal sealed record StorageFolders(string Saves, string Device, string Cache)
         }
     }
 
+    internal bool Contains(string path)
+    {
+        string full = Path.GetFullPath(path);
+        return IsInside(Saves, full) || IsInside(Device, full) || IsInside(Cache, full);
+    }
+
     internal static StorageFolders In(string root)
     {
         return new StorageFolders(Path.Combine(root, "saves"), Path.Combine(root, "device"), Path.Combine(root, "cache"));
@@ -86,5 +92,11 @@ internal sealed record StorageFolders(string Saves, string Device, string Cache)
     private static string Home()
     {
         return Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
+    }
+
+    private static bool IsInside(string folder, string full)
+    {
+        string relative = Path.GetRelativePath(folder, full);
+        return relative != "." && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) && !Path.IsPathRooted(relative);
     }
 }
