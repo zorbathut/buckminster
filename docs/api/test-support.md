@@ -37,6 +37,25 @@ public sealed class EngineScopeAfterEachTestAttribute : Attribute, ITestAction
     public void BeforeTest(ITest test);
 }
 
+/// Fails each test that logs an Error or Warn it didn't declare, for tests that run in parallel on one engine: hand Sink to that engine's Engine.Initialize, and put [assembly: LogFailures] on the test assembly. A suite whose tests each open an engine of their own uses EngineScope instead.
+public static class LogFailures
+{
+    /// Declares one Warn or Error record the current test logs deliberately, from now until its end. Each arriving record of the test's meets the first-declared unmet expectation it satisfies, so declare before the call that logs; one expectation absorbs one record, and one left unmet fails the test. A match only looks at the record: while it runs, no other test can log an Error. Prefer matching on level plus category or file, and use the message only where those are ambiguous.
+    public static void Expect(LogLevel level, Func<LogRecord, bool> match, string file = "", int line = 0);
+
+    /// The engine's log sink. Throws on an Error or Warn the test it belongs to didn't declare, at the call that logged it, and fails that test even if the exception is caught. The test is the one on whose thread the record was logged, or which awaited or started that thread's work. An Error or Warn no running test logged fails the next test to end, and says so; after the last one, it fails the run with an exit code of its own.
+    public static void Sink(LogRecord record);
+}
+
+/// On a test assembly, reports what LogFailures found at the end of each test. Without it, LogFailures.Sink still throws, but can fail only the whole run, as the process exits.
+public sealed class LogFailuresAttribute : Attribute, ITestAction
+{
+    public LogFailuresAttribute();
+    public ActionTargets Targets { get; }
+    public void AfterTest(ITest test);
+    public void BeforeTest(ITest test);
+}
+
 public sealed class ModuleEventSourceFake : IModule, IPlatformEventSource
 {
     public ModuleEventSourceFake();
