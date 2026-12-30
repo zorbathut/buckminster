@@ -814,7 +814,7 @@ class GameLicenses(unittest.TestCase):
         _write(os.path.join(project, "project.xml"), _project_xml(_ANY_PACKAGES))
         for path, text in files.items():
             _write(os.path.join(project, *path.split("/")), text)
-        return projectgen.plan(project, _engine(directory)).notices
+        return projectgen.plan(project, _engine(directory)).notices.own
 
     def test_a_project_without_license_files_has_no_notices(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

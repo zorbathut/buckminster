@@ -693,6 +693,18 @@ def package_component(package_folders: list[str], name: str, version: str) -> Co
     return files_component(f"{name} {version}", directory, files)
 
 
+@dataclass(frozen=True)
+class GameNotices:
+    """What a game brings to its outputs' notices, from its project."""
+
+    # Its notices file (game_notices), or None when it has no license files.
+    own: str | None
+
+
+# For an executable of the engine's own.
+NO_GAME = GameNotices(own=None)
+
+
 def dotnet_notices(extensions_dir: str, title: str) -> str:
     """The .NET half for one executable build, from its restore's project.assets.json and the packs record beside it in `extensions_dir` (its MSBuildProjectExtensionsPath)."""
     with open(os.path.join(extensions_dir, "project.assets.json"), "r", encoding="utf-8") as handle:
@@ -714,8 +726,8 @@ DOTNET_NOTICES = "dotnet.txt"
 GAME_NOTICES = "game.txt"
 
 
-def write_output(output_dir: str, extensions_dir: str, title: str, engine: str | None, game: str | None) -> None:
-    """Writes an output's notices under `output_dir`/NOTICES_DIR, the one place every output (a desktop build, a web publish, an export) gets them from: what its .NET build resolved, from the restore in `extensions_dir` (dotnet_notices); when `engine` names the engine's native half, a copy of it (a desktop output passes None: src/NativeDesktop.props copies that half into it); and the game's own notices, `game` (game_notices), or none, when a stale file from an earlier build goes, since outputs are built incrementally. `title` names the output. Raises NoticesError."""
+def write_output(output_dir: str, extensions_dir: str, title: str, engine: str | None, game: GameNotices) -> None:
+    """Writes an output's notices under `output_dir`/NOTICES_DIR, the one place every output (a desktop build, a web publish, an export) gets them from: what its .NET build resolved, from the restore in `extensions_dir` (dotnet_notices); when `engine` names the engine's native half, a copy of it (a desktop output passes None: src/NativeDesktop.props copies that half into it); and the game's own notices, `game`'s, or none, when a stale file from an earlier build goes, since outputs are built incrementally. `title` names the output. Raises NoticesError."""
     dotnet_text = dotnet_notices(extensions_dir, f"{title}: .NET notices")
     target = os.path.join(output_dir, NOTICES_DIR)
     if engine is not None:
@@ -723,8 +735,8 @@ def write_output(output_dir: str, extensions_dir: str, title: str, engine: str |
         shutil.copyfile(engine, os.path.join(target, ENGINE_NOTICES))
     write_if_changed(os.path.join(target, DOTNET_NOTICES), dotnet_text)
     game_path = os.path.join(target, GAME_NOTICES)
-    if game is not None:
-        write_if_changed(game_path, game)
+    if game.own is not None:
+        write_if_changed(game_path, game.own)
     elif os.path.exists(game_path):
         os.remove(game_path)
 
@@ -826,18 +838,18 @@ _STD_TEXT = re.compile(rf"^{RUST_STD} \S+: Apache-2\.0\.txt$", re.MULTILINE)
 _RUNTIME_THIRD_PARTY = re.compile(r"^Microsoft\.NETCore\.App\.Runtime\.\S+ \S+: THIRD-PARTY-NOTICES\.TXT$", re.MULTILINE | re.IGNORECASE)
 
 
-def output_problems(directory: str, expected: dict[str, list[str]], game: str | None) -> list[str]:
-    """Why an output's notices/ (under `directory`) isn't what the smokes expect: a file missing, a part it should name absent, or the game's notices not `game`, its project's own (game_notices), which None says it has none of."""
+def output_problems(directory: str, expected: dict[str, list[str]], game: GameNotices) -> list[str]:
+    """Why an output's notices/ (under `directory`) isn't what the smokes expect: a file missing, a part it should name absent, or the game's own notices not `game`'s."""
     problems: list[str] = []
     game_path = os.path.join(directory, NOTICES_DIR, GAME_NOTICES)
-    if game is None and os.path.exists(game_path):
+    if game.own is None and os.path.exists(game_path):
         problems.append(f"{game_path} is there, though the project has no license files")
-    elif game is not None:
+    elif game.own is not None:
         if not os.path.isfile(game_path):
             problems.append(f"{game_path} is missing")
         else:
             with open(game_path, "r", encoding="utf-8", newline="") as handle:
-                if handle.read() != game:
+                if handle.read() != game.own:
                     problems.append(f"{game_path} isn't the project's license files as they are now")
     for file, parts in expected.items():
         path = os.path.join(directory, NOTICES_DIR, file)

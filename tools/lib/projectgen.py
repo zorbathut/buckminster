@@ -407,8 +407,8 @@ class Layout:
     shaders: shadergen.ShaderTree | None
     # The project's content directory, or None when it has none.
     content: str | None
-    # The game's own notices (notices/game.txt) from its license files (game_notices), or None when it has none.
-    notices: str | None
+    # Its license files (game_notices).
+    notices: notices.GameNotices
     # The project's package closure (package_closure), dependencies first.
     closure: tuple[str, ...]
     # The full type names of the modules the closure's packages declare, which the generated executables construct and the hosts boot: in closure order, so the boot order doesn't follow project.xml's line order.
@@ -846,7 +846,7 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         os.path.join("web", "wwwroot", "index.html"): web_page,
         os.path.join("web", "wwwroot", "main.js"): web_main,
     }
-    return Layout(project_dir=project_dir, name=project.name, executable=executable, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=game_notices(project_dir, project.name), closure=tuple(closure), modules=modules, opted=opted, app=project.app)
+    return Layout(project_dir=project_dir, name=project.name, executable=executable, library=library, tests=tests, files=files, shaders=shaders, content=content if has_content else None, notices=notices.GameNotices(own=game_notices(project_dir, project.name)), closure=tuple(closure), modules=modules, opted=opted, app=project.app)
 
 
 # Where write puts copies of the Android app's icon, relative to the generated dir: Android takes only some file names, and a project's may be others.

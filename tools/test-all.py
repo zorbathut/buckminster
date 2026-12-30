@@ -207,7 +207,7 @@ def _report_page(drive: Callable[[], websmoke.Outcome]) -> bool:
     return not outcome.reasons
 
 
-def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVariant, game: str | None) -> str | None:
+def _publish_wasm(dotnet: str, csproj: str, out: str, variant: webvariant.WebVariant, game: notices.GameNotices) -> str | None:
     try:
         wwwroot = wasmnative.publish(dotnet, csproj, out, util.repo_root(), variant, wasmnative.dev_flavour(variant), game)
     except wasmnative.PublishError as error:
@@ -624,7 +624,7 @@ def _wasm_rows(variant: webvariant.WebVariant) -> list[matrix.Row[Context]]:
     page_publish_name = _cell_name("cs-web-page-publish", variant)
 
     def publish(context: Context) -> bool:
-        return _publish_wasm(context.tc.dotnet, os.path.join(context.src, "test-wasm", "cs", "Buckminster.Tests.Wasm.csproj"), _test_host_out(variant), variant, game=None) is not None
+        return _publish_wasm(context.tc.dotnet, os.path.join(context.src, "test-wasm", "cs", "Buckminster.Tests.Wasm.csproj"), _test_host_out(variant), variant, game=notices.NO_GAME) is not None
 
     def node(context: Context) -> bool:
         # One publish serves every test host cell: its entry scripts (Node's main.mjs, the browser's index.html) share a bundle.

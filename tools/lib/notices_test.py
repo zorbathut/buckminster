@@ -304,25 +304,25 @@ class Outputs(unittest.TestCase):
     def test_output_problems_name_missing_files_and_parts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.ENGINE_NOTICES), "Title\n\n====\nwinit 1: LICENSE\n")
-            problems = notices.output_problems(directory, {notices.ENGINE_NOTICES: ["winit ", "Inter "], notices.DOTNET_NOTICES: []}, None)
+            problems = notices.output_problems(directory, {notices.ENGINE_NOTICES: ["winit ", "Inter "], notices.DOTNET_NOTICES: []}, notices.NO_GAME)
             self.assertEqual(len(problems), 3)
             self.assertIn("'Inter '", problems[0])
             self.assertIn("Rust standard library", problems[1])
             self.assertIn(notices.DOTNET_NOTICES, problems[2])
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.ENGINE_NOTICES), f"Title\n\n====\nwinit 1: LICENSE\n{notices.RUST_STD} 1.0: Apache-2.0.txt\n")
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.DOTNET_NOTICES), "Title\n\n====\nMicrosoft.NETCore.App.Runtime.Mono.browser-wasm 11.0.0: LICENSE.TXT\n")
-            problems = notices.output_problems(directory, notices.WEB_EXPECTED, None)
+            problems = notices.output_problems(directory, notices.WEB_EXPECTED, notices.NO_GAME)
             self.assertIn(".NET runtime pack's third-party notices", "\n".join(problems))
 
     def test_a_desktop_export_needs_the_runtime_packs_third_party_notices(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             pack_lines = "Microsoft.NETCore.App.Host.linux-x64 11.0.0 (part of .NET): LICENSE.txt\nMicrosoft.NETCore.App.Runtime.linux-x64 11.0.0: LICENSE.TXT\n"
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.DOTNET_NOTICES), "Title\n\n====\n" + pack_lines)
-            problems = notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]}, None)
+            problems = notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]}, notices.NO_GAME)
             self.assertEqual(len(problems), 1)
             self.assertIn(".NET runtime pack's third-party notices", problems[0])
             _write(os.path.join(directory, notices.NOTICES_DIR, notices.DOTNET_NOTICES), "Title\n\n====\n" + pack_lines + "Microsoft.NETCore.App.Runtime.linux-x64 11.0.0: THIRD-PARTY-NOTICES.TXT\n")
-            self.assertEqual(notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]}, None), [])
+            self.assertEqual(notices.output_problems(directory, {notices.DOTNET_NOTICES: notices.DESKTOP_EXPORT_EXPECTED[notices.DOTNET_NOTICES]}, notices.NO_GAME), [])
 
 
 class GameNotices(unittest.TestCase):
@@ -377,16 +377,16 @@ class GameNotices(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = os.path.join(directory, "out")
             game = os.path.join(output, notices.NOTICES_DIR, notices.GAME_NOTICES)
-            notices.write_output(output, self._extensions(directory), "Game (desktop build)", None, "Game: notices\n")
+            notices.write_output(output, self._extensions(directory), "Game (desktop build)", None, notices.GameNotices(own="Game: notices\n"))
             with open(game, encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), "Game: notices\n")
-            self.assertEqual(notices.output_problems(output, {}, "Game: notices\n"), [])
-            self.assertEqual(len(notices.output_problems(output, {}, "Game: other notices\n")), 1)
-            self.assertEqual(len(notices.output_problems(output, {}, None)), 1)
-            notices.write_output(output, self._extensions(directory), "Game (desktop build)", None, None)
+            self.assertEqual(notices.output_problems(output, {}, notices.GameNotices(own="Game: notices\n")), [])
+            self.assertEqual(len(notices.output_problems(output, {}, notices.GameNotices(own="Game: other notices\n"))), 1)
+            self.assertEqual(len(notices.output_problems(output, {}, notices.NO_GAME)), 1)
+            notices.write_output(output, self._extensions(directory), "Game (desktop build)", None, notices.NO_GAME)
             self.assertFalse(os.path.exists(game))
-            self.assertEqual(notices.output_problems(output, {}, None), [])
-            self.assertEqual(len(notices.output_problems(output, {}, "Game: notices\n")), 1)
+            self.assertEqual(notices.output_problems(output, {}, notices.NO_GAME), [])
+            self.assertEqual(len(notices.output_problems(output, {}, notices.GameNotices(own="Game: notices\n"))), 1)
 
 if __name__ == "__main__":
     unittest.main()
