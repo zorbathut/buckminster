@@ -14,8 +14,6 @@ namespace Buckminster.Usergame.FixtureApp;
 public sealed class UsergameFixtureApp : IUsergame
 {
     private ModuleStage? stage;
-    private SceneImages? images;
-    private SceneLayer2D? layer;
 
     public IEnumerable<IModule> Compose(UsergameContext context)
     {
@@ -31,8 +29,7 @@ public sealed class UsergameFixtureApp : IUsergame
         parser.AddDirectory(Path.Combine(Content.Directory, "decs"));
         parser.Finish();
         FillDec fill = Dec.Database<FillDec>.Get("Fill");
-        images = new SceneImages();
-        layer = new SceneLayer2D(on, tree, images, new SceneLayer2DSettings(Color.FromSrgb(fill.red, fill.green, fill.blue, 255), SnapToPixel: false, RenderFilterMode.Nearest));
+        SceneLayer2D layer = new SceneLayer2D(on, tree, new SceneImages(), new SceneLayer2DSettings(Color.FromSrgb(fill.red, fill.green, fill.blue, 255), SnapToPixel: false, RenderFilterMode.Nearest));
         on.AddLayer(layer, 0);
         if (on.Window is Window window)
         {
@@ -51,10 +48,6 @@ public sealed class UsergameFixtureApp : IUsergame
     public void Stopping()
     {
         Engine.Lifecycle -= Lifecycled;
-        layer?.Dispose();
-        layer = null;
-        images?.Dispose();
-        images = null;
     }
 
     private static void CountRun()
