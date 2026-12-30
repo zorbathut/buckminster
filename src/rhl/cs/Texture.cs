@@ -13,7 +13,15 @@ public sealed class Texture : IDisposable
     // Both null without a GPU (Renderer.WithoutGpu).
     internal RenderTexture? GpuTexture { get; }
     internal RenderTextureView? View { get; }
-    internal bool Released { get; private set; }
+    private readonly LoadedHandle loaded;
+
+    internal bool Released
+    {
+        get
+        {
+            return loaded.Released;
+        }
+    }
 
     /// <summary>Whether the texture was disposed (or its renderer released it), so nothing can draw it any more.</summary>
     public bool IsDisposed
@@ -39,12 +47,13 @@ public sealed class Texture : IDisposable
     /// <summary>What the texels hold, as declared when it was created.</summary>
     public TextureContents Contents { get; }
 
-    private Texture(Renderer renderer, RenderTexture? texture, uint width, uint height, uint mipLevelCount, RenderTextureFormat format, TextureContents contents)
+    private Texture(Renderer renderer, LoadedHandle loaded, RenderTexture? texture, RenderTextureView? view, uint width, uint height, uint mipLevelCount, RenderTextureFormat format, TextureContents contents)
     {
         Contents = contents;
         this.renderer = renderer;
         GpuTexture = texture;
-        View = texture?.CreateView();
+        View = view;
+        this.loaded = loaded;
         Width = width;
         Height = height;
         MipLevelCount = mipLevelCount;
@@ -90,6 +99,20 @@ public sealed class Texture : IDisposable
         });
     }
 
+    // The texture's view, destroying the texture if it can't be made, since nothing owns it yet.
+    internal static RenderTextureView ViewOf(RenderTexture texture)
+    {
+        try
+        {
+            return texture.CreateView();
+        }
+        catch (Exception)
+        {
+            texture.Destroy();
+            throw;
+        }
+    }
+
     private static void CheckSize(uint width, uint height)
     {
         if (width == 0 || height == 0)
@@ -113,7 +136,8 @@ public sealed class Texture : IDisposable
     private static Texture Create<TSource>(Renderer renderer, uint width, uint height, uint mipLevelCount, RenderTextureFormat format, TextureContents contents, TSource source, Action<Texture, TSource> fill) where TSource : allows ref struct
     {
         RenderTexture? gpuTexture = renderer.CanDraw ? renderer.Device.CreateTexture(new RenderTextureDescriptor { Width = width, Height = height, MipLevelCount = mipLevelCount, Format = format, Usage = RenderTextureUsage.TextureBinding | RenderTextureUsage.CopyDst }) : null;
-        Texture texture = new Texture(renderer, gpuTexture, width, height, mipLevelCount, format, contents);
+        RenderTextureView? view = gpuTexture == null ? null : ViewOf(gpuTexture);
+        Texture texture = new Texture(renderer, renderer.Entries.Own(view, gpuTexture), gpuTexture, view, width, height, mipLevelCount, format, contents);
         try
         {
             fill(texture, source);
@@ -162,24 +186,7 @@ public sealed class Texture : IDisposable
     /// <summary>Hands the texture's GPU objects to its renderer for release.</summary>
     public void Dispose()
     {
-        Release();
-        GC.SuppressFinalize(this);
-    }
-
-    ~Texture()
-    {
-        Release();
-    }
-
-    private void Release()
-    {
-        if (Released)
-        {
-            return;
-        }
-        Released = true;
-        renderer.QueueRelease(View);
-        renderer.QueueRelease(GpuTexture);
+        loaded.Dispose();
     }
 }
 

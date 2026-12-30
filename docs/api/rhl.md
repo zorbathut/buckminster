@@ -20,7 +20,6 @@ public sealed class DepthTarget : IDisposable
 
     /// Hands the target's GPU objects to its renderer for release.
     public void Dispose();
-    protected override void Finalize();
 }
 
 /// Something to draw: a mesh with a material. It holds the draw's persistent state; drawing it is the caller's, every frame, through Draw.
@@ -57,7 +56,6 @@ public sealed class Material : IDisposable
 
     /// Hands the material's GPU objects to its renderer for release.
     public void Dispose();
-    protected override void Finalize();
 
     /// Sets the material parameter `name` (a member of the set's material cbuffer, nested members as `outer.inner`) to `value`, whose size must be the member's: a float for a float, a Vector4 for a float4, a Matrix4x4 written as is for a float4x4.
     public void Set<T>(string name, T value) where T : unmanaged;
@@ -77,7 +75,6 @@ public sealed class Mesh : IDisposable
 
     /// Hands the mesh's buffers to its renderer for release.
     public void Dispose();
-    protected override void Finalize();
 }
 
 /// The render modes a pass asks its draws to be drawn in, which picks one shader out of each material's shader set. A shader qualifies when it serves every mandatory mode and serves nothing the request doesn't name; among those, the one serving the earlier optional modes wins, compared in order. A draw whose set has no qualifying shader is skipped, and the skip is logged as an error once per set and request.
@@ -175,7 +172,6 @@ public sealed class Sampler : IDisposable
 {
     /// Hands the sampler's GPU object to its renderer for release.
     public void Dispose();
-    protected override void Finalize();
 }
 
 /// A shader set loaded into a renderer: its shaders compiled, and the layouts its materials and draws bind through. Materials are made from it, and each draw's shader is picked from it by the pass's modes. Lives as long as its renderer.
@@ -218,7 +214,6 @@ public sealed class Texture : IDisposable
 
     /// Hands the texture's GPU objects to its renderer for release.
     public void Dispose();
-    protected override void Finalize();
 
     /// Replaces the texels in region with texels, tightly packed rows of the format's texels. The write is queued: it lands before the next submit, so a draw already recorded but not yet submitted that samples this region sees the new texels. Refused on a texture with several mip levels, whose other levels would keep showing the old texels.
     public void Write<T>(Rect2U region, ReadOnlySpan<T> texels) where T : unmanaged;

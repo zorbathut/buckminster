@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Buckminster.Rll;
 
@@ -11,7 +10,9 @@ public sealed class Renderer : IDisposable
     // WebGPU's minimum uniform buffer offset alignment, which every adapter supports: per-draw parameters sit at multiples of it in a pass's uniform buffer.
     internal const uint UniformAlignment = 256;
 
-    private readonly ConcurrentQueue<IDisposable> releases = new ConcurrentQueue<IDisposable>();
+    // Everything the renderer made: every RHL object is made through here (LoadedEntries.Own), before the object itself, so nothing is left behind if making it fails.
+    internal LoadedEntries Entries { get; } = new LoadedEntries();
+
     // Null without a GPU.
     private readonly RenderDevice? device;
     // Guards shaderSets, for a renderer that several threads share.
@@ -101,7 +102,7 @@ public sealed class Renderer : IDisposable
         {
             throw new ArgumentException($"a depth target can't be {width}x{height}");
         }
-        return new DepthTarget(this, width, height);
+        return DepthTarget.Create(this, width, height);
     }
 
     /// <summary>A sampler: how shaders filter a texture and address outside it. <paramref name="filter"/> is used throughout, between mip levels too: Linear blends the two nearest levels, and Nearest takes the nearer.</summary>
@@ -124,7 +125,7 @@ public sealed class Renderer : IDisposable
         CheckDefined(minify, nameof(minify));
         CheckDefined(mip, nameof(mip));
         CheckDefined(address, nameof(address));
-        return new Sampler(this, magnify, minify, mip, address);
+        return Sampler.Create(this, magnify, minify, mip, address);
     }
 
     /// <summary>A mesh: vertices laid out by `layout`, whose stride must be T's size, drawn as triangles by 16-bit indices.</summary>
@@ -161,7 +162,7 @@ public sealed class Renderer : IDisposable
         {
             throw new ArgumentException("the pass's depth target was made by a renderer with no GPU", nameof(depth));
         }
-        DrainReleases();
+        Entries.Drain();
         passOpen = true;
         return new Pass(this, encoder, target, format, clear, depth, modes);
     }
@@ -174,7 +175,7 @@ public sealed class Renderer : IDisposable
         {
             throw new InvalidOperationException("Pump runs between passes; end the open pass first");
         }
-        DrainReleases();
+        Entries.Drain();
     }
 
     /// <summary>Releases the shader sets with their pipelines and layouts, and everything queued for release. RHL objects still alive keep their GPU objects until the demesne tears down, which reports them as leaks.</summary>
@@ -197,16 +198,7 @@ public sealed class Renderer : IDisposable
             }
             shaderSets.Clear();
         }
-        DrainReleases();
-    }
-
-    // Called from finalizers as well as Dispose, so it only enqueues: GPU objects are released on the thread driving the renderer. Null for what has no GPU side (WithoutGpu).
-    internal void QueueRelease(IDisposable? gpuObject)
-    {
-        if (gpuObject != null)
-        {
-            releases.Enqueue(gpuObject);
-        }
+        Entries.Drain();
     }
 
     internal void PassEnded()
@@ -222,27 +214,11 @@ public sealed class Renderer : IDisposable
         }
     }
 
-    internal int ReleasesQueued
-    {
-        get
-        {
-            return releases.Count;
-        }
-    }
-
     private static void CheckDefined<T>(T value, string parameter) where T : struct, Enum
     {
         if (!Enum.IsDefined(value))
         {
             throw new ArgumentOutOfRangeException(parameter, value, $"not a {typeof(T).Name} value");
-        }
-    }
-
-    private void DrainReleases()
-    {
-        while (releases.TryDequeue(out IDisposable? gpuObject))
-        {
-            gpuObject.Dispose();
         }
     }
 }

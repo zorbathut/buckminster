@@ -14,16 +14,25 @@ public sealed class Material : IDisposable
     private readonly Dictionary<string, Texture> textures = new Dictionary<string, Texture>(StringComparer.Ordinal);
     private readonly Dictionary<string, Sampler> samplers = new Dictionary<string, Sampler>(StringComparer.Ordinal);
     // The GPU side of the material's current values, built at the first draw after a change; each change retires it, since draws already recorded may still read it.
-    private Snapshot? current;
+    private RenderBindGroup? current;
 
-    internal bool Released { get; private set; }
+    private readonly LoadedHandle loaded;
+
+    internal bool Released
+    {
+        get
+        {
+            return loaded.Released;
+        }
+    }
 
     /// <summary>The set the material's shaders come from.</summary>
     public ShaderSet ShaderSet { get; }
 
-    internal Material(Renderer renderer, ShaderSet shaderSet)
+    internal Material(Renderer renderer, LoadedHandle loaded, ShaderSet shaderSet)
     {
         this.renderer = renderer;
+        this.loaded = loaded;
         ShaderSet = shaderSet;
         parameters = new byte[shaderSet.MaterialParameters?.Size ?? 0];
     }
@@ -106,8 +115,8 @@ public sealed class Material : IDisposable
     {
         if (current != null)
         {
-            current.QueueRelease(renderer);
             current = null;
+            loaded.Replace();
         }
     }
 
@@ -134,7 +143,7 @@ public sealed class Material : IDisposable
         }
         if (current != null)
         {
-            return current.Group;
+            return current;
         }
         RenderBuffer? buffer = null;
         List<RenderBindGroupEntry> entries = new List<RenderBindGroupEntry>();
@@ -159,52 +168,17 @@ public sealed class Material : IDisposable
                     break;
             }
         }
+        // Owned before the group is made, so a refused one leaves nothing behind.
+        loaded.Replace(buffer);
         RenderBindGroup group = renderer.Device.CreateBindGroup(new RenderBindGroupDescriptor { Layout = ShaderSet.MaterialLayout, Entries = entries });
-        current = new Snapshot(buffer, group);
+        loaded.Attach(group);
+        current = group;
         return group;
     }
 
     /// <summary>Hands the material's GPU objects to its renderer for release.</summary>
     public void Dispose()
     {
-        Release();
-        GC.SuppressFinalize(this);
-    }
-
-    ~Material()
-    {
-        Release();
-    }
-
-    private void Release()
-    {
-        if (Released)
-        {
-            return;
-        }
-        Released = true;
-        Retire();
-    }
-
-    private sealed class Snapshot
-    {
-        private readonly RenderBuffer? buffer;
-
-        public RenderBindGroup Group { get; }
-
-        public Snapshot(RenderBuffer? buffer, RenderBindGroup group)
-        {
-            this.buffer = buffer;
-            Group = group;
-        }
-
-        public void QueueRelease(Renderer renderer)
-        {
-            renderer.QueueRelease(Group);
-            if (buffer != null)
-            {
-                renderer.QueueRelease(buffer);
-            }
-        }
+        loaded.Dispose();
     }
 }

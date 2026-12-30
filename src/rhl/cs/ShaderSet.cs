@@ -60,7 +60,7 @@ public sealed class ShaderSet
     public Material CreateMaterial()
     {
         Renderer.CheckUsable();
-        return new Material(Renderer, this);
+        return new Material(Renderer, Renderer.Entries.Own(), this);
     }
 
     private static RenderBindGroupLayoutEntry LayoutEntry(ShaderSetDocument.ResourceInfo resource, bool dynamicOffset)

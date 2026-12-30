@@ -6,41 +6,33 @@ namespace Buckminster.Rhl;
 /// <summary>How materials' shaders filter a texture and address outside it. Released by Dispose, or once collected (Renderer).</summary>
 public sealed class Sampler : IDisposable
 {
-    private readonly Renderer renderer;
-
     // Null without a GPU (Renderer.WithoutGpu).
     internal RenderSampler? GpuSampler { get; }
-    internal bool Released { get; private set; }
+    private readonly LoadedHandle loaded;
 
-    internal Sampler(Renderer renderer, RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address)
+    internal bool Released
     {
-        this.renderer = renderer;
-        if (!renderer.CanDraw)
+        get
         {
-            return;
+            return loaded.Released;
         }
-        GpuSampler = renderer.Device.CreateSampler(new RenderSamplerDescriptor { MagFilter = magnify, MinFilter = minify, MipmapFilter = mip, AddressModeU = address, AddressModeV = address });
+    }
+
+    private Sampler(LoadedHandle loaded, RenderSampler? gpuSampler)
+    {
+        this.loaded = loaded;
+        GpuSampler = gpuSampler;
+    }
+
+    internal static Sampler Create(Renderer renderer, RenderFilterMode magnify, RenderFilterMode minify, RenderMipmapFilterMode mip, RenderAddressMode address)
+    {
+        RenderSampler? sampler = renderer.CanDraw ? renderer.Device.CreateSampler(new RenderSamplerDescriptor { MagFilter = magnify, MinFilter = minify, MipmapFilter = mip, AddressModeU = address, AddressModeV = address }) : null;
+        return new Sampler(renderer.Entries.Own(sampler), sampler);
     }
 
     /// <summary>Hands the sampler's GPU object to its renderer for release.</summary>
     public void Dispose()
     {
-        Release();
-        GC.SuppressFinalize(this);
-    }
-
-    ~Sampler()
-    {
-        Release();
-    }
-
-    private void Release()
-    {
-        if (Released)
-        {
-            return;
-        }
-        Released = true;
-        renderer.QueueRelease(GpuSampler);
+        loaded.Dispose();
     }
 }

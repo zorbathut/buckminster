@@ -14,7 +14,17 @@ public sealed class Mesh : IDisposable
     internal RenderBuffer? Indices { get; }
     internal RenderIndexFormat IndexFormat { get; }
     internal uint IndexCount { get; }
-    internal bool Released { get; private set; }
+    // Null for a transient mesh, which its pass owns; `ended` is whether that one was disposed.
+    private readonly LoadedHandle? loaded;
+    private bool ended;
+
+    internal bool Released
+    {
+        get
+        {
+            return loaded?.Released ?? ended;
+        }
+    }
 
     // A transient mesh's pass, and where its data starts in that pass's arenas (bytes).
     internal Pass? TransientPass { get; }
@@ -26,9 +36,10 @@ public sealed class Mesh : IDisposable
     /// <summary>How the vertices are laid out.</summary>
     public VertexLayout Layout { get; }
 
-    private Mesh(Renderer renderer, RenderBuffer? vertices, RenderBuffer? indices, RenderIndexFormat indexFormat, uint indexCount, VertexLayout layout)
+    private Mesh(Renderer renderer, LoadedHandle loaded, RenderBuffer? vertices, RenderBuffer? indices, RenderIndexFormat indexFormat, uint indexCount, VertexLayout layout)
     {
         Renderer = renderer;
+        this.loaded = loaded;
         Vertices = vertices;
         Indices = indices;
         IndexFormat = indexFormat;
@@ -47,8 +58,6 @@ public sealed class Mesh : IDisposable
         IndexFormat = indexFormat;
         IndexCount = indexCount;
         Layout = layout;
-        // Its pass owns its data, so there is nothing for a finalizer to release.
-        GC.SuppressFinalize(this);
     }
 
     internal static Mesh Create<TVertex, TIndex>(Renderer renderer, ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices, RenderIndexFormat indexFormat) where TVertex : unmanaged where TIndex : unmanaged
@@ -56,7 +65,7 @@ public sealed class Mesh : IDisposable
         Check(vertices, layout, indices);
         if (!renderer.CanDraw)
         {
-            return new Mesh(renderer, null, null, indexFormat, (uint)indices.Length, layout);
+            return new Mesh(renderer, renderer.Entries.Own(), null, null, indexFormat, (uint)indices.Length, layout);
         }
         RenderBuffer vertexBuffer = Upload(renderer, vertices, RenderBufferUsage.Vertex);
         RenderBuffer indexBuffer;
@@ -69,7 +78,7 @@ public sealed class Mesh : IDisposable
             vertexBuffer.Destroy();
             throw;
         }
-        return new Mesh(renderer, vertexBuffer, indexBuffer, indexFormat, (uint)indices.Length, layout);
+        return new Mesh(renderer, renderer.Entries.Own(vertexBuffer, indexBuffer), vertexBuffer, indexBuffer, indexFormat, (uint)indices.Length, layout);
     }
 
     internal static Mesh CreateTransient<TVertex, TIndex>(Renderer renderer, Pass pass, ReadOnlySpan<TVertex> vertices, VertexLayout layout, ReadOnlySpan<TIndex> indices, RenderIndexFormat indexFormat, ulong vertexOffset, ulong indexOffset) where TVertex : unmanaged where TIndex : unmanaged
@@ -110,23 +119,11 @@ public sealed class Mesh : IDisposable
     /// <summary>Hands the mesh's buffers to its renderer for release.</summary>
     public void Dispose()
     {
-        Release();
-        GC.SuppressFinalize(this);
-    }
-
-    ~Mesh()
-    {
-        Release();
-    }
-
-    private void Release()
-    {
-        if (Released)
+        if (loaded == null)
         {
+            ended = true;
             return;
         }
-        Released = true;
-        Renderer.QueueRelease(Vertices);
-        Renderer.QueueRelease(Indices);
+        loaded.Dispose();
     }
 }

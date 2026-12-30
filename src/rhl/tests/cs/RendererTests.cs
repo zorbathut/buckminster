@@ -244,7 +244,7 @@ public class RendererTests
         {
             using Renderer renderer = new Renderer(context);
             Assert.Throws<ArgumentException>(() => renderer.CreateTexture<byte>(1, 1, RenderTextureFormat.Rgba8UnormSrgb, new byte[3], TextureContents.ColorPremultiplied));
-            Assert.That(renderer.ReleasesQueued, Is.EqualTo(2), "the refused texture and its view");
+            Assert.That(renderer.Entries.ReleasesQueued, Is.EqualTo(2), "the refused texture and its view");
         }
         await RenderTest.Settle(context, demesne);
     }
@@ -439,7 +439,7 @@ public class RendererTests
             Assert.That(Refused(Solid(5, 3, Red), Solid(3, 1, Red)), Does.Contain("levels[1]").And.Contain("3x1").And.Contain("2x1"));
             Assert.That(Refused(Solid(5, 3, Red), Solid(2, 1, Red), Solid(1, 0, Red)), Does.Contain("levels[2]").And.Contain("1x0").And.Contain("1x1"));
             Assert.That(Refused(Solid(5, 3, Red), Solid(2, 1, Red), Solid(1, 1, Red), Solid(1, 1, Red)), Does.Contain("at most 3").And.Contain("4 were given"));
-            Assert.That(renderer.ReleasesQueued, Is.EqualTo(0), "nothing was made, so nothing awaits release");
+            Assert.That(renderer.Entries.ReleasesQueued, Is.EqualTo(0), "nothing was made, so nothing awaits release");
         }
         await RenderTest.Settle(context, demesne);
     }
@@ -887,11 +887,11 @@ public class RendererTests
             {
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
-                return renderer.ReleasesQueued >= 2;
+                return renderer.Entries.ReleasesQueued >= 2;
             }, "the collected mesh's finalizer never queued its buffers");
-            Assert.That(renderer.ReleasesQueued, Is.EqualTo(2), "the collected mesh's vertex and index buffers");
+            Assert.That(renderer.Entries.ReleasesQueued, Is.EqualTo(2), "the collected mesh's vertex and index buffers");
             renderer.Pump();
-            Assert.That(renderer.ReleasesQueued, Is.EqualTo(0));
+            Assert.That(renderer.Entries.ReleasesQueued, Is.EqualTo(0));
         }
         await RenderTest.Settle(context, demesne);
     }

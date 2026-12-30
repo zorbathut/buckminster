@@ -1,0 +1,131 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
+
+namespace Buckminster.Rhl;
+
+/// <summary>What a renderer made and hasn't released: an entry for each RHL object, and the GPU objects of those disposed or collected, waiting for a moment no pass is open. Any thread may call in: finalizers have one of their own, and a renderer without a GPU is shared. GPU objects are only ever released by <see cref="Drain"/>, on the thread driving the renderer.</summary>
+internal sealed class LoadedEntries
+{
+    // Guards everything below, and what's in the entries. Nothing is called under it that takes another lock.
+    private readonly object gate = new object();
+    private readonly Dictionary<ulong, LoadedEntry> entries = new Dictionary<ulong, LoadedEntry>();
+    private readonly Queue<IDisposable> releases = new Queue<IDisposable>();
+    private ulong nextId = 1;
+
+    /// <summary>How many GPU objects wait to be released.</summary>
+    public int ReleasesQueued
+    {
+        get
+        {
+            lock (gate)
+            {
+                return releases.Count;
+            }
+        }
+    }
+
+    /// <summary>Takes over a new RHL object's GPU side (nulls, without a GPU, are left out) and gives the object its hold on it.</summary>
+    public LoadedHandle Own(params ReadOnlySpan<IDisposable?> gpu)
+    {
+        lock (gate)
+        {
+            LoadedEntry entry = new LoadedEntry(nextId++, Present(gpu));
+            entries.Add(entry.Id, entry);
+            return new LoadedHandle(this, entry);
+        }
+    }
+
+    /// <summary>Queues what the entry has on the GPU for release and gives it `gpu` instead.</summary>
+    public void Replace(LoadedEntry entry, ReadOnlySpan<IDisposable?> gpu)
+    {
+        lock (gate)
+        {
+            QueueRelease(entry);
+            entry.Gpu = Present(gpu);
+        }
+    }
+
+    /// <summary>Adds `gpu` to what the entry has on the GPU, released ahead of what was there.</summary>
+    public void Attach(LoadedEntry entry, IDisposable gpu)
+    {
+        lock (gate)
+        {
+            entry.Gpu = [gpu, .. entry.Gpu];
+        }
+    }
+
+    /// <summary>Queues the entry's GPU objects for release, once: a second call does nothing.</summary>
+    public void Release(LoadedEntry entry)
+    {
+        lock (gate)
+        {
+            if (entry.Released)
+            {
+                return;
+            }
+            entry.Released = true;
+            entries.Remove(entry.Id);
+            QueueRelease(entry);
+        }
+    }
+
+    /// <summary>Releases every GPU object waiting. Called on the thread driving the renderer, with no pass open.</summary>
+    public void Drain()
+    {
+        IDisposable[] waiting;
+        lock (gate)
+        {
+            waiting = releases.ToArray();
+            releases.Clear();
+        }
+        Every(waiting, static gpuObject => gpuObject.Dispose());
+    }
+
+    // Acts on every item even when some throw, then throws what they threw: releasing a GPU object calls the engine, which delivers waiting log records to a sink that may.
+    public static void Every<T>(IEnumerable<T> items, Action<T> act)
+    {
+        List<Exception>? thrown = null;
+        foreach (T item in items)
+        {
+            try
+            {
+                act(item);
+            }
+            catch (Exception exception)
+            {
+                (thrown ??= new List<Exception>()).Add(exception);
+            }
+        }
+        if (thrown != null)
+        {
+            if (thrown.Count > 1)
+            {
+                throw new AggregateException(thrown);
+            }
+            ExceptionDispatchInfo.Throw(thrown[0]);
+        }
+    }
+
+    private void QueueRelease(LoadedEntry entry)
+    {
+        foreach (IDisposable gpuObject in entry.Gpu)
+        {
+            releases.Enqueue(gpuObject);
+        }
+        entry.Gpu = [];
+    }
+
+    private static List<IDisposable> Present(ReadOnlySpan<IDisposable?> gpu)
+    {
+        List<IDisposable> present = new List<IDisposable>(gpu.Length);
+        foreach (IDisposable? gpuObject in gpu)
+        {
+            if (gpuObject != null)
+            {
+                present.Add(gpuObject);
+            }
+        }
+        return present;
+    }
+}
