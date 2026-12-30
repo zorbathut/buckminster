@@ -89,6 +89,8 @@ def apk_problems(tools: androidapp.Tools, apk: str, layout: projectgen.Layout, k
     badging = _run([aapt, "dump", "badging", apk])
     manifest = _run([aapt, "dump", "xmltree", apk, "--file", "AndroidManifest.xml"])
     resources = _run([aapt, "dump", "resources", apk])
+    backup = re.search(r"xml/backup_rules\n\s+\([^)]*\) \(file\) (\S+)", resources)
+    copied = [] if backup is None else re.findall(r"E: ([\w-]+) |A: \w+=\"([^\"]*)\"", _run([aapt, "dump", "xmltree", apk, "--file", backup[1]]))
     signed = _run([os.path.join(tools.jdk, "bin", "java"), "-jar", os.path.join(tools.build_tools, "lib", "apksigner.jar"), "verify", "--print-certs", apk])
     problems = [f"the APK's {what} isn't {expected!r}" for what, expected, found in (
         ("id, build and version", f"package: name='{app.id}' versionCode='{app.build}' versionName='{app.version}' ", badging),
@@ -100,6 +102,9 @@ def apk_problems(tools: androidapp.Tools, apk: str, layout: projectgen.Layout, k
         ("certificate", f"certificate SHA-256 digest: {key.certificate}\n", signed),
     ) if expected not in found]
     problems += [f"the APK asks for the permission {name}" for name in re.findall(r"uses-permission: name='([^']+)'", badging) if name != "android.permission.INTERNET"]
+    # Of each kind of copy Android makes, the saves and nothing else.
+    if [element or value for element, value in copied] != ["data-extraction-rules", *(part for kind in ("cloud-backup", "device-transfer") for part in (kind, "include", "file", "saves"))] or "dataExtractionRules" not in manifest:
+        problems.append(f"the APK has Android copy something else than its saves: {copied}")
     if "application-debuggable" in badging:
         problems.append("the APK is debuggable")
     orientation = re.search(r"screenOrientation\(0x0101001e\)=(\S+)", manifest)

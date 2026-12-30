@@ -392,10 +392,27 @@ def _android_manifest(app: appinfo.App) -> str:
         # Which .NET's workload gives a development app anyway, so a game that needs it would work until it shipped.
         "    <uses-permission android:name=\"android.permission.INTERNET\" />",
         # On large screens Android ignores the orientation of an app that isn't a game.
-        f"    <application android:appCategory=\"game\"{icon}>",
+        f"    <application android:appCategory=\"game\" android:dataExtractionRules=\"@xml/backup_rules\"{icon}>",
         f"        <activity android:name=\"buckminster.GameActivity\"{orientation} />",
         "    </application>",
         "</manifest>",
+        "",
+    ])
+
+
+def _android_backup_rules(path: str) -> str:
+    """What Android copies of the app's files, to the player's Google account and to a new phone: the one path below its files folder, and so nothing else. A kind of copy with no section of its own would take everything."""
+    include = f"        <include domain=\"file\" path=\"{path}\" />"
+    return "\n".join([
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+        "<data-extraction-rules>",
+        "    <cloud-backup>",
+        include,
+        "    </cloud-backup>",
+        "    <device-transfer>",
+        include,
+        "    </device-transfer>",
+        "</data-extraction-rules>",
         "",
     ])
 
@@ -745,6 +762,8 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         "        <AndroidNativeLibrary Include=\"$(BuckminsterAndroidNativeDir)*.so\" Abi=\"$(BuckminsterAndroidAbi)\" />",
         "        <AndroidAsset Include=\"$(BuckminsterAndroidAssetsDir)**\" Link=\"%(RecursiveDir)%(Filename)%(Extension)\" />",
         "        <AndroidManifestOverlay Include=\"manifest.xml\" />",
+        "        <AndroidResource Include=\"backup_rules.xml\" Link=\"Resources/xml/backup_rules.xml\" Condition=\"'$(BuckminsterExport)' == 'true'\" />",
+        "        <AndroidResource Include=\"backup_rules_development.xml\" Link=\"Resources/xml/backup_rules.xml\" Condition=\"'$(BuckminsterExport)' != 'true'\" />",
         *android_icon,
         f"        <ProjectReference Include=\"$(BuckminsterRoot){_msbuild_path(_HOST_ANDROID_APP_PROJECT)}\" />",
         *library_refs,
@@ -896,6 +915,10 @@ def plan(project_dir: str, engine_root: str) -> Layout:
         os.path.join("android", "Program.g.cs"): android_program,
         os.path.join("android", "icon.xml"): _ANDROID_ICON,
         os.path.join("android", "manifest.xml"): _android_manifest(project.app),
+        # Storage.SavesDirectory (src/host-android/cs/HostAndroid.cs).
+        os.path.join("android", "backup_rules.xml"): _android_backup_rules("saves"),
+        # A path that is never there: saves restored whenever a development app is installed again would be in the way.
+        os.path.join("android", "backup_rules_development.xml"): _android_backup_rules("nothing-in-development"),
         os.path.join("desktop", "Desktop.csproj"): desktop_project,
         os.path.join("desktop", "Program.g.cs"): program("Buckminster.Host.Desktop.HostDesktop"),
         os.path.join("ios", "Ios.csproj"): ios_project,

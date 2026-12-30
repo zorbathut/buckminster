@@ -2,7 +2,7 @@
 
 It builds <project-dir> as a release for <target> and writes it to <out-dir>: `game/`, the folder you upload (web) or zip up (desktop), and `symbols/`, its debug files (with keep, the default) and `export.json`, the record that ties them to the binaries.
 
-For Android, `game/` is one file: with android-bundle the app bundle that Google Play takes, with android-apk an APK that installs directly, for phones with Android 13 or later. Both need the project's `<app>` (its id, version, build and icon; ARCHITECTURE.md "Phone apps") and a key of your own, named by --keystore and --key-alias, whose password is asked for or comes from BUCKMINSTER_ANDROID_KEYSTORE_PASSWORD. Exporting for Android is incomplete, and good for very early prototypes only: a game has no folder of its own to save in yet, so don't publish one that saves."""
+For Android, `game/` is one file: with android-bundle the app bundle that Google Play takes, with android-apk an APK that installs directly, for phones with Android 13 or later. Both need the project's `<app>` (its id, version, build and icon; ARCHITECTURE.md "Phone apps") and a key of your own, named by --keystore and --key-alias, whose password is asked for or comes from BUCKMINSTER_ANDROID_KEYSTORE_PASSWORD. Exporting for Android is incomplete, and good for very early prototypes only: a game's content is unpacked as it first starts, so it takes its space twice, and none has been published this way yet."""
 
 import os
 import sys

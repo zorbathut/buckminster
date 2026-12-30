@@ -17,6 +17,12 @@ public interface IAndroidApp
     /// <summary>A private folder of the app's that Android leaves out of the backups it makes of apps.</summary>
     string UnbackedDirectory { get; }
 
+    /// <summary>A private folder of the app's whose files Android backs up as the app's rules say (tools/lib/projectgen.py).</summary>
+    string FilesDirectory { get; }
+
+    /// <summary>A private folder of the app's that Android empties when the device runs short of space, and the user may at any time.</summary>
+    string CacheDirectory { get; }
+
     /// <summary>Opens a file the app's package carries, or null when it has none of the name.</summary>
     Stream? OpenPackaged(string name);
 

@@ -501,15 +501,25 @@ class Plan(unittest.TestCase):
             self.assertEqual({tag: development[tag] for tag in ("ApplicationId", "ApplicationTitle", "ApplicationVersion", "ApplicationDisplayVersion")}, {"ApplicationId": projectgen.app_id(layout.executable), "ApplicationTitle": "Test Game (dev)", "ApplicationVersion": "7", "ApplicationDisplayVersion": "1.2.0"})
             # What an export makes of the same files.
             self.assertEqual((exported["ApplicationId"], exported["ApplicationTitle"]), ("com.mystudio.mygame", "Test Game"))
-            self.assertEqual({item.get("Link") for item in android.iter("AndroidResource")}, {"Resources/mipmap-anydpi/icon.xml", "Resources/drawable-nodpi/icon_foreground.png", "Resources/drawable-nodpi/icon_background.png"})
+            self.assertEqual({item.get("Link") for item in android.iter("AndroidResource")}, {"Resources/xml/backup_rules.xml", "Resources/mipmap-anydpi/icon.xml", "Resources/drawable-nodpi/icon_foreground.png", "Resources/drawable-nodpi/icon_background.png"})
             projectgen.write(layout)
             for item in android.iter("AndroidResource"):
                 self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(layout.android_project), item.get("Include", ""))))
+            # Android copies a game's saves and nothing else, and nothing of a development app.
+            copied: dict[str | None, set[str | None]] = {}
+            for item in android.iter("AndroidResource"):
+                if item.get("Link") == "Resources/xml/backup_rules.xml":
+                    rules = ElementTree.fromstring(layout.files[os.path.join("android", item.get("Include", ""))])
+                    self.assertEqual([mode.tag for mode in rules], ["cloud-backup", "device-transfer"])
+                    copied[item.get("Condition")] = {include.get("path") for mode in rules for include in mode}
+            self.assertEqual(copied["'$(BuckminsterExport)' == 'true'"], {"saves"})
+            self.assertNotIn("saves", copied["'$(BuckminsterExport)' != 'true'"])
             manifest = ElementTree.fromstring(layout.files[os.path.join("android", "manifest.xml")])
             application, activity = manifest.find("application"), manifest.find("application/activity")
             assert application is not None and activity is not None
             android_attribute = "{http://schemas.android.com/apk/res/android}"
             self.assertEqual(application.get(android_attribute + "icon"), "@mipmap/icon")
+            self.assertEqual(application.get(android_attribute + "dataExtractionRules"), "@xml/backup_rules")
             self.assertEqual(activity.get(android_attribute + "screenOrientation"), "sensorLandscape")
 
     def test_an_older_image_put_back_as_the_icon_is_new_to_the_build(self) -> None:
@@ -555,7 +565,7 @@ class Plan(unittest.TestCase):
     def test_a_project_without_an_app_group_leaves_the_icon_and_the_orientation_to_android(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             layout = projectgen.plan(self._project(directory, _ANY_PACKAGES, library=False), _engine(directory))
-            self.assertNotIn("AndroidResource", layout.files[os.path.join("android", "Android.csproj")])
+            self.assertNotIn("mipmap", layout.files[os.path.join("android", "Android.csproj")])
             for attribute in ("android:icon", "screenOrientation"):
                 self.assertNotIn(attribute, layout.files[os.path.join("android", "manifest.xml")])
 

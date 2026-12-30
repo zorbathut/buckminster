@@ -66,6 +66,11 @@ public static class HostAndroid
 /// What the Android host needs of the app it runs in, which Android's own framework answers (src/host-android-app). Called on the engine's thread, but for an End that comes before there is one. It may never wait for Android's UI thread, since that one waits for it: what has to happen there is posted.
 public interface IAndroidApp
 {
+    /// A private folder of the app's that Android empties when the device runs short of space, and the user may at any time.
+    string CacheDirectory { get; }
+
+    /// A private folder of the app's whose files Android backs up as the app's rules say (tools/lib/projectgen.py).
+    string FilesDirectory { get; }
     string ProjectName { get; }
 
     /// A private folder of the app's that Android leaves out of the backups it makes of apps.

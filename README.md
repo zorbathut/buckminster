@@ -74,7 +74,7 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 | `web-release` | Linux, Windows, macOS | Browser, interpreted .NET; a folder of static files to upload |
 | `web-release-aot` | Linux, Windows, macOS | Browser, .NET compiled ahead of time to wasm: bigger download, faster game code |
 | `web-release-aot-threads` | Linux, Windows, macOS | Browser, AOT with threads; the host must send cross-origin isolation headers, which the export prints |
-| `android-bundle` | Linux, x64 | Phones with Android 13 or newer, as the app bundle Google Play takes. **Incomplete, for very early prototypes only:** a game has no folder of its own to save in yet, so don't publish one that saves |
+| `android-bundle` | Linux, x64 | Phones with Android 13 or newer, as the app bundle Google Play takes. **Incomplete, for very early prototypes only:** a game's content takes its space twice, and none has been published this way yet |
 | `android-apk` | Linux, x64 | The same as an APK, which installs directly. Just as incomplete |
 
 ## Getting started

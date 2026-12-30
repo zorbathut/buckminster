@@ -33,6 +33,16 @@ public abstract class GameApplication : Application, IAndroidApp
         get { return NoBackupFilesDir!.AbsolutePath; }
     }
 
+    string IAndroidApp.FilesDirectory
+    {
+        get { return FilesDir!.AbsolutePath; }
+    }
+
+    string IAndroidApp.CacheDirectory
+    {
+        get { return CacheDir!.AbsolutePath; }
+    }
+
     Stream? IAndroidApp.OpenPackaged(string name)
     {
         try

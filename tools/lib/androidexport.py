@@ -24,7 +24,7 @@ _STORE_VERSION = 3
 # Google Play takes about 200 MB for the part of a game that every player downloads.
 _NEAR_PLAY_LIMIT = 150_000_000
 
-INCOMPLETE = "Android exports are incomplete, and good for very early prototypes only: a game has no folder of its own to save in yet, Android backs up whatever it saves to the player's Google account, and where saves go will change, so don't publish a game that saves."
+INCOMPLETE = "Android exports are incomplete, and good for very early prototypes only: a game's content is unpacked as it first starts, so it takes its space twice, and no game made this way has been published yet."
 
 
 class Format(enum.Enum):

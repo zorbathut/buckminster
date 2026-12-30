@@ -48,6 +48,8 @@ public static class HostAndroid
             if (!started)
             {
                 PrepareContent(app);
+                // "saves" is the one folder the app's backup rules name (tools/lib/projectgen.py).
+                HostStorage.SetDirectories(Path.Combine(app.FilesDirectory, "saves"), Path.Combine(app.UnbackedDirectory, "device"), Path.Combine(app.CacheDirectory, "game"));
                 HostBoot.Start(app.ProjectName, app.CreateUsergame(), app.CreateModules(), headless ? new HostHeadlessPlatform() : new HostAndroidPlatform(app));
                 started = true;
             }
