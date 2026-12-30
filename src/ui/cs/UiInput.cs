@@ -937,7 +937,7 @@ public sealed partial class UiInput
         Rect2F childClip = node.ClipsDescendants ? Intersect(clip, edges) : clip;
         if (Inside(childClip, position))
         {
-            IReadOnlyList<UiNode> children = node.ChildrenInPaintOrder;
+            NodeChildren<UiNode> children = node.ChildrenInPaintOrder;
             for (int index = children.Count - 1; index >= 0; index--)
             {
                 UiNode? target = HitNode(children[index], position, childClip);

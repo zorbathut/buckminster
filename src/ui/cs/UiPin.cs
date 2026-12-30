@@ -300,10 +300,9 @@ public class UiPin : UiNode
         return string.Join(" -> ", names);
     }
 
-    // Refuses pins that target anything but node's parent or a sibling, and pins that would close a cycle.
-    private static void Validate(UiNode node, ParamsPin parameters)
+    // Refuses pins of `node`, a child or about to be one, that target anything but this container or a sibling, and pins that would close a cycle.
+    private void Validate(UiNode node, ParamsPin parameters)
     {
-        UiNode parent = node.Parent!;
         foreach (Axis axis in new[] { Axis.Horizontal, Axis.Vertical })
         {
             foreach (Pin pin in parameters.On(axis))
@@ -312,7 +311,7 @@ public class UiPin : UiNode
                 {
                     continue;
                 }
-                if (pin.Target == node || pin.Target.Parent != parent)
+                if (pin.Target == node || pin.Target.Parent != this)
                 {
                     throw new InvalidOperationException($"UI layout: node {node.Id} pins to node {pin.Target.Id}, which isn't its sibling; pins target the parent (null) or a sibling.");
                 }

@@ -74,7 +74,7 @@ public class UiNodeValueTests
 public class UiTreeTests
 {
     [Test]
-    public void InsertMoveAndRemove_ReorderLayout()
+    public void InsertReorderAndRemove_ReorderLayout()
     {
         UiRoot root = UiTest.Root(300, 100);
         UiNode row = UiTest.Layer(root, Axis.Horizontal);
@@ -84,14 +84,14 @@ public class UiTreeTests
         row.Insert(Slot.Children, 0, c);
         root.UpdateLayout();
         Assert.That(a.Bounds.Min.X, Is.EqualTo(30));
-        row.Move(c, 2);
+        row.Reorder(c, 2);
         root.UpdateLayout();
         Assert.That(c.Bounds.Min.X, Is.EqualTo(30));
         row.Remove(a);
         root.UpdateLayout();
         Assert.That(a.IsPlaced, Is.False);
         Assert.That(b.Bounds.Min.X, Is.EqualTo(0));
-        Assert.That(row.Children, Is.EqualTo(new[] { b, c }));
+        Assert.That(row.AllChildren, Is.EqualTo(new[] { b, c }));
     }
 
     [Test]
@@ -193,7 +193,7 @@ public class UiJoinTests
         box.Add(bad);
         Assert.That(() => page.Add(box), Throws.ArgumentException.With.Message.Contains("Nowhere Sans"));
         Assert.That(() => root.Join(box), Throws.ArgumentException.With.Message.Contains("Nowhere Sans"));
-        Assert.That((box.Parent, box.Root, sound.Root, page.Children.Count), Is.EqualTo(((UiNode?)null, (UiRoot?)null, (UiRoot?)null, 0)));
+        Assert.That((box.Parent, box.Root, sound.Root, page.AllChildren.Count), Is.EqualTo(((UiNode?)null, (UiRoot?)null, (UiRoot?)null, 0)));
         bad.TextStyle = null;
         page.Add(box);
         Assert.That(sound.Root, Is.SameAs(root));
@@ -233,12 +233,16 @@ public class UiJoinTests
         NodeId id = node.Id;
         root.Join(node);
         Assert.That(node.Id, Is.EqualTo(id), "joining its own root again does nothing");
-        UiNode holder = new UiStack(Axis.Vertical);
-        holder.Add(node);
+        UiStack holder = new UiStack(Axis.Vertical);
+        UiStack within = new UiStack(Axis.Vertical);
+        holder.Add(within);
+        within.Add(node);
+        Assert.That((within.Root, holder.Root), Is.EqualTo(((UiRoot?)root, (UiRoot?)root)), "taking in a node of a root joins the whole subtree to it");
         Assert.That(() => other.Join(holder), Throws.InvalidOperationException.With.Message.Contains("another UiRoot"));
-        Assert.That(holder.Root, Is.SameAs(root), "taking in a node of a root joins the whole subtree to it");
-        Assert.That(() => UiTest.Layer(other, Axis.Vertical).Add(holder), Throws.InvalidOperationException);
-        holder.Remove(node);
+        UiStack elsewhere = new UiStack(Axis.Vertical);
+        other.Join(elsewhere);
+        Assert.That(() => elsewhere.Add(holder), Throws.InvalidOperationException.With.Message.Contains("another UiRoot"));
+        within.Remove(node);
         Assert.That(node.Root, Is.SameAs(root), "a removed node keeps its root");
     }
 

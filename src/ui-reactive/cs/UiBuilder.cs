@@ -571,23 +571,23 @@ public sealed partial class UiBuilder
     // The one slot of node's, which what's built inside goes into: a node opened at site, or a layer's root.
     private static Slot OnlySlot(UiNode node, UiSite? site)
     {
-        IReadOnlyList<Slot> slots = node.Slots;
+        IReadOnlyList<SlotDeclaration> slots = node.Slots;
         if (slots.Count != 1)
         {
             throw new InvalidOperationException($"UI reactive: node {node.Id} ({(site == null ? "a layer's root" : $"opened at {site}")}) is built into, so it must have one slot, but a {node.GetType().Name} has {slots.Count}. Use a kind with one slot, or build it with a widget that opens each slot by name (UiWidget.Open(enclosing, into, slot)).");
         }
-        return slots[0];
+        return slots[0].Slot;
     }
 
     // The slot of into named as `slot` is, which says whether it holds a list; refused here, rather than when the run reconciles, if it has none.
     private static Slot DeclaredSlot(UiNode into, Slot slot)
     {
-        IReadOnlyList<Slot> slots = into.Slots;
+        IReadOnlyList<SlotDeclaration> slots = into.Slots;
         for (int i = 0; i < slots.Count; i++)
         {
-            if (slots[i] == slot)
+            if (slots[i].Slot == slot)
             {
-                return slots[i];
+                return slots[i].Slot;
             }
         }
         throw new InvalidOperationException($"UI reactive: node {into.Id}, a {into.GetType().Name}, has no {slot.Name} slot.");

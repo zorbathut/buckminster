@@ -24,7 +24,7 @@ public class UiNodeSlotTests
         Assert.Throws<InvalidOperationException>(() => box.Add(second));
         Assert.Throws<InvalidOperationException>(() => box.Insert(Slot.Content, 0, second));
         Assert.That(second.Parent, Is.Null);
-        Assert.That(box.Children, Is.EqualTo(new[] { first }));
+        Assert.That(box.AllChildren, Is.EqualTo(new[] { first }));
     }
 
     [Test]
@@ -46,7 +46,7 @@ public class UiNodeSlotTests
         UiNode child = Box(root, 10);
         Assert.Throws<InvalidOperationException>(() => row.Add(child));
         Assert.Throws<InvalidOperationException>(() => row.Add(Slot.Children, child));
-        Assert.Throws<InvalidOperationException>(() => row.ChildrenIn(Slot.Children));
+        Assert.Throws<InvalidOperationException>(() => row.Children(Slot.Children));
         Assert.That(child.Parent, Is.Null);
     }
 
@@ -61,17 +61,17 @@ public class UiNodeSlotTests
         row.Add(UiTwoSlots.Rest, a);
         row.Add(UiTwoSlots.Rest, b);
         row.Add(UiTwoSlots.Lead, lead);
-        Assert.That(row.Children, Is.EqualTo(new[] { lead, a, b }));
-        Assert.That(row.ChildrenIn(UiTwoSlots.Rest), Is.EqualTo(new[] { a, b }));
-        Assert.That(row.ChildrenIn(UiTwoSlots.Lead), Is.EqualTo(new[] { lead }));
+        Assert.That(row.AllChildren, Is.EqualTo(new[] { lead, a, b }));
+        Assert.That(row.Children(UiTwoSlots.Rest), Is.EqualTo(new[] { a, b }));
+        Assert.That(row.Children(UiTwoSlots.Lead), Is.EqualTo(new[] { lead }));
         Assert.That(lead.ParentSlot, Is.SameAs(UiTwoSlots.Lead));
         Assert.That(a.ParentSlot, Is.SameAs(UiTwoSlots.Rest));
         row.Remove(lead);
         Assert.That(lead.ParentSlot, Is.Null);
-        Assert.That(row.Children, Is.EqualTo(new[] { a, b }));
+        Assert.That(row.AllChildren, Is.EqualTo(new[] { a, b }));
         row.Add(UiTwoSlots.Lead, lead);
         row.Remove(a);
-        Assert.That(row.Children, Is.EqualTo(new[] { lead, b }));
+        Assert.That(row.AllChildren, Is.EqualTo(new[] { lead, b }));
     }
 
     [Test]
@@ -91,7 +91,7 @@ public class UiNodeSlotTests
     }
 
     [Test]
-    public void InsertAndMove_IndexWithinTheirSlot()
+    public void InsertAndReorder_IndexWithinTheirSlot()
     {
         UiRoot root = UiTest.Root(200, 100);
         UiTwoSlots row = UiTest.Leaf(root, new UiTwoSlots());
@@ -103,10 +103,10 @@ public class UiNodeSlotTests
         row.Add(UiTwoSlots.Rest, a);
         row.Add(UiTwoSlots.Rest, b);
         row.Insert(UiTwoSlots.Rest, 0, c);
-        Assert.That(row.Children, Is.EqualTo(new[] { lead, c, a, b }));
-        row.Move(b, 0);
-        Assert.That(row.Children, Is.EqualTo(new[] { lead, b, c, a }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => row.Move(b, 3));
+        Assert.That(row.AllChildren, Is.EqualTo(new[] { lead, c, a, b }));
+        row.Reorder(b, 0);
+        Assert.That(row.AllChildren, Is.EqualTo(new[] { lead, b, c, a }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => row.Reorder(b, 3));
         Assert.Throws<ArgumentOutOfRangeException>(() => row.Insert(UiTwoSlots.Rest, 4, Box(root, 10)));
     }
 
@@ -149,7 +149,7 @@ public class UiNodeSlotTests
             }
         };
         root.UpdateLayout();
-        Assert.That(probe.ChildrenIn(Slot.Children), Is.EqualTo(new[] { authored, realized }));
+        Assert.That(probe.Children(Slot.Children), Is.EqualTo(new[] { authored, realized }));
         Assert.That(realized.IsRealized, Is.True);
         Assert.That(realized.ParentSlot, Is.SameAs(Slot.Children));
         Assert.Throws<InvalidOperationException>(() => probe.Remove(realized));

@@ -87,7 +87,7 @@ public class UiPinTests
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("give it a Fixed or Grow width"));
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("give it a Fixed or Grow height"));
         root.UpdateLayout();
-        Assert.That(pins.Children[0].IsPlaced, Is.False);
+        Assert.That(pins.AllChildren[0].IsPlaced, Is.False);
     }
 }
 

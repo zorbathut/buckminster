@@ -369,9 +369,9 @@ internal class RxSplitNode : UiNode
     protected override Extent MeasureWidth(MeasureContext context)
     {
         float natural = 0;
-        foreach (Slot slot in Slots)
+        foreach (SlotDeclaration slot in Slots)
         {
-            LayoutChildren children = context.Children(slot);
+            LayoutChildren children = context.Children(slot.Slot);
             if (children.Count > 0)
             {
                 natural += children[0].MeasureWidth().Natural;
@@ -388,9 +388,9 @@ internal class RxSplitNode : UiNode
     protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         float inline = 0;
-        foreach (Slot slot in Slots)
+        foreach (SlotDeclaration slot in Slots)
         {
-            LayoutChildren children = context.Children(slot);
+            LayoutChildren children = context.Children(slot.Slot);
             if (children.Count > 0)
             {
                 float width = children[0].MeasureWidth().Natural;

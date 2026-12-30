@@ -828,7 +828,7 @@ public class UiInputWheelTests : UiInputFixture
         scroll.Offset.Value = 0;
         rig.Layout();
         Assert.That(scroll.Offset.Value, Is.EqualTo(30));
-        Assert.That(viewport.Children[0].Bounds.Min.Y, Is.EqualTo(-30));
+        Assert.That(viewport.AllChildren[0].Bounds.Min.Y, Is.EqualTo(-30));
     }
 
     [Test]

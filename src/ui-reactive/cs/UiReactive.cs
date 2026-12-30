@@ -299,7 +299,7 @@ public sealed class UiReactive : IDisposable
     {
         UiNode parent = frame.Parent;
         Slot slot = frame.Slot;
-        IReadOnlyList<UiNode> current = parent.ChildrenIn(slot);
+        NodeChildren<UiNode> current = parent.Children(slot);
         int at = 0;
         foreach (UiNode child in frame.Children)
         {
@@ -310,7 +310,7 @@ public sealed class UiReactive : IDisposable
             }
             if (child.Parent == parent && child.ParentSlot == slot)
             {
-                parent.Move(child, at);
+                parent.Reorder(child, at);
             }
             else
             {

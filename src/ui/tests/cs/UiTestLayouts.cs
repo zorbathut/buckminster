@@ -530,9 +530,9 @@ internal class UiTwoSlots : UiNode
     protected override Extent MeasureWidth(MeasureContext context)
     {
         float natural = 0;
-        foreach (Slot slot in Slots)
+        foreach (SlotDeclaration slot in Slots)
         {
-            LayoutChildren children = context.Children(slot);
+            LayoutChildren children = context.Children(slot.Slot);
             for (int i = 0; i < children.Count; i++)
             {
                 natural += children[i].MeasureWidth().Natural;
@@ -549,9 +549,9 @@ internal class UiTwoSlots : UiNode
     protected override void Arrange(ArrangeContext context, Vector2F size)
     {
         float inline = 0;
-        foreach (Slot slot in Slots)
+        foreach (SlotDeclaration slot in Slots)
         {
-            LayoutChildren children = context.Children(slot);
+            LayoutChildren children = context.Children(slot.Slot);
             for (int i = 0; i < children.Count; i++)
             {
                 float width = children[i].MeasureWidth().Natural;

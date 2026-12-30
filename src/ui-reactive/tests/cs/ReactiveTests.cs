@@ -46,7 +46,7 @@ public class UiReactiveTests
 
     private static List<string> Labels(UiNode parent)
     {
-        return parent.Children.Where(child => child is UiLabel).Select(TextOf).ToList();
+        return parent.AllChildren.Where(child => child is UiLabel).Select(TextOf).ToList();
     }
 
     // ---------- Re-running
@@ -176,7 +176,7 @@ public class UiReactiveTests
         });
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("Nowhere Sans"));
         rig.Frame();
-        string[] texts = rig.Main.Root.Children.Where(node => node is UiLabel).Select(TextOf).ToArray();
+        string[] texts = rig.Main.Root.AllChildren.Where(node => node is UiLabel).Select(TextOf).ToArray();
         Assert.That((texts[0], texts[^1]), Is.EqualTo(("before", "after")));
     }
 
@@ -223,7 +223,7 @@ public class UiReactiveTests
     private static List<UiNode> Subtree(UiNode node)
     {
         List<UiNode> nodes = new List<UiNode> { node };
-        foreach (UiNode child in node.Children)
+        foreach (UiNode child in node.AllChildren)
         {
             nodes.AddRange(Subtree(child));
         }
@@ -285,15 +285,15 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Dictionary<string, UiNode> rows = rig.Main.Root.Children.ToDictionary(TextOf);
+        Dictionary<string, UiNode> rows = rig.Main.Root.AllChildren.ToDictionary(TextOf);
 
         model.Items = [3, 1, 2];
         rig.Rerun();
-        Assert.That(rig.Main.Root.Children, Is.EqualTo(new[] { rows["row 3"], rows["row 1"], rows["row 2"] }));
+        Assert.That(rig.Main.Root.AllChildren, Is.EqualTo(new[] { rows["row 3"], rows["row 1"], rows["row 2"] }));
 
         model.Items = [3, 2];
         rig.Rerun();
-        Assert.That(rig.Main.Root.Children, Is.EqualTo(new[] { rows["row 3"], rows["row 2"] }));
+        Assert.That(rig.Main.Root.AllChildren, Is.EqualTo(new[] { rows["row 3"], rows["row 2"] }));
         Assert.That(rows["row 1"].Parent, Is.Null);
     }
 
@@ -531,7 +531,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UiNode dropped = rig.Main.Root.Children.Single();
+        UiNode dropped = rig.Main.Root.AllChildren.Single();
         model.Flag = true;
         model.Throw = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
@@ -722,7 +722,7 @@ public class UiReactiveTests
         });
         rig.Frame();
         rig.Dispose();
-        Assert.That(rig.Main.Root.Children, Is.Empty);
+        Assert.That(rig.Main.Root.AllChildren, Is.Empty);
         Assert.That(rig.Popups.Popups, Is.Empty);
         Assert.That(rig.Root.Rebuild == null, Is.True);
     }
@@ -751,7 +751,7 @@ public class UiReactiveTests
         });
         rig.Root.Update();
         Assert.That(wide!.Value, Is.True);
-        UiNode label = rig.Main.Root.Children[0].Children.Single();
+        UiNode label = rig.Main.Root.AllChildren[0].AllChildren.Single();
         Assert.That(TextOf(label), Is.EqualTo("wide"));
         Assert.That(label.IsPlaced, Is.True, "built and laid out within the one Update");
         Assert.That(rig.Runs, Is.EqualTo(3), "the observer heard the stack grow, and asked for a run that changed nothing");
@@ -994,7 +994,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UiNode label = rig.Main.Root.Children.Single();
+        UiNode label = rig.Main.Root.AllChildren.Single();
         Assert.That(label.Style, Is.SameAs(RxLook));
 
         model.Throw = true;
@@ -1126,7 +1126,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UiNode label = rig.Main.Root.Children.Single();
+        UiNode label = rig.Main.Root.AllChildren.Single();
         Assert.That(label.Style, Is.SameAs(RxLook));
 
         model.Throw = true;
@@ -1197,7 +1197,7 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        label = rig.Main.Root.Children.Single();
+        label = rig.Main.Root.AllChildren.Single();
         model.Flag = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("maximum must be non-negative"));
         rig.Rerun();
@@ -1267,7 +1267,7 @@ public class UiReactiveTests
         rig.Frame();
         UiNode first = gauge!;
         RxGaugeState state = seen[0];
-        Assert.That(rig.Main.Root.Children, Has.Count.EqualTo(2), "two gauges side by side are two places");
+        Assert.That(rig.Main.Root.AllChildren, Has.Count.EqualTo(2), "two gauges side by side are two places");
         Assert.That(state.Slider.Value.Value, Is.EqualTo(0.5));
         Assert.That(first.Width, Is.EqualTo(SizeSpec.Fixed(90)));
 
@@ -1407,18 +1407,18 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UiNode title = frame!.Children[0];
-        UiNode body = frame.Children[1];
-        UiNode a = body.Children[0];
-        Assert.That(frame.Children, Has.Count.EqualTo(3));
+        UiNode title = frame!.AllChildren[0];
+        UiNode body = frame.AllChildren[1];
+        UiNode a = body.AllChildren[0];
+        Assert.That(frame.AllChildren, Has.Count.EqualTo(3));
         Assert.That(TextOf(title), Is.EqualTo("title"));
         Assert.That(Labels(body), Is.EqualTo(new[] { "a", "b" }));
         Assert.That(frame.Width, Is.EqualTo(SizeSpec.Fixed(150)));
         model.Flag = false;
         rig.Rerun();
-        Assert.That(frame.Children.Take(2), Is.EqualTo(new[] { title, body }));
+        Assert.That(frame.AllChildren.Take(2), Is.EqualTo(new[] { title, body }));
         Assert.That(TextOf(title), Is.EqualTo("renamed"));
-        Assert.That(body.Children, Is.EqualTo(new[] { a }));
+        Assert.That(body.AllChildren, Is.EqualTo(new[] { a }));
     }
 
     [Test]
@@ -1453,15 +1453,15 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        Assert.That(split!.ChildrenIn(RxSplitNode.Start).Select(TextOf), Is.EqualTo(new[] { "start" }));
-        Assert.That(split.ChildrenIn(RxSplitNode.End).Select(TextOf), Is.EqualTo(new[] { "end" }));
-        UiNode start = split.Children[0];
+        Assert.That(split!.Children(RxSplitNode.Start).Select(TextOf), Is.EqualTo(new[] { "start" }));
+        Assert.That(split.Children(RxSplitNode.End).Select(TextOf), Is.EqualTo(new[] { "end" }));
+        UiNode start = split.AllChildren[0];
         model.Count = 1;
         rig.Rerun();
-        Assert.That(split.Children, Is.EqualTo(new[] { start }));
+        Assert.That(split.AllChildren, Is.EqualTo(new[] { start }));
         model.Count = 0;
         rig.Rerun();
-        Assert.That(split.Children, Is.Empty);
+        Assert.That(split.AllChildren, Is.Empty);
     }
 
     [Test]
@@ -1517,12 +1517,12 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UiNode body = frame!.Children[1];
-        UiNode aside = frame.Children[2];
+        UiNode body = frame!.AllChildren[1];
+        UiNode aside = frame.AllChildren[2];
         Assert.That(Labels(body), Is.EqualTo(new[] { "a" }));
         model.Flag = true;
         rig.Rerun();
-        Assert.That(body.Children, Is.Empty);
+        Assert.That(body.AllChildren, Is.Empty);
         Assert.That(Labels(aside), Is.EqualTo(new[] { "a" }));
     }
 
@@ -1554,13 +1554,13 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        split = rig.Main.Root.Children[0];
-        UiNode start = split.ChildrenIn(RxSplitNode.Start)[0];
-        UiNode end = split.ChildrenIn(RxSplitNode.End)[0];
+        split = rig.Main.Root.AllChildren[0];
+        UiNode start = split.Children(RxSplitNode.Start)[0];
+        UiNode end = split.Children(RxSplitNode.End)[0];
         model.Throw = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("boom"));
         rig.Rerun();
-        Assert.That(split.Children, Is.EqualTo(new[] { start, end }));
+        Assert.That(split.AllChildren, Is.EqualTo(new[] { start, end }));
     }
 
     [Test]
@@ -1590,7 +1590,7 @@ public class UiReactiveTests
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains($"node {foreign.Id}") && record.Message.Contains("didn't make it"));
         rig.Rerun();
         rig.Rerun();
-        Assert.That(box.Children, Is.EqualTo(new[] { foreign }));
+        Assert.That(box.AllChildren, Is.EqualTo(new[] { foreign }));
         Assert.That(Labels(rig.Main.Root), Is.EqualTo(new[] { "after, again" }));
     }
 
@@ -1612,7 +1612,7 @@ public class UiReactiveTests
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("left out") && record.Message.Contains(nameof(ParamsGrid)));
         rig.Frame();
         rig.Rerun();
-        UiNode stack = rig.Main.Root.Children[0];
+        UiNode stack = rig.Main.Root.AllChildren[0];
         Assert.That(Labels(stack), Is.EqualTo(new[] { "kept" }));
         Assert.That(Labels(rig.Main.Root), Is.EqualTo(new[] { "after" }));
     }
@@ -1649,7 +1649,7 @@ public class UiReactiveTests
         rig.Rerun();
         Assert.That(made, Is.Not.SameAs(label));
         Assert.That(label.Parent, Is.Null);
-        Assert.That(rig.Main.Root.Children.Single(), Is.SameAs(made));
+        Assert.That(rig.Main.Root.AllChildren.Single(), Is.SameAs(made));
     }
 
     [Test]
@@ -1667,15 +1667,15 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UiNode kept = rig.Main.Root.Children.Single();
+        UiNode kept = rig.Main.Root.AllChildren.Single();
         model.Flag = true;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("broken create"));
         rig.Rerun();
-        Assert.That(rig.Main.Root.Children.Single(), Is.SameAs(kept), "the failing component keeps what was there");
+        Assert.That(rig.Main.Root.AllChildren.Single(), Is.SameAs(kept), "the failing component keeps what was there");
 
         model.Flag = false;
         rig.Rerun();
-        Assert.That(rig.Main.Root.Children.Single(), Is.SameAs(kept), "and the place still holds it");
+        Assert.That(rig.Main.Root.AllChildren.Single(), Is.SameAs(kept), "and the place still holds it");
     }
 
     [Test]
@@ -1701,7 +1701,7 @@ public class UiReactiveTests
         rig.Rerun();
         Assert.That(seen[0], Is.SameAs(state), "the next run finds the widget it made");
         Assert.That(state.Slider.Value.Value, Is.EqualTo(0.3));
-        Assert.That(rig.Main.Root.Children, Has.Count.EqualTo(1));
+        Assert.That(rig.Main.Root.AllChildren, Has.Count.EqualTo(1));
     }
 
     [Test]
@@ -1764,7 +1764,7 @@ public class UiReactiveTests
         model.Count = 1;
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("gauge dispose"));
         rig.Rerun();
-        Assert.That(TextOf(rig.Main.Root.Children.Single()), Is.EqualTo("count 1"));
+        Assert.That(TextOf(rig.Main.Root.AllChildren.Single()), Is.EqualTo("count 1"));
         Assert.That(seen[0].Disposals, Is.EqualTo(1));
     }
 
@@ -1878,7 +1878,7 @@ public class UiReactiveTests
         });
         scope.Expect(LogLevel.Error, record => record.Category == "ui" && record.Message.Contains("never in it"));
         rig.Frame();
-        Assert.That(rig.Main.Root.Children, Is.Empty, "nothing was placed");
+        Assert.That(rig.Main.Root.AllChildren, Is.Empty, "nothing was placed");
     }
 
     [Test]
@@ -1966,11 +1966,11 @@ public class UiReactiveTests
             }
         });
         rig.Frame();
-        UiNode widget = rig.Main.Root.Children.Single();
-        UiNode inside = widget.Children.Single();
+        UiNode widget = rig.Main.Root.AllChildren.Single();
+        UiNode inside = widget.AllChildren.Single();
         model.Flag = false;
         rig.Rerun();
-        Assert.That(widget.Children, Is.Empty);
+        Assert.That(widget.AllChildren, Is.Empty);
         Assert.That(inside.Parent, Is.Null);
     }
 

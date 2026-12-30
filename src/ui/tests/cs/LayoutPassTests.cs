@@ -117,7 +117,7 @@ public class UiLayoutScopeTests
         layout.OnArrange = _ => sibling.AlignInline = Align.End;
         ExpectFailure(scope, probe, "was arranging");
         root.UpdateLayout();
-        Assert.That(probe.Children[0].IsPlaced, Is.False);
+        Assert.That(probe.AllChildren[0].IsPlaced, Is.False);
     }
 
     [Test]
@@ -255,7 +255,7 @@ public class UiRealizeTests
         Assert.That(layout.RealizedRows, Is.EquivalentTo(new[] { 2, 3, 4 }));
         Assert.That(layout.NodeFor(2), Is.SameAs(row2), "a row still in view keeps its node");
         Assert.That(layout.Created, Is.EqualTo(5));
-        Assert.That(list.Children.Count, Is.EqualTo(3));
+        Assert.That(list.AllChildren.Count, Is.EqualTo(3));
         Assert.That(layout.NodeFor(3)!.Bounds, Is.EqualTo(UiTest.R(0, 15, 100, 20)));
         Assert.That(row2.IsRealized, Is.True);
     }

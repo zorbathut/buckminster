@@ -21,7 +21,7 @@ public readonly struct MeasureContext
     /// <summary>The children in <paramref name="slot"/>, one of the layout's own slots.</summary>
     public LayoutChildren Children(Slot slot)
     {
-        return new LayoutChildren(node.ChildList(slot), null);
+        return new LayoutChildren(node.Children(slot), null);
     }
 
     /// <summary>The measuring node's own width rule.</summary>
@@ -88,7 +88,7 @@ public sealed class ArrangeContext
     /// <summary>The children in <paramref name="slot"/>, one of the layout's own slots, including any this layout realized there.</summary>
     public LayoutChildren Children(Slot slot)
     {
-        return new LayoutChildren(node.ChildList(slot), this);
+        return new LayoutChildren(node.Children(slot), this);
     }
 
     /// <summary>The arranging node's value of an inherited property.</summary>
@@ -173,10 +173,10 @@ public sealed class ArrangeContext
 /// <summary>The children in one of a layout's slots, in order, as the layout's proxies.</summary>
 public readonly struct LayoutChildren
 {
-    private readonly List<UiNode> nodes;
+    private readonly NodeChildren<UiNode> nodes;
     private readonly ArrangeContext? arrange;
 
-    internal LayoutChildren(List<UiNode> nodes, ArrangeContext? arrange)
+    internal LayoutChildren(NodeChildren<UiNode> nodes, ArrangeContext? arrange)
     {
         this.nodes = nodes;
         this.arrange = arrange;

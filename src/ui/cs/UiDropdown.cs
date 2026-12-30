@@ -337,9 +337,9 @@ public class UiDropdown<T> : UiNode
 
     private void BuildItems(UiNode list)
     {
-        while (list.Children.Count > 0)
+        while (list.AllChildren.Count > 0)
         {
-            list.Remove(list.Children[^1]);
+            list.Remove(list.AllChildren[^1]);
         }
         items.Clear();
         UiNode? chosen = null;

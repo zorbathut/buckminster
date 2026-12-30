@@ -159,7 +159,7 @@ public class UiCheckBoxTests : UiInputFixture
         rig.Layout();
         SemanticNode found = rig.Input.SemanticsOf(rig.Surface).Get(SemanticRole.CheckBox, "Sound");
         Assert.That((found.Node, found.Toggled), Is.EqualTo((node, (SemanticToggled?)SemanticToggled.True)));
-        Assert.That(node.Children[0].Bounds.Min.X, Is.EqualTo(12), "the label after the indicator and its gap");
+        Assert.That(node.AllChildren[0].Bounds.Min.X, Is.EqualTo(12), "the label after the indicator and its gap");
         Assert.That(node.EffectiveStyle, Is.SameAs(rig.Root.Theme.CheckBox));
         node.Direction = Direction.Rtl;
         rig.Layout();
@@ -495,10 +495,10 @@ public class UiScrollBarTests : UiInputFixture
     public void ScrollBar_ShowsOnceTheContentGrowsPastTheView_AtAnUnchangedSize()
     {
         (UiInputRig rig, UiNode scroll, UiScroll layout) = Scroll();
-        scroll.Children[0].Height = SizeSpec.Fixed(50);
+        scroll.AllChildren[0].Height = SizeSpec.Fixed(50);
         rig.Layout();
         Assert.That(UiWidgetLooks.Fills(scroll), Is.Empty);
-        scroll.Children[0].Height = SizeSpec.Fixed(200);
+        scroll.AllChildren[0].Height = SizeSpec.Fixed(200);
         rig.Layout();
         Assert.That(UiWidgetLooks.RectOf(scroll, UiWidgetLooks.Thumb), Is.EqualTo(UiTest.R(90, 0, 10, 50)));
     }
@@ -507,7 +507,7 @@ public class UiScrollBarTests : UiInputFixture
     public void ScrollBar_LeavesPressesOnContentOverIt_ToTheContent()
     {
         (UiInputRig rig, UiNode scroll, UiScroll layout) = Scroll();
-        UiNode wide = rig.Box(scroll.Children[0], 0, 0, 100, 100);
+        UiNode wide = rig.Box(scroll.AllChildren[0], 0, 0, 100, 100);
         wide.LayoutParams = new UiPlaceParams(UiTest.R(0, 0, 100, 100));
         rig.Layout();
         rig.Record(wide, "wide", UiInputRecorder.Join.Track);
@@ -614,9 +614,9 @@ public class UiDropdownTests : UiInputFixture
         Popup popup = dropdown.Popup!;
         Assert.That(popup, Is.Not.Null);
         Assert.That((popup.Owner, popup.Layer), Is.EqualTo((node, rig.Layer)));
-        Assert.That(popup.Content.Children, Has.Count.EqualTo(3));
+        Assert.That(popup.Content.AllChildren, Has.Count.EqualTo(3));
         Assert.That(popup.Content.Bounds.Min.Y, Is.GreaterThanOrEqualTo(node.Bounds.Max.Y), "below the dropdown");
-        Click(rig, popup.Content.Children[2]);
+        Click(rig, popup.Content.AllChildren[2]);
         Assert.That((dropdown.Value.Value, dropdown.IsOpen, dropdown.Label), Is.EqualTo((2, false, "Very high")));
     }
 
@@ -634,7 +634,7 @@ public class UiDropdownTests : UiInputFixture
         rig.Layout();
         // The list's options are placed by that layout, and the next input call moves focus into it.
         rig.Input.Update(0.1);
-        Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(dropdown.Popup!.Content.Children[1]), "opened by navigation, focus starts on the chosen option");
+        Assert.That(rig.Input.PrimaryUser.Focused, Is.SameAs(dropdown.Popup!.Content.AllChildren[1]), "opened by navigation, focus starts on the chosen option");
         rig.Tap(KeyCode.Escape);
         rig.Layout();
         Assert.That((dropdown.IsOpen, dropdown.Value.Value), Is.EqualTo((false, 1)));
@@ -655,7 +655,7 @@ public class UiDropdownTests : UiInputFixture
         rig.Layout();
         rig.Input.Update(0.2);
         Assert.That((dropdown.IsOpen, rig.Layer.Popups.Count), Is.EqualTo((false, 0)), "removed");
-        rig.Page.Children[0].Add(node);
+        rig.Page.AllChildren[0].Add(node);
         rig.Layout();
         Click(rig, node);
         rig.Layer.Close(dropdown.Popup!);
@@ -711,7 +711,7 @@ public class UiDropdownTests : UiInputFixture
         (UiInputRig rig, UiNode node, UiDropdown<int> dropdown) = Dropdown();
         Click(rig, node);
         dropdown.Options = Qualities.Take(2).ToArray();
-        Assert.That(dropdown.Popup!.Content.Children, Has.Count.EqualTo(2));
+        Assert.That(dropdown.Popup!.Content.AllChildren, Has.Count.EqualTo(2));
     }
 
     [Test]

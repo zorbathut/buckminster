@@ -118,7 +118,7 @@ public sealed class RadioGroup<T>
     // The group's own buttons in tree order (a nested group's are its own).
     private void Collect(UiNode at, List<UiRadio<T>> buttons)
     {
-        foreach (UiNode child in at.Children)
+        foreach (UiNode child in at.AllChildren)
         {
             if (child is UiRadio<T> radio && radio.Group == this)
             {
