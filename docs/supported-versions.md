@@ -17,7 +17,7 @@ The oldest system a game runs on, for each platform listed: what the minimum is,
 
 **What else a game needs of the system:**
 
-- **libicu**, which .NET uses for languages and ends without, naming it in the terminal. Desktop systems usually have it, and so do the Steam Linux Runtimes; it isn't shipped, since that would add about 30 MB to every game.
+- **libicu**, which .NET uses for languages. Without it a game ends as it starts, with .NET's message naming it in the terminal. Desktop systems usually have it, and so do the Steam Linux Runtimes; it isn't shipped, since that would add about 30 MB to every game.
 - **libstdc++ and libgcc**, of GCC 6 (2016) or newer, for .NET.
 - **libudev**, for a game whose packages include `gamepad`.
 - **A Vulkan driver**, and **X11 or Wayland**.

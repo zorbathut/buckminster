@@ -41,6 +41,7 @@ All notable changes to this project will be documented in this file.
 - The coverage report (`./tool.bat coverage`) is of what Linux desktop can test, the desktop host included, with other platforms' hosts listed apart.
 - A disposed `Renderer` releases every texture, material, mesh, sampler and depth target still loaded.
 - Low-level GPU objects left alive when their demesne is destroyed are reported as a logged warning.
+- A Linux system without libicu, which .NET needs, is reported as a game starts instead of when it first uses a culture.
 
 ### Fixed
 

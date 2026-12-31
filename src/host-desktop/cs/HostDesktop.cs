@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using Buckminster.Host.Desktop.Ffi;
 
@@ -31,6 +32,8 @@ public static class HostDesktop
                 return 1;
             }
         }
+        // .NET looks for its language data when something first asks for a culture, and on Linux, where that is the player's own libicu, ends the process when there is none, naming it. Asked for here, so that it happens as the game starts and not once it is being played.
+        _ = CultureInfo.CurrentCulture;
         // Multi-crate canary: a broken FFI pipeline for non-core crates fails the run at startup instead of lurking until the first real host export.
         int probe = Native.TestHostProbe(20);
         if (probe != 41)
