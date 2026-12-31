@@ -45,6 +45,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - UTF-16 license texts garbled in a game's notices.
+- Projects in a folder reached through a symlink refused by `./tool.bat export` and `serve` with misleading errors.
 - Exports incorrectly refused over build paths inside NuGet packages, as on GitHub's runners.
 - A crash in the renderer after it refused to make a sampler or depth target.
 - In the iOS Simulator, a suspension and return incorrectly reported to a game whose app was hidden before its first frame.

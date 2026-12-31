@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
@@ -514,6 +515,12 @@ def _test_csprojs(project_dir: str) -> list[str]:
 def project_csprojs(project_dir: str) -> list[str]:
     """Every csproj of the project's own, its library and its tests, as plan finds them, whether or not plan would accept the project."""
     return [*_library_csprojs(project_dir), *_test_csprojs(project_dir)]
+
+
+def project_dir_given(path: str) -> str:
+    """The project directory a command was given as `path`, absolute, with symlinks resolved: NuGet and MSBuild name projects relative to one another, and a `..` from a path through a symlink leads somewhere else. Windows resolves `..` in the path's text, so there it stays as given, a mapped drive included."""
+    given = os.path.join(util.invocation_dir(), path)
+    return os.path.abspath(given) if sys.platform == "win32" else os.path.realpath(given)
 
 
 def plan(project_dir: str, engine_root: str) -> Layout:

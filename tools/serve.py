@@ -4,7 +4,6 @@ It builds what the project's web executable needs, generates the Buckminster pro
 
 import functools
 import http.server
-import os
 import sys
 
 from lib import buildguard
@@ -62,8 +61,7 @@ def run(arguments: cli.Arguments) -> None:
     except webthreads.ThreadsError as error:
         print(f"Error: {error}")
         sys.exit(1)
-    invocation_dir = util.invocation_dir()
-    project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
+    project_dir = projectgen.project_dir_given(arguments[PROJECT_DIR])
     given_port = arguments[PORT]
     port = _DEFAULT_PORT if given_port is None else given_port
     tc = toolchains.ensure_toolchains(NEEDS)

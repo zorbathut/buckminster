@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 import xml.etree.ElementTree as ElementTree
+from unittest import mock
 
 from lib import features
 from lib import androidprocessor
@@ -889,6 +890,19 @@ def _link_folder(target: str, link: str) -> None:
         _winapi.CreateJunction(target, link)
     else:
         os.symlink(target, link)
+
+
+class ProjectDirGiven(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "Windows keeps the path as given")
+    def test_a_project_reached_through_a_symlink_is_named_where_it_is(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root = os.path.realpath(scratch)
+            game = os.path.join(root, "deeper", "down", "game")
+            os.makedirs(game)
+            os.symlink(os.path.dirname(game), os.path.join(root, "link"))
+            with mock.patch.dict(os.environ, {util.INVOCATION_DIR_ENV: root}):
+                self.assertEqual(projectgen.project_dir_given(os.path.join("link", "game")), game)
+                self.assertEqual(projectgen.project_dir_given(os.path.join("deeper", "down", "game")), game)
 
 
 class GameLicenses(unittest.TestCase):

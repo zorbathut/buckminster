@@ -59,7 +59,7 @@ def run(arguments: cli.Arguments) -> None:
     target = arguments[TARGET]
     symbols = arguments[SYMBOLS] or export.SYMBOLS_KEEP
     invocation_dir = util.invocation_dir()
-    project_dir = os.path.abspath(os.path.join(invocation_dir, arguments[PROJECT_DIR]))
+    project_dir = projectgen.project_dir_given(arguments[PROJECT_DIR])
     out_dir = os.path.abspath(os.path.join(invocation_dir, arguments[OUT_DIR]))
     # Here rather than in export_project, which test-all's export rows call: those test exporting, whatever may be shipped.
     try:
