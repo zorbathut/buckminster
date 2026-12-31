@@ -1,4 +1,4 @@
-"""What the tooling reads from a Linux shared library itself, with no binutils: the libraries it names as dependencies (DT_NEEDED). 64-bit little-endian ELF only, which is every Linux the tooling provisions for (x86_64, aarch64)."""
+"""What the tooling reads from a Linux binary itself, with no binutils: the libraries it names as dependencies (DT_NEEDED), and the versions of their symbols it needs (DT_VERNEED), without which the system's loader refuses it. 64-bit little-endian ELF only, which is every Linux the tooling provisions for (x86_64, aarch64)."""
 
 import struct
 
@@ -7,6 +7,8 @@ _PT_DYNAMIC = 2
 _DT_NULL = 0
 _DT_NEEDED = 1
 _DT_STRTAB = 5
+_DT_VERNEED = 0x6FFFFFFE
+_DT_VERNEEDNUM = 0x6FFFFFFF
 
 MAGIC = b"\x7fELF"
 
@@ -80,3 +82,32 @@ def needed(path: str) -> list[str]:
     """The sonames `path` names as dependencies, in its own order."""
     dynamic = _Dynamic(path)
     return [dynamic.string(value) for tag, value in dynamic.entries if tag == _DT_NEEDED]
+
+
+def needed_versions(path: str) -> dict[str, list[str]]:
+    """The symbol versions `path` needs of each library, by soname, in its own order: "GLIBC_2.28" of "libc.so.6". The loader refuses the file without each of them, whether or not a symbol of it is ever used."""
+    dynamic = _Dynamic(path)
+    position, count = dynamic.offset(_DT_VERNEED, "table of needed versions"), dynamic.value(_DT_VERNEEDNUM)
+    versions: dict[str, list[str]] = {}
+    if position is None or count is None:
+        return versions
+    for _ in range(count):
+        _, names, library, first, following = dynamic.unpack("<HHIII", position)
+        entry = position + first
+        found = versions.setdefault(dynamic.string(library), [])
+        for _ in range(names):
+            _, _, _, name, step = dynamic.unpack("<IHHII", entry)
+            found.append(dynamic.string(name))
+            entry += step
+        position += following
+    return versions
+
+
+def glibc_beyond(path: str, minimum: tuple[int, int]) -> list[str]:
+    """The versions of glibc `path` needs that the release `minimum` doesn't have, sorted. A name that isn't a plain release counts as one: GLIBC_PRIVATE is no two releases' alike, and GLIBC_ABI_DT_RELR came with 2.36."""
+    beyond: set[str] = set()
+    for name in {name for names in needed_versions(path).values() for name in names if name.startswith("GLIBC_")}:
+        release = name.removeprefix("GLIBC_").split(".")
+        if not all(part.isdigit() for part in release) or tuple(int(part) for part in release)[:2] > minimum:
+            beyond.add(name)
+    return sorted(beyond)

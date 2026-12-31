@@ -13,7 +13,7 @@ The oldest system a game runs on, for each platform listed: what the minimum is,
   - **2.27, from .NET 11, a hard limit:** its runtime calls functions that came with 2.27 (`memfd_create`, `expf`, `powf`) and can't do without. Going below means building .NET ourselves.
 
   So lifting the first gains one release, 2.27, and nothing without building .NET gains more. An update of either can raise its limit; `objdump -T <file>` lists what a file needs, with a `w` before what it can do without.
-- **How it is kept:** the engine's library would need the glibc of whatever machine exports the game, so an export links it against a pinned glibc 2.28 instead (`tools/lib/linuxlibraries.py`, where the number is).
+- **How it is kept:** the engine's library would need the glibc of whatever machine exports the game, so an export links it against a pinned glibc 2.28 instead (`tools/lib/linuxlibraries.py`, where the number is). The export then reads every native file it made, and refuses one of the engine's, .NET's or wgpu-native's that needs more; of a library the game brings itself, it only says so.
 
 **What else a game needs of the system:**
 

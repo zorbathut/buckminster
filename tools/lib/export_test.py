@@ -4,15 +4,18 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 from collections.abc import Generator
 
 from lib import androidexport
 from lib import androidsigning
 from lib import appinfo_test
+from lib import elf_test
 from lib import export
 from lib import matrix
 from lib import pathleaks
@@ -20,6 +23,7 @@ from lib import placeholders
 from lib import platforms
 from lib import projectgen
 from lib import provision
+from lib import toolchains
 from lib import util
 from lib import webvariant
 from lib.arch import Arch
@@ -351,6 +355,77 @@ class StorageId(unittest.TestCase):
 
     def test_a_game_without_an_id_has_nothing_to_check(self) -> None:
         self._check(None)
+
+
+class SystemNeeds(unittest.TestCase):
+    _LINUX_X64 = export.DesktopTarget(next(platform for platform in platforms.PLATFORMS if platform.name == "linux-x64"))
+    _WINDOWS_X64 = export.DesktopTarget(next(platform for platform in platforms.PLATFORMS if platform.name == "windows-x64"))
+    _OLD, _NEW = "GLIBC_2.17", "GLIBC_2.99"
+
+    def _game(self, newer: str) -> str:
+        """A Linux export's game/, whose file `newer` alone needs a glibc past the minimum: the engine's files, the runtime's, and two libraries of the game's, a package's and its own."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for file in ("libbuckminster.so", "libwgpu_native.so", "TestGame", "libcoreclr.so", "libpackage.so", "content/libtest.so"):
+            path = os.path.join(directory.name, *file.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as handle:
+                handle.write(elf_test.library(["libc.so.6"], {"libc.so.6": [self._OLD, self._NEW] if file == newer else [self._OLD]}))
+        runtime, package = "runtimepack.Test.Runtime/1.0", "Test.Package/1.0"
+        described: dict[str, object] = {"targets": {"test": {runtime: {"native": {"libcoreclr.so": {}}}, package: {"native": {"libpackage.so": {}}}}}, "libraries": {runtime: {"type": "runtimepack"}, package: {"type": "package"}}}
+        with open(os.path.join(directory.name, "TestGame.deps.json"), "w", encoding="utf-8") as handle:
+            json.dump(described, handle)
+        # Cut short, as a debug file's dynamic section is, and no program at all.
+        for file, data in (("libbuckminster.so.debug", b"\x7fELF\x02\x01"), ("TestGame.dll", b"MZ")):
+            with open(os.path.join(directory.name, file), "wb") as handle:
+                handle.write(data)
+        return directory.name
+
+    def test_an_export_within_the_minimum_passes_without_a_word(self) -> None:
+        game = self._game("")
+        export.check_system_needs(game, "TestGame", self._LINUX_X64.platform)
+        self.assertEqual(export.system_notes(game, self._LINUX_X64), [])
+
+    def test_what_every_game_ships_is_refused_past_it(self) -> None:
+        for file in ("libbuckminster.so", "libwgpu_native.so", "TestGame", "libcoreclr.so"):
+            with self.subTest(file=file), unittest.mock.patch.dict(os.environ), self.assertRaisesRegex(RuntimeError, f"{re.escape(file)}.*{re.escape(self._NEW)}"):
+                os.environ.pop(toolchains.WGPU_NATIVE_OVERRIDE, None)
+                export.check_system_needs(self._game(file), "TestGame", self._LINUX_X64.platform)
+
+    def test_a_wgpu_native_of_the_users_own_is_the_users_to_fix(self) -> None:
+        with unittest.mock.patch.dict(os.environ, {toolchains.WGPU_NATIVE_OVERRIDE: "/test"}), self.assertRaises(export.ExportError):
+            export.check_system_needs(self._game("libwgpu_native.so"), "TestGame", self._LINUX_X64.platform)
+
+    def test_what_the_game_brings_is_told_of_and_let_through(self) -> None:
+        for file in ("libpackage.so", "content/libtest.so"):
+            with self.subTest(file=file):
+                game = self._game(file)
+                export.check_system_needs(game, "TestGame", self._LINUX_X64.platform)
+                (note,) = export.system_notes(game, self._LINUX_X64)
+                self.assertIn(file, note)
+                self.assertIn(self._NEW, note)
+
+    def test_a_library_of_the_games_that_cant_be_read_is_told_of_as_that(self) -> None:
+        game = self._game("")
+        # A 32-bit one.
+        with open(os.path.join(game, "libold.so"), "wb") as handle:
+            handle.write(b"\x7fELF\x01\x01")
+        export.check_system_needs(game, "TestGame", self._LINUX_X64.platform)
+        (note,) = export.system_notes(game, self._LINUX_X64)
+        self.assertIn("libold.so", note)
+        self.assertNotIn("newer glibc", note)
+
+    def test_a_library_of_this_machines_that_the_engine_linked_is_refused(self) -> None:
+        game = self._game("")
+        with open(os.path.join(game, "libbuckminster.so"), "wb") as handle:
+            handle.write(elf_test.library(["libc.so.6", "libtest-system.so.1"], {"libc.so.6": [self._OLD]}))
+        with self.assertRaisesRegex(RuntimeError, r"libtest-system\.so\.1"):
+            export.check_system_needs(game, "TestGame", self._LINUX_X64.platform)
+
+    def test_no_other_system_has_a_glibc(self) -> None:
+        game = self._game("libbuckminster.so")
+        export.check_system_needs(game, "TestGame", self._WINDOWS_X64.platform)
+        self.assertEqual(export.system_notes(game, self._WINDOWS_X64), [])
 
 
 class Leaks(unittest.TestCase):

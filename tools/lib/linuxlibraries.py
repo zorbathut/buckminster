@@ -127,6 +127,10 @@ UDEV = provision.Artifact(
 )
 
 
+# What the engine's library may name as dependencies: glibc's libraries and its loader, the compiler's own, the other pinned ones, and wgpu-native, which ships beside it.
+NEEDED = frozenset({*(f"lib{name}.so.{number}" for machine in _MACHINES.values() for name, number in _libraries(machine).items()), *(machine.loader for machine in _MACHINES.values()), "libgcc_s.so.1", "libudev.so.1", "libwgpu_native.so"})
+
+
 def ensure_sysroot(session: provision.Session) -> str:
     """The root of the pinned glibc's system."""
     return os.path.join(provision.resolve_artifact(session, SYSROOT), *_MACHINES[Arch.current()].sysroot.split("/"))

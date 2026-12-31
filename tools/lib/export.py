@@ -22,7 +22,9 @@ from lib import binaryid
 from lib import buildguard
 from lib import buildtargets
 from lib import cargodirs
+from lib import elf
 from lib import lanes
+from lib import linuxlibraries
 from lib import linkset
 from lib import matrix
 from lib import notices
@@ -637,6 +639,74 @@ def check_leaks(partial: str, needles: pathleaks.Needles, exempt: frozenset[tupl
     raise ExportError(message)
 
 
+def _shipped_by_the_engine(game: str, executable: str, platform: platforms.Platform) -> set[str]:
+    """The native files at the top of game/ that every export for `platform` ships, whatever the game: the engine's library, wgpu-native, and .NET's, which are the program itself (`executable`, the assembly it runs) and what the publish's own list says came with the runtime. A library that an engine package brought through NuGet would count as the game's; none does."""
+    with open(os.path.join(game, f"{executable}.deps.json"), encoding="utf-8") as handle:
+        described = json.load(handle)
+    runtime = {library for library, facts in described["libraries"].items() if facts["type"] == "runtimepack"}
+    files = {file for libraries in described["targets"].values() for library, facts in libraries.items() if library in runtime for file in facts.get("native", {})}
+    return {platform.library, platform.wgpu_native, platform.executable(executable), *files}
+
+
+@dataclasses.dataclass(frozen=True)
+class SystemNeeds:
+    """What a native file of an export's game needs of the player's system beyond the engine's minimum (linuxlibraries.GLIBC), or why that isn't known."""
+
+    # Relative to game/, '/'-separated.
+    file: str
+    # glibc's versions, or empty when the file can't be read.
+    glibc: tuple[str, ...]
+    unreadable: str | None
+
+    def __str__(self) -> str:
+        if self.unreadable is not None:
+            return f"what {self.file} needs of a system can't be read: {self.unreadable}"
+        return f"{self.file} needs a newer glibc than the {linuxlibraries.release()} that exported games run on: {', '.join(self.glibc)}"
+
+
+def beyond_minimum(game: str, platform: platforms.Platform) -> list[SystemNeeds]:
+    """The native files under game/ that need more than the engine's minimum, or can't be read. None on a platform without glibc."""
+    if platform.host.platform is not matrix.Platform.LINUX:
+        return []
+    found: list[SystemNeeds] = []
+    for relative in _files(game):
+        path = os.path.join(game, *relative.split("/"))
+        with open(path, "rb") as handle:
+            native = handle.read(len(elf.MAGIC)) == elf.MAGIC
+        # A debug file repeats its library's headers over sections it left out.
+        if not native or relative.endswith(".debug"):
+            continue
+        try:
+            glibc = elf.glibc_beyond(path, linuxlibraries.GLIBC)
+        except elf.ElfError as error:
+            found.append(SystemNeeds(relative, (), str(error)))
+            continue
+        if glibc:
+            found.append(SystemNeeds(relative, tuple(glibc), None))
+    return found
+
+
+def check_system_needs(game: str, executable: str, platform: platforms.Platform) -> None:
+    """Refuses a Linux export in which a file that every game ships needs a newer glibc than the engine's minimum, or the engine's library another library than those it is known to (linuxlibraries.NEEDED), as it would after finding one of this machine's. A file of the game's own is left to the game, and told of once the export is done (system_notes). Raises ExportError for a wgpu-native of the user's own (BUCKMINSTER_WGPU_NATIVE), and RuntimeError for the rest, which the engine builds or pins."""
+    if platform.host.platform is not matrix.Platform.LINUX:
+        return
+    unknown = sorted(set(elf.needed(os.path.join(game, platform.library))) - linuxlibraries.NEEDED)
+    if unknown:
+        raise RuntimeError(f"{platform.library} needs {', '.join(unknown)} of the player's system, which no pinned library stands for; pin it in tools/lib/linuxlibraries.py, and name it in docs/supported-versions.md \"Linux\"")
+    engine_files = _shipped_by_the_engine(game, executable, platform)
+    for needs in beyond_minimum(game, platform):
+        if needs.file not in engine_files:
+            continue
+        if needs.file == platform.wgpu_native and os.environ.get(toolchains.WGPU_NATIVE_OVERRIDE):
+            raise ExportError(f"{needs}. It is the build {toolchains.WGPU_NATIVE_OVERRIDE} names")
+        raise RuntimeError(f"{needs} (docs/supported-versions.md \"Linux\")")
+
+
+def system_notes(game: str, target: Target) -> list[str]:
+    """What a finished export's user should know of the native libraries the game brings itself: those that need more of a player's system than the engine does."""
+    return [f"{needs}. The game brings it, so the game needs that too" if needs.unreadable is None else str(needs) for needs in beyond_minimum(game, target.platform)] if isinstance(target, DesktopTarget) else []
+
+
 def extensions_dir(layout: projectgen.Layout, target: Target, symbols: str) -> str:
     """Where the export's publish restored, in its lane."""
     if isinstance(target, WebTarget):
@@ -718,6 +788,8 @@ def export_project(dotnet: str, cargo: str, dxc: str, env: dict[str, str], proje
     with working_folder(out_dir, guarded) as partial:
         binaries = _build(dotnet, cargo, layout, target, symbols, stamp, partial, needles, android)
         check_link_set(cargo, packages, os.path.join(partial, GAME_DIR), target, features)
+        if isinstance(target, DesktopTarget):
+            check_system_needs(os.path.join(partial, GAME_DIR), layout.executable, target.platform)
         if not isinstance(target, AndroidTarget):
             check_storage_id(os.path.join(partial, GAME_DIR), layout)
         return _complete(partial, target, symbols, engine, project, binaries, _app_record(layout, android) if android is not None else None, needles, extensions_dir(layout, target, symbols))

@@ -93,6 +93,8 @@ def run(arguments: cli.Arguments) -> None:
             sys.exit(1)
     game = os.path.join(finished, export.GAME_DIR)
     print(f"Exported {project_dir} as {target.name} to {finished} in {time.monotonic() - started:.0f}s: {export.GAME_DIR}/ is {export.size(game) / 1e6:.1f} MB, {export.SYMBOLS_DIR}/ {export.size(os.path.join(finished, export.SYMBOLS_DIR)) / 1e6:.1f} MB.")
+    for note in export.system_notes(game, target):
+        print(f"Note: {note}")
     if isinstance(target, export.WebTarget) and target.variant.isolated:
         headers = "; ".join(f"{name}: {value}" for name, value in webvariant.ISOLATION_HEADERS)
         print(f"Serve {export.GAME_DIR}/ cross-origin isolated, which shared wasm memory needs: every response carries {headers}.")
