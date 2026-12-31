@@ -75,6 +75,17 @@ jobs:
         run: sudo chmod 666 /dev/kvm
       - name: Test matrix (${{ matrix.target }})
         run: ./tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
+      # What no other step can show: that a game starts on the oldest glibc it promises to (docs/supported-versions.md), which AlmaLinux 8 has. Headless, as a container has no screen.
+      - &oldest_glibc
+        name: An exported game starts on glibc 2.28
+        if: matrix.target == 'desktop'
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          ./tool.bat export src/test-projects/usergame linux-${{ runner.arch == 'X64' && 'x64' || 'arm64' }} "$RUNNER_TEMP/oldest-glibc"
+          docker run --rm -v "$RUNNER_TEMP/oldest-glibc/game:/game:ro" almalinux:8.10 sh -c 'dnf -q -y install libicu systemd-libs && ldd --version | head -1 && /game/BuckminsterDemo --headless' | tee "$RUNNER_TEMP/oldest-glibc.log"
+          grep -q " 2\.28$" "$RUNNER_TEMP/oldest-glibc.log"
+          grep -qx "BUCKMINSTER-EXIT ticks=100" "$RUNNER_TEMP/oldest-glibc.log"
       # A failed golden test dumps the actual image and a diff mask next to the test binary, a failed windowed smoke its last screenshot next to the demo's executable, and a failed page smoke its screenshots under the web publish, or beside the export in .test-exports/, and a failed or stalled Safari page the Mac's diagnostics under src/target/browser-profiles/safari-diagnostics (tools/lib/safaridiag.py); this upload is the only way to see them in CI.
       - &upload_failures
         name: Upload failure dumps
@@ -220,6 +231,7 @@ jobs:
         run: ./tool.bat check
       - name: Test matrix (${{ matrix.target }})
         run: ./tool.bat test-all --target ${{ matrix.target }} ${{ matrix.target == 'desktop' && '--target gate' || '' }}
+      - *oldest_glibc
       - *upload_failures
 
   # The Android emulator's rows, on the one machine that runs it, Linux on x86-64 with KVM. A job of its own rather than a target of the Linux job's, whose list Windows shares, and without a cache: what it provisions unpacks to over 10 GB, all GitHub keeps for the whole repository. The timeout is a backstop, as the macOS job's.
