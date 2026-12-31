@@ -44,6 +44,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Exported Linux games failing to start on systems older than the machine that exported them.
 - UTF-16 license texts garbled in a game's notices.
 - Projects in a folder reached through a symlink refused by `./tool.bat export` and `serve` with misleading errors.
 - Exports incorrectly refused over build paths inside NuGet packages, as on GitHub's runners.

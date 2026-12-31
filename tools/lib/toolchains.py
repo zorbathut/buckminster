@@ -16,6 +16,7 @@ from lib import androidprocessor
 from lib import androidsdk
 from lib import binaryid
 from lib import dxc
+from lib import linuxlibraries
 from lib import notices
 from lib import patchedcrates
 from lib import provision
@@ -56,12 +57,17 @@ class Need(enum.Enum):
     GPU_VALIDATION = "gpu-validation"
     # What building the engine's native half for the iOS Simulator takes beyond RUST: the target's std and, on a Mac, where alone it links, wgpu-native's build for it.
     IOS_SIMULATOR_NATIVE = "ios-simulator-native"
+    # The system libraries a Linux export links against in place of this machine's (lib/linuxlibraries.py), and nothing to provision off Linux: glibc, and what pkg-config finds.
+    LINUX_SYSROOT = "linux-sysroot"
+    LINUX_PKGCONFIG = "linux-pkgconfig"
     # Xcode's iOS Simulator with a runtime: never ours, being under Apple's license, and nothing to provision off macOS.
     SIMULATOR = "simulator"
 
 
 # What each command resolves before it starts, so a command never provisions (or prompts for) what it doesn't use: no Chrome or Xvfb for a build. A command's set covers the commands it runs as subprocesses, or their resolution (and any prompt) would land after its own work.
 BUILD = frozenset({Need.RUST, Need.DOTNET, Need.WGPU_NATIVE, Need.DXC, Need.EMDAWNWEBGPU})
+# A desktop export's native half links the pinned system libraries; the build's codegen before it, the machine's own.
+EXPORT_DESKTOP = BUILD | {Need.LINUX_SYSROOT, Need.LINUX_PKGCONFIG}
 # A desktop run builds the native half and the project, never the wasm link.
 RUN_DESKTOP = BUILD - {Need.EMDAWNWEBGPU}
 # An iOS Simulator run builds the native half for the simulator besides; the codegen still links the host's wgpu-native.
@@ -178,6 +184,14 @@ class Toolchains:
         return self._get(Need.JDK)
 
     @property
+    def linux_sysroot(self) -> str:
+        return self._get(Need.LINUX_SYSROOT)
+
+    @property
+    def linux_pkgconfig(self) -> str:
+        return self._get(Need.LINUX_PKGCONFIG)
+
+    @property
     def vulkan_layer_dir(self) -> str | None:
         """The dir holding a Vulkan validation layer the loader wouldn't find by itself, for VK_ADD_LAYER_PATH; None where the system's is found without it."""
         return self._get(Need.GPU_VALIDATION) or None
@@ -218,6 +232,10 @@ def ensure_toolchains(needs: frozenset[Need]) -> Toolchains:
             resolved[Need.DOTNET] = _ensure_dotnet(session)
         if Need.WGPU_NATIVE in needs:
             resolved[Need.WGPU_NATIVE] = _ensure_wgpu_native(session)
+        if Need.LINUX_SYSROOT in needs and sys.platform.startswith("linux"):
+            resolved[Need.LINUX_SYSROOT] = linuxlibraries.ensure_sysroot(session)
+        if Need.LINUX_PKGCONFIG in needs and sys.platform.startswith("linux"):
+            resolved[Need.LINUX_PKGCONFIG] = linuxlibraries.ensure_pkgconfig(session)
         if Need.SIMULATOR in needs and sys.platform.startswith("darwin"):
             prerequisites.append(_SIMULATOR)
         # A DXC built from source needs the compiler first, so it resolves after the prerequisites.
@@ -320,6 +338,10 @@ def tool_env(tc: Toolchains) -> dict[str, str]:
         env["BUCKMINSTER_EMDAWNWEBGPU"] = tc.emdawnwebgpu
     if tc.has(Need.ANDROID_BUILD):
         env["BUCKMINSTER_ANDROID_NDK"] = android_ndk(tc)
+    if tc.has(Need.LINUX_SYSROOT):
+        env["BUCKMINSTER_LINUX_SYSROOT"] = tc.linux_sysroot
+    if tc.has(Need.LINUX_PKGCONFIG):
+        env["BUCKMINSTER_LINUX_PKGCONFIG"] = tc.linux_pkgconfig
     return env
 
 

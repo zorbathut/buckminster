@@ -142,5 +142,20 @@ class Table(unittest.TestCase):
         self.assertLessEqual(set(matrix.scons_targets(rows)), _record().defined)
 
 
+class DesktopLink(unittest.TestCase):
+    _ENV = {"PATH": "/bin", "PKG_CONFIG_PATH": "/usr/lib/pkgconfig", "HOST_PKG_CONFIG_LIBDIR": "/usr/lib/pkgconfig", "PKG_CONFIG_PATH_x86_64-unknown-linux-gnu": "/usr/lib/pkgconfig", "BUCKMINSTER_LINUX_SYSROOT": "/pinned/root", "BUCKMINSTER_LINUX_PKGCONFIG": "/pinned/pkgconfig"}
+
+    def test_desktop_linux_links_the_pinned_libraries_and_none_of_the_machines(self) -> None:
+        for triple in ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"):
+            env, flags = buildtargets.desktop_link(triple, self._ENV)
+            self.assertIn("link-arg=--sysroot=/pinned/root", flags)
+            self.assertEqual({name: value for name, value in env.items() if "PKG_CONFIG_" in name}, {"PKG_CONFIG_LIBDIR": "/pinned/pkgconfig"})
+
+    def test_no_other_system_does(self) -> None:
+        # Android's name has -linux- in it too.
+        for triple in ("x86_64-pc-windows-msvc", "aarch64-linux-android", "x86_64-linux-android"):
+            self.assertEqual(buildtargets.desktop_link(triple, self._ENV), (self._ENV, []))
+
+
 if __name__ == "__main__":
     unittest.main()

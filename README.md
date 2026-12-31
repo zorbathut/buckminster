@@ -66,8 +66,8 @@ I cannot emphasize "this is a marathon, not a sprint" enough.
 
 | Target | Builds on | What it is |
 |---|---|---|
-| `linux-x64` | Linux, x64 | Native desktop, self-contained: no .NET install needed to run it |
-| `linux-arm64` | Linux, ARM64 | Native desktop, self-contained |
+| `linux-x64` | Linux, x64 | Native desktop, self-contained: no .NET install needed to run it. Runs on glibc 2.28 (2018) or newer, whatever you export on; [what else it needs](docs/supported-versions.md#linux) |
+| `linux-arm64` | Linux, ARM64 | The same for ARM64 |
 | `windows-x64` | Windows, x64 | Native desktop, self-contained |
 | `windows-arm64` | Windows, ARM64 | Native desktop, self-contained |
 | `macos-arm64` | macOS, not yet | Native desktop on Apple silicon: runs from the dev tools today, full export needs someone with Apple hardware willing to help |

@@ -25,17 +25,20 @@ from lib import wasmnative
 from lib import webthreads
 from lib import webvariant
 
-# A desktop export builds only Rust and .NET, but a web one links the WebGPU provider too.
-_NEEDS = toolchains.BUILD
+# What a web export builds with, whose link takes the WebGPU provider besides Rust and .NET.
+_NEEDS_WEB = toolchains.BUILD
+_NEEDS_DESKTOP = toolchains.EXPORT_DESKTOP
 _NEEDS_ANDROID = toolchains.RUN_ANDROID_DEVICE
 # What this command resolves before it starts (toolchains.ensure_toolchains), of which an export takes its target's; `./tool.bat provision --resolve export` reads it too.
-NEEDS = _NEEDS | _NEEDS_ANDROID
+NEEDS = _NEEDS_WEB | _NEEDS_DESKTOP | _NEEDS_ANDROID
 # How much of this command holds the tree against killed builds (tools/lib/buildguard.py): the export, not the summary after it.
 BUILD_GUARD = buildguard.Scope.PHASES
 
 
 def _target_needs(target: export.Target) -> frozenset[toolchains.Need]:
-    return _NEEDS_ANDROID if isinstance(target, export.AndroidTarget) else _NEEDS
+    if isinstance(target, export.AndroidTarget):
+        return _NEEDS_ANDROID
+    return _NEEDS_DESKTOP if isinstance(target, export.DesktopTarget) else _NEEDS_WEB
 
 
 def _symbols_entries(host: matrix.Host) -> list[vocabulary.Entry[str]]:

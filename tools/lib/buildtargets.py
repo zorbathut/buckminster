@@ -15,6 +15,7 @@ from lib import cargodirs
 from lib import emdawnwebgpu
 from lib import featuregen
 from lib import ffigen
+from lib import linuxlibraries
 from lib import matrix
 from lib import notices
 from lib import pathleaks
@@ -209,8 +210,8 @@ def threads_cargo(env: dict[str, str], cargo: str, dir_name: str, link_args: lis
 
 _THREADS_RUSTFLAGS = ("-C", "target-feature=+atomics,+bulk-memory,+mutable-globals")
 _THREADS_BUILD_STD = "-Zbuild-std=std,panic_unwind"
-# The cargo setup of an export build (tools/lib/export.py) for `triple`: the export profile, in target and build dirs of its own (cargodirs.EXPORT), since the path remap is a rustflag and cargo refingerprints every crate on it; the remap itself (pathleaks.remap_flags); on Linux the GNU build-id the export's record and debug file pair the library by; on Windows `linker`, buckminster-export-link (src/export-link), which links with lld-link so the PDB names no machine path, and its environment; on wasm no debug info, which the link drops anyway; no build-machine rpath (BUCKMINSTER_EXPORT); and for the threaded web export a std rebuilt with atomics, as threads_cargo's. The flags go in CARGO_ENCODED_RUSTFLAGS, which splits on a separator no path holds, so a home with a space in it remaps whole. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
-def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool, linker: str | None) -> tuple[dict[str, str], list[str], str]:
+# The cargo setup of an export build (tools/lib/export.py) for `triple`: the export profile, in target and build dirs of its own (cargodirs.EXPORT), since the path remap is a rustflag and cargo refingerprints every crate on it; the remap itself (pathleaks.remap_flags); on Linux the GNU build-id the export's record and debug file pair the library by; on Windows `linker`, buckminster-export-link (src/export-link), which links with lld-link so the PDB names no machine path, and its environment; `link_flags`, what else the target's link takes (desktop_link); on wasm no debug info, which the link drops anyway; no build-machine rpath (BUCKMINSTER_EXPORT); and for the threaded web export a std rebuilt with atomics, as threads_cargo's. The flags go in CARGO_ENCODED_RUSTFLAGS, which splits on a separator no path holds, so a home with a space in it remaps whole. Returns the environment, the extra cargo arguments, and the directory cargo writes the outputs to.
+def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool, linker: str | None, link_flags: list[str]) -> tuple[dict[str, str], list[str], str]:
     env = dict(env)
     dir_name = "export-threads" if threads else "export"
     target_dir = cargodirs.separate_target_dir(util.repo_root(), dir_name)
@@ -228,6 +229,7 @@ def export_cargo(env: dict[str, str], cargo: str, triple: str, threads: bool, li
         args.append(_THREADS_BUILD_STD)
     if "-linux-" in triple:
         flags += ["-C", "link-arg=-Wl,--build-id"]
+    flags += link_flags
     if linker is not None:
         flags += ["-C", f"linker={linker}", "-C", "linker-flavor=lld-link"]
         env.update(pathleaks.link_env(roots, rustc.host_triple(cargo)))
@@ -256,6 +258,13 @@ def _stage_export_linker() -> str:
     return copy
 
 
+def desktop_link(triple: str, tool_env: Mapping[str, str]) -> tuple[dict[str, str], list[str]]:
+    """What the link of a desktop export's native library for `triple` takes besides what every export's does: cargo's environment, and rustflags. On Linux they point it at the pinned system libraries (tools/lib/linuxlibraries.py), so that a game runs on systems older than this machine."""
+    if not triple.endswith("-unknown-linux-gnu"):
+        return dict(tool_env), []
+    return linuxlibraries.cargo_env(tool_env, _tool_env_in(tool_env, "BUCKMINSTER_LINUX_PKGCONFIG")), linuxlibraries.rustflags(_tool_env_in(tool_env, "BUCKMINSTER_LINUX_SYSROOT"))
+
+
 def _run_encoded_cargo(command: list[str], env: dict[str, str]) -> int:
     print("Executing: CARGO_ENCODED_RUSTFLAGS='" + env["CARGO_ENCODED_RUSTFLAGS"].replace("\x1f", " ") + "' " + " ".join(command))
     return subprocess.run(command, cwd=os.path.join(util.repo_root(), "src"), env=env).returncode
@@ -276,7 +285,8 @@ def _build_rust_export(features: list[str], tool_env: Mapping[str, str]) -> int:
             return code
         linker = _stage_export_linker()
     try:
-        env, args, out_dir = export_cargo(dict(tool_env), cargo, triple, threads=False, linker=linker)
+        linking_env, link_flags = desktop_link(triple, tool_env)
+        env, args, out_dir = export_cargo(linking_env, cargo, triple, threads=False, linker=linker, link_flags=link_flags)
     except cargodirs.CargoDirsError as error:
         print(f"Error: {error}")
         return 1
@@ -296,7 +306,7 @@ def _link_set_args(features: list[str]) -> list[str]:
 def _build_rust_wasm_export(threads: bool, features: list[str], tool_env: Mapping[str, str]) -> int:
     cargo = _tool_env_in(tool_env, "BUCKMINSTER_CARGO")
     try:
-        env, args, out_dir = export_cargo(dict(tool_env), cargo, notices.WEB_TRIPLE, threads, linker=None)
+        env, args, out_dir = export_cargo(dict(tool_env), cargo, notices.WEB_TRIPLE, threads, linker=None, link_flags=[])
     except cargodirs.CargoDirsError as error:
         print(f"Error: {error}")
         return 1
@@ -311,7 +321,7 @@ def _build_rust_wasm_export(threads: bool, features: list[str], tool_env: Mappin
 def _build_rust_android_export(processor: androidprocessor.Processor, features: list[str], tool_env: Mapping[str, str]) -> int:
     cargo = _tool_env_in(tool_env, "BUCKMINSTER_CARGO")
     try:
-        env, args, built = export_cargo({**tool_env, **processor.cargo_env(_tool_env_in(tool_env, "BUCKMINSTER_ANDROID_NDK"))}, cargo, processor.triple, threads=False, linker=None)
+        env, args, built = export_cargo({**tool_env, **processor.cargo_env(_tool_env_in(tool_env, "BUCKMINSTER_ANDROID_NDK"))}, cargo, processor.triple, threads=False, linker=None, link_flags=[])
     except cargodirs.CargoDirsError as error:
         print(f"Error: {error}")
         return 1
